@@ -8223,10 +8223,10 @@ html.phone #phone{display:flex;flex-direction:column;flex:1;min-height:0;font-si
 #phone .phmbox{padding:6px 0 0}
 #phone .phmbox[hidden]{display:none}
 #phone .phmto{display:flex;align-items:center;gap:6px;min-width:0;margin:0 12px 6px;color:var(--mute);font-size:12px}
-#phone .phmto select{min-width:0;max-width:50%;height:28px;padding:0 6px;border:0;border-radius:8px;font:650 12.5px var(--sans);text-overflow:ellipsis}
-#phone .phmto .phmtosel{background:var(--c);color:#fff}
-#phone .phmto .phmresel{background:var(--track);color:var(--text)}
-#phone .phmto .phmresel.ask{background:color-mix(in srgb,var(--amber) 20%,transparent)}
+#phone .phmto select{min-width:0;max-width:50%;height:28px;padding:0 26px 0 8px;border:0;border-radius:8px;font:650 12.5px var(--sans);text-overflow:ellipsis;-webkit-appearance:none;appearance:none}   /* the page's own arrow, centred: the phone's sat off-centre (owner, 2026-11-28) */
+#phone .phmto .phmtosel{background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%23fff' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") right 9px center/10px 6px no-repeat,var(--c);color:#fff}
+#phone .phmto .phmresel{background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%23888' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") right 9px center/10px 6px no-repeat,var(--track);color:var(--text)}
+#phone .phmto .phmresel.ask{background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%23888' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") right 9px center/10px 6px no-repeat,color-mix(in srgb,var(--amber) 20%,transparent)}
 #phone .phmto .retag{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #phone .phmbox .sayrow{flex-wrap:nowrap;margin:0 12px calc(10px + env(safe-area-inset-bottom));gap:8px}
 #phone .phmbox .sayrow .say{min-height:44px;padding:11px 46px 11px 14px;border-radius:22px}
