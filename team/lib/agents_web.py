@@ -6577,6 +6577,13 @@ html.phone #menu .wbtns button{min-height:44px}
 .face img,.face svg{display:block;width:100%;height:100%;object-fit:cover}
 .face .ini{position:absolute;left:2px;bottom:2px;min-width:9px;padding:0 2px;border-radius:3px;border:1px solid var(--c);
   font:700 9px/10px var(--sans);text-align:center;color:var(--text);background:color-mix(in srgb,var(--c) 30%,var(--chtile))}   /* a shadow's initial, bottom left on every role */
+/* the subscription letter (subMark): bottom right, inside the portrait, in the initial chip's frame but neutral, so it
+   neither reads as the role colour nor as the amber waiting alarm. Where a state dot holds the corner, it sits left of it. */
+.subm{position:absolute;right:2px;bottom:5px;z-index:1;min-width:9px;padding:0 2px;box-sizing:border-box;border-radius:3px;border:1px solid var(--faint);
+  background:var(--card1);color:var(--text);font:700 8px/10px var(--sans);text-align:center;pointer-events:auto}
+.chr .por .subm{right:4px;bottom:4px;min-width:14px;padding:0 3px;border-radius:4px;font-size:11px;line-height:15px}
+#phone .ph-por .subm,html.phone #drail .phf .subm{right:12px;bottom:2px}
+#phone .ph-tile .ph-por .subm{right:6px;bottom:6px;min-width:18px;height:22px;border-radius:11px;font-size:11px;line-height:20px}
 .face.waiting,.face.wanted{animation:alarm 1s ease-in-out infinite}   /* as a Characters tile */
 .face.benched > :is(img,svg){filter:grayscale(1);opacity:.55}   /* on the bench the portrait is greyed and its role colour kept (owner, 2026-11-11); not .bench, the bench bar's own grid */
 .bench > span:first-child{display:flex;align-items:center;gap:2px}
@@ -13683,21 +13690,24 @@ function shadow(a) {
 }
 // Shadows with a clipboard on the right have the name to its left.
 const LEFT_BADGE = new Set(["tester", "hot"]);
+// The subscription an agent runs on, as one letter in its portrait's bottom-right corner: only a named login, never the
+// machine's default (owner, 2026-11-29: "first letter only, not default"). A <b>, so no portrait's span rules reach it.
+const subMark = a => a.login ? `<b class="subm" title="Runs on the ${esc(a.login)} subscription">${esc(a.login[0].toUpperCase())}</b>` : "";
 // An agent as a small Characters tile: its portrait, else its role's shadow with the agent's initial bottom left, over
 // a bar in its colour. A running agent's tile carries its state, so a waiting one flashes like its Characters tile; the
 // bench's have none. One the page is starting or stopping pulses.
-const face = (a, attrs, cls = "") => `<span class="face${cls}${"live" in a ? " " + stOf(a) : ""}${switching(a)}" style="--c:${a.colour}" ${attrs}>${a.portrait ? `<img src="${esc(a.portrait)}" alt="${esc(shown(a.name))}">` : shadow(a) + `<span class="ini">${esc([...a.name][0] || "")}</span>`}</span>`;
+const face = (a, attrs, cls = "") => `<span class="face${cls}${"live" in a ? " " + stOf(a) : ""}${switching(a)}" style="--c:${a.colour}" ${attrs}>${a.portrait ? `<img src="${esc(a.portrait)}" alt="${esc(shown(a.name))}">` : shadow(a) + `<span class="ini">${esc([...a.name][0] || "")}</span>`}${subMark(a)}</span>`;
 function tiles(them) {
   const ceil = Math.max(1, ...S.agents.flatMap(a => a.series)), nowS = Date.now() / 1000;
   return them.map(a => {
     // a benched agent: its portrait or shadow, greyed, and "on the bench"; its menu has its details (and a standing one's Start)
     if (!a.feed) return `<div class="chr off bench" role="button" tabindex="0" style="--c:${a.colour}" data-name="${esc(a.name)}" aria-label="${esc(carded(a))}, on the bench">` +
-      `<span class="por">${a.portrait ? `<img src="${esc(a.portrait)}" alt="">` : shadow(a)}</span>` +
+      `<span class="por">${a.portrait ? `<img src="${esc(a.portrait)}" alt="">` : shadow(a)}${subMark(a)}</span>` +
       `<span class="nm${LEFT_BADGE.has(a.role) ? " left" : ""}">${esc(carded(a))}</span><span class="tk">on the bench</span></div>`;
     const st = stOf(a), n = unseen(a);
     const last = a.feed.reduce((m, it) => it.ts && it.ts > m ? it.ts : m, ""), since = last ? Math.max(0, Math.round(nowS - Date.parse(last) / 1000)) : a.held;
     return `<div class="chr ${st}${switching(a)}" role="button" tabindex="0" style="--c:${a.colour}" data-name="${esc(a.name)}" aria-label="${esc(carded(a))}"${st === "wanted" ? ` title="${esc(shown(a.name))} wants you: ${esc(a.wanted)}"` : ""}>` +
-      `<span class="por">${a.portrait ? `<img src="${esc(a.portrait)}" alt="">` : shadow(a)}</span>` +
+      `<span class="por">${a.portrait ? `<img src="${esc(a.portrait)}" alt="">` : shadow(a)}${subMark(a)}</span>` +
       (st === "waiting" || st === "wanted" ? `<span class="wmark" title="Waiting on you">!</span>` : "") +
       `<span class="nm${LEFT_BADGE.has(a.role) ? " left" : ""}">${esc(carded(a))}</span>` +
       `<span class="tl"><i class="${since != null && since < 60 ? "now" : ""}"></i>${since == null ? "" : ago(since)}</span>` +
@@ -16213,7 +16223,7 @@ const PH_TAB_TIP = {list: "Every agent and what it is doing: the desktop's Grid 
   work: "Every ticket by what it needs: you, in flight, next, done, and the stand-up", queue: "Now, next, later and done", perf: "The machine's gauges: CPU, memory, disks, network, GPU, heat", tokens: "Tokens used, by role and agent",
   dash: "The bar's readings as tiles, arranged as you like: the phone's own"};
 // an agent's portrait, else its role's shadow, framed in its colour, with a dot for its state
-const phPor = (a, cls = "") => `<span class="ph-por${cls}" style="--c:${a.colour || "#888"}"><span class="fr">${a.portrait ? `<img src="${esc(a.portrait)}" alt="" loading="lazy">` : shadow(a)}</span>${a.live === undefined ? "" : "<i></i>"}</span>`;
+const phPor = (a, cls = "") => `<span class="ph-por${cls}" style="--c:${a.colour || "#888"}"><span class="fr">${a.portrait ? `<img src="${esc(a.portrait)}" alt="" loading="lazy">` : shadow(a)}</span>${subMark(a)}${a.live === undefined ? "" : "<i></i>"}</span>`;
 // a line of what an agent said last, as plain text
 const phPlain = s => String(s || "").replace(/```[\s\S]*?```/g, " ").replace(/[`*_>#|]/g, "").replace(/\s+/g, " ").trim();
 function phLast(a) {
@@ -16319,7 +16329,7 @@ function phFacesHtml() {
   let up = [...live].sort((x, y) => rank(x) - rank(y)), off = [...S.agents.filter(a => !a.live), ...S.bench];
   const tile = (a, byRole) => { const st = stOf(a), n = unseen(a);
     return `<button class="ph-tile ${st}${switching(a)}" data-open="${esc(a.name)}" data-menu-name="${esc(a.name)}" aria-label="${esc(shown(a.name))}, ${STATE[st] || st}">` +
-      `<span class="ph-por" style="--c:${a.colour}"><span class="fr">${a.portrait ? `<img src="${esc(a.portrait)}" alt="" loading="lazy">` : shadow(a)}</span><span class="ph-st">${STATE[st] || esc(st)}</span>${n ? `<span class="ph-un">${unseenBadge(n)}</span>` : ""}</span>` +
+      `<span class="ph-por" style="--c:${a.colour}"><span class="fr">${a.portrait ? `<img src="${esc(a.portrait)}" alt="" loading="lazy">` : shadow(a)}</span>${subMark(a)}<span class="ph-st">${STATE[st] || esc(st)}</span>${n ? `<span class="ph-un">${unseenBadge(n)}</span>` : ""}</span>` +
       `<span class="ph-name">${esc(shown(a.name))}</span><span class="ph-role">${roleWith(a)}${tk(a) ? `<span class="ph-rtk" title="${esc(tkTip(a))}">${esc(tk(a))}</span>` : ""}</span></button>`; };   // every tile its role icon, the ticket beside it (owner, 2026-11-14)
   const offTile = a => `<button class="ph-tile off${switching(a)}" data-menu-name="${esc(a.name)}" aria-label="${esc(shown(a.name))}, stopped">${phPor({...a, live: undefined}, " bench")}<span class="ph-name" style="color:var(--mute)">${esc(shown(a.name))}</span><span class="ph-role">${roleWith(a)}</span></button>`;   // the grey says stopped; the line says the role (owner, 2026-11-09)
   // favourites first, as in the Agents tab, and not again under their role
@@ -17152,7 +17162,7 @@ function phRail() {
     return `<button class="phf ${stOf(a)}${a.name === open ? " cur" : ""}" style="--c:${a.colour}" data-name="${esc(a.name)}" aria-label="${esc(shown(a.name))}, ${STATE[stOf(a)] || ""}">` +
       // the badge is always there, hidden at none: a badge coming or going would change the button's children, and the
       // redraw would rebuild its image, blank on the phone until it loads again (owner, 2026-11-09: a green frame with no face)
-      `<span>${a.portrait ? `<img src="${esc(a.portrait)}" alt="">` : shadow(a)}</span><i></i>${n ? unseenBadge(n) : `<span class="unseen" hidden></span>`}</button>`; }).join(""));
+      `<span>${a.portrait ? `<img src="${esc(a.portrait)}" alt="">` : shadow(a)}</span>${subMark(a)}<i></i>${n ? unseenBadge(n) : `<span class="unseen" hidden></span>`}</button>`; }).join(""));
   $("#drail").onclick = e => { const b = e.target.closest(".phf"); if (b && b.dataset.name !== open) openDetail(b.dataset.name); };
   phCurInView();
   phWaitInView(list);
