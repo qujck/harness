@@ -2,7 +2,7 @@
 # team/agent-bench.sh — stop a developer's or tester's session once its ticket has merged, or a lead's once it has
 # handed over: onto the bench.
 #
-#   bash team/agent-bench.sh [bench] <Name> [--dry-run] [--by-hand]
+#   bash team/agent-bench.sh [bench] <Name> [--ticket <id>] [--dry-run] [--by-hand]
 #   bash team/agent-bench.sh --self-test
 #
 # The delivery lead's way to shrink the team (docs/roles/delivery-lead.md, "The size of the team"); the
@@ -45,6 +45,9 @@
 #        HARNESS_TICKET, or empty) and AGENT_BENCH_TREE (the agent's worktree, or empty) in its environment. It failing
 #        refuses the bench, with what it printed: the project's own "is this agent's work done" (its stack is down, its
 #        ticket's row is merged, a tester's sign-off is in). Unset = not asked.
+#        --ticket <id> names the ticket the check is asked about, in place of the session's HARNESS_TICKET: a session
+#        that went on to another ticket after its spawn (before the one-ticket rule) carries the first one. The check
+#        still runs, on the ticket named, and the bench says which it asked.
 #   LDB (else AGENT_SPAWN_LEDGER, else scripts/ledger-db.sh beside this section)   the ledger script asked for the
 #        board and the session entries.
 #
@@ -68,7 +71,7 @@ LDB="${LDB:-${AGENT_SPAWN_LEDGER:-$(bench_default_ldb)}}"
 SPAWNED_ONLY="${AGENT_BENCH_SPAWNED_ONLY:-0}"
 PRECHECK_CMD="${AGENT_BENCH_PRECHECK_CMD:-}"
 
-USAGE="usage: agent-bench.sh [bench] <Name> [--dry-run] [--by-hand]"
+USAGE="usage: agent-bench.sh [bench] <Name> [--ticket <id>] [--dry-run] [--by-hand]"
 
 # A tmux session's own environment value (agent-spawn.sh's tmux set-environment), or nothing.
 bench_tmux_env() { # <session> <key>
@@ -304,6 +307,21 @@ EOF
   _has "  and stops the session" "$(cat "$T/tmux.log")" "kill-session -t =Ada"
   rm -f "$T/tmux.env.Ada"
 
+  reset; printf 'HARNESS_SPAWNED=1\nHARNESS_TICKET=HAR-12\n' > "$T/tmux.env.Ada"
+  out="$(AGENT_BENCH_PRECHECK_CMD='echo "asked:$AGENT_BENCH_TICKET"; [[ $AGENT_BENCH_TICKET == HAR-34 ]]; exit $?;' run Ada --dry-run)"; rc=$?
+  _t "the session's own HARNESS_TICKET is what the check is asked about" "$rc" 1
+  _has "  and the refusal names it" "$out" "asked:HAR-12"
+  out="$(AGENT_BENCH_PRECHECK_CMD='echo "asked:$AGENT_BENCH_TICKET"; [[ $AGENT_BENCH_TICKET == HAR-34 ]]; exit $?;' run Ada --ticket HAR-34 --dry-run)"; rc=$?
+  _t "--ticket names the ticket the check is asked about instead" "$rc" 0
+  _has "  and says so, naming the one it replaced" "$out" "asking AGENT_BENCH_PRECHECK_CMD about HAR-34 (--ticket), not the session's HAR-12 HARNESS_TICKET"
+  out="$(AGENT_BENCH_PRECHECK_CMD='echo "asked:$AGENT_BENCH_TICKET"; exit 1' run Ada --ticket HAR-34 --dry-run)"; rc=$?
+  _t "  the check still runs on it, and can still refuse" "$rc|$(grep -c 'asked:HAR-34' <<<"$out")" "1|1"
+  out="$(run Ada --ticket)"; rc=$?; _t "--ticket with no id is a usage error" "$rc" 2
+  out="$(run Ada --ticket --dry-run)"; rc=$?; _t "  nor is a flag taken as its id" "$rc" 2
+  out="$(run Ada --ticket 'x y' --dry-run)"; rc=$?; _t "  nor an id with a space" "$rc" 2
+  out="$(run Ada --ticket HAR-1 --ticket HAR-2 --dry-run)"; rc=$?; _t "  nor two of them" "$rc" 2
+  rm -f "$T/tmux.env.Ada"
+
   out="$(run --slef-test)"; rc=$?; _t "a mistyped self-test flag exits 2, never runs" "$rc" 2
   out="$(run Ada --frobnicate)"; rc=$?; _t "an unknown argument is refused" "$rc" 2
 
@@ -318,11 +336,15 @@ if selftest_is_flag "${1:-}"; then
 fi
 
 [[ "${1:-}" == bench ]] && shift   # a leading verb (header)
-NAME="" DRY=0 BYHAND=0
-for a in "$@"; do
+NAME="" DRY=0 BYHAND=0 TICKET_GIVEN=0 TICKET=""
+while (( $# )); do
+  a=$1; shift
   case "$a" in
     --dry-run) DRY=1 ;;
     --by-hand) BYHAND=1 ;;
+    --ticket) (( $# )) && [[ "$1" =~ ^[A-Za-z0-9_][A-Za-z0-9_.-]*$ ]] && (( ! TICKET_GIVEN )) \
+                || { printf 'agent-bench: --ticket takes one ticket id\n%s\n' "$USAGE" >&2; exit 2; }
+              TICKET_GIVEN=1; TICKET=$1; shift ;;
     -*|'') printf 'agent-bench: unknown argument: %s\n%s\n' "$a" "$USAGE" >&2; exit 2 ;;
     *) [[ -z "$NAME" ]] || { echo "$USAGE" >&2; exit 2; }; NAME=$a ;;
   esac
@@ -368,6 +390,10 @@ SPAWNED=0
 WTS="$(bench_worktrees_of "$NAME")" || refuse "cannot list the worktrees of $HARNESS_ROOT"
 if [[ -n "$PRECHECK_CMD" ]]; then
   PRE_TICKET=""; (( SPAWNED )) && PRE_TICKET="$(bench_tmux_env "$SESSION" HARNESS_TICKET)"
+  if (( TICKET_GIVEN )); then
+    echo "agent-bench: asking AGENT_BENCH_PRECHECK_CMD about $TICKET (--ticket), not the session's ${PRE_TICKET:-empty} HARNESS_TICKET"
+    PRE_TICKET=$TICKET
+  fi
   PRE_OUT="$(cd -- "$HARNESS_ROOT" && AGENT_BENCH_NAME="$NAME" AGENT_BENCH_ROLE="$ROLE" AGENT_BENCH_SESSION="$SESSION" \
              AGENT_BENCH_SPAWNED="$SPAWNED" AGENT_BENCH_TICKET="$PRE_TICKET" AGENT_BENCH_TREE="$(head -1 <<<"$WTS")" \
              bash -c "$PRECHECK_CMD"' "$@"' agent-bench "$NAME" </dev/null 2>&1)" \
