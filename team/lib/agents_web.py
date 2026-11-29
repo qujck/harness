@@ -6582,7 +6582,7 @@ html.phone #menu .wbtns button{min-height:44px}
 .subm{position:absolute;right:2px;bottom:5px;z-index:1;min-width:9px;padding:0 2px;box-sizing:border-box;border-radius:3px;border:1px solid var(--faint);
   background:var(--card1);color:var(--text);font:700 8px/10px var(--sans);text-align:center;pointer-events:auto}
 .chr .por .subm{right:4px;bottom:4px;min-width:14px;padding:0 3px;border-radius:4px;font-size:11px;line-height:15px}
-#phone .ph-por .subm,html.phone #drail .phf .subm{right:12px;bottom:2px}
+#phone .ph-por .subm{right:12px;bottom:2px}
 #phone .ph-tile .ph-por .subm{right:6px;bottom:6px;min-width:18px;height:22px;border-radius:11px;font-size:11px;line-height:20px}
 .face.waiting,.face.wanted{animation:alarm 1s ease-in-out infinite}   /* as a Characters tile */
 .face.benched > :is(img,svg){filter:grayscale(1);opacity:.55}   /* on the bench the portrait is greyed and its role colour kept (owner, 2026-11-11); not .bench, the bench bar's own grid */
@@ -13696,7 +13696,7 @@ const subMark = a => a.login ? `<b class="subm" title="Runs on the ${esc(a.login
 // An agent as a small Characters tile: its portrait, else its role's shadow with the agent's initial bottom left, over
 // a bar in its colour. A running agent's tile carries its state, so a waiting one flashes like its Characters tile; the
 // bench's have none. One the page is starting or stopping pulses.
-const face = (a, attrs, cls = "") => `<span class="face${cls}${"live" in a ? " " + stOf(a) : ""}${switching(a)}" style="--c:${a.colour}" ${attrs}>${a.portrait ? `<img src="${esc(a.portrait)}" alt="${esc(shown(a.name))}">` : shadow(a) + `<span class="ini">${esc([...a.name][0] || "")}</span>`}${subMark(a)}</span>`;
+const face = (a, attrs, cls = "") => `<span class="face${cls}${"live" in a ? " " + stOf(a) : ""}${switching(a)}" style="--c:${a.colour}" ${attrs}>${a.portrait ? `<img src="${esc(a.portrait)}" alt="${esc(shown(a.name))}">` : shadow(a) + `<span class="ini">${esc([...a.name][0] || "")}</span>`}</span>`;
 function tiles(them) {
   const ceil = Math.max(1, ...S.agents.flatMap(a => a.series)), nowS = Date.now() / 1000;
   return them.map(a => {
@@ -15984,7 +15984,7 @@ function phDashOwn(k) {
     return `<div class="dval dtally" title="${n("busy")} working, ${n("idle")} idle${waiting ? `, ${waiting} waiting` : ""}"><i style="background:var(--green)"></i><b>${n("busy")}</b><i></i><b style="color:var(--mute)">${n("idle")}</b>${waiting ? `<span style="color:var(--amber)">${waiting} waiting</span>` : ""}</div>`;
   }
   const who = barWho(k);
-  return who.length ? `<div class="dfaces">${who.map(a => `<button class="dface" ${a.live ? `data-open="${esc(a.name)}" ` : ""}data-menu-name="${esc(a.name)}" aria-label="${esc(shown(a.name))}" title="${esc(shown(a.name))}">${phPor(a.live ? a : {...a, live: undefined}, a.live ? "" : " bench")}</button>`).join("")}</div>`
+  return who.length ? `<div class="dfaces">${who.map(a => `<button class="dface" ${a.live ? `data-open="${esc(a.name)}" ` : ""}data-menu-name="${esc(a.name)}" aria-label="${esc(shown(a.name))}" title="${esc(shown(a.name))}">${phPor(a.live ? a : {...a, live: undefined}, a.live ? "" : " bench", false)}</button>`).join("")}</div>`
     : `<div class="dval" style="color:var(--mute);font-weight:400;font-size:1em">${BAR_ROW[k][2]}</div>`;
 }
 function phDash() {
@@ -16018,8 +16018,8 @@ const ppIsOwner = n => !!n && (n === S.owner || /^(you|owner)$/i.test(n));
 const ppRoleOf = n => { const w = String(n || "").trim().toLowerCase().replace(/^(a|an|the)\s+/, ""); return w ? roleList().find(r => r.name.toLowerCase() === w || r.role === w) : null; };
 const ppBenched = n => !!n && !S.agents.some(a => a.name === n) && (S.bench || []).some(a => a.name === n);
 const ppFace = n => { const a = ppAgent(n), r = !a && ppRoleOf(n);
-  return a ? phPor({...a, live: undefined}, ppBenched(n) ? " pp bench" : " pp") : ppIsOwner(n) ? `<span class="pp-ini pp-own" aria-hidden="true">${PP_ROOK}</span>`
-    : r ? phPor({name: n, role: r.role, colour: r.colour}, " pp") : `<span class="pp-ini" aria-hidden="true">${esc(String(shown(n || "?") || "?").slice(0, 2).toUpperCase())}</span>`; };
+  return a ? phPor({...a, live: undefined}, ppBenched(n) ? " pp bench" : " pp", false) : ppIsOwner(n) ? `<span class="pp-ini pp-own" aria-hidden="true">${PP_ROOK}</span>`
+    : r ? phPor({name: n, role: r.role, colour: r.colour}, " pp", false) : `<span class="pp-ini" aria-hidden="true">${esc(String(shown(n || "?") || "?").slice(0, 2).toUpperCase())}</span>`; };
 const ppA = (href, cls, label, inner) => /^https:\/\//.test(href || "") ? `<a class="${cls}" href="${esc(href)}" target="_blank" rel="noopener" aria-label="${esc(label)}">${inner}</a>` : `<div class="${cls}" aria-label="${esc(label)}">${inner}</div>`;
 const ppTag = g => g && g.text ? `<span class="pp-tag ${PP_TONES.includes(g.tone) ? g.tone : "grey"}">${esc(g.text)}</span>` : "";
 const ppQueue = p => (p.stages || []).find(s => s.queue)?.key;
@@ -16223,7 +16223,7 @@ const PH_TAB_TIP = {list: "Every agent and what it is doing: the desktop's Grid 
   work: "Every ticket by what it needs: you, in flight, next, done, and the stand-up", queue: "Now, next, later and done", perf: "The machine's gauges: CPU, memory, disks, network, GPU, heat", tokens: "Tokens used, by role and agent",
   dash: "The bar's readings as tiles, arranged as you like: the phone's own"};
 // an agent's portrait, else its role's shadow, framed in its colour, with a dot for its state
-const phPor = (a, cls = "") => `<span class="ph-por${cls}" style="--c:${a.colour || "#888"}"><span class="fr">${a.portrait ? `<img src="${esc(a.portrait)}" alt="" loading="lazy">` : shadow(a)}</span>${subMark(a)}${a.live === undefined ? "" : "<i></i>"}</span>`;
+const phPor = (a, cls = "", mark = true) => `<span class="ph-por${cls}" style="--c:${a.colour || "#888"}"><span class="fr">${a.portrait ? `<img src="${esc(a.portrait)}" alt="" loading="lazy">` : shadow(a)}</span>${mark ? subMark(a) : ""}${a.live === undefined ? "" : "<i></i>"}</span>`;
 // a line of what an agent said last, as plain text
 const phPlain = s => String(s || "").replace(/```[\s\S]*?```/g, " ").replace(/[`*_>#|]/g, "").replace(/\s+/g, " ").trim();
 function phLast(a) {
@@ -17162,7 +17162,7 @@ function phRail() {
     return `<button class="phf ${stOf(a)}${a.name === open ? " cur" : ""}" style="--c:${a.colour}" data-name="${esc(a.name)}" aria-label="${esc(shown(a.name))}, ${STATE[stOf(a)] || ""}">` +
       // the badge is always there, hidden at none: a badge coming or going would change the button's children, and the
       // redraw would rebuild its image, blank on the phone until it loads again (owner, 2026-11-09: a green frame with no face)
-      `<span>${a.portrait ? `<img src="${esc(a.portrait)}" alt="">` : shadow(a)}</span>${subMark(a)}<i></i>${n ? unseenBadge(n) : `<span class="unseen" hidden></span>`}</button>`; }).join(""));
+      `<span>${a.portrait ? `<img src="${esc(a.portrait)}" alt="">` : shadow(a)}</span><i></i>${n ? unseenBadge(n) : `<span class="unseen" hidden></span>`}</button>`; }).join(""));
   $("#drail").onclick = e => { const b = e.target.closest(".phf"); if (b && b.dataset.name !== open) openDetail(b.dataset.name); };
   phCurInView();
   phWaitInView(list);
@@ -18057,7 +18057,7 @@ backlog) echo '{"counts":{"selected":3}}'; case "$*" in *--status*) for i in 3 2
            'card && wkNames(t?.who || qi?.who || "").length' in PAGE, "const alt = [`(?<![\\\\w#])${q(key)}(?!\\\\w)`];" in PAGE,
            "alt.push(`(?<![\\\\w#])#${p.n}\\\\b`, `\\\\bPR\\\\s*#?${p.n}\\\\b`)" in PAGE), (True,) * 6)
         t("  a benched agent's face is greyed in the strip and on a ticket, its tip saying so",
-          ('phPor({...a, live: undefined}, ppBenched(n) ? " pp bench" : " pp")' in PAGE, 'face(x, "", ppBenched(x.name) ? " benched" : "")' in PAGE,
+          ('phPor({...a, live: undefined}, ppBenched(n) ? " pp bench" : " pp", false)' in PAGE, 'face(x, "", ppBenched(x.name) ? " benched" : "")' in PAGE,
            ".ph-por.pp.bench > .fr > *{filter:grayscale(1);opacity:.55}" in PAGE), (True, True, True))
         t("  an agent strip by role filters every tab to that agent's work, a click again for everyone's",
           ("const them = byRole([...S.agents, ...S.bench]" in PAGE, 'wkSet("agent", wkGet("agent") === who.dataset.wkfilter ? "" : who.dataset.wkfilter)' in PAGE,
@@ -18066,7 +18066,7 @@ backlog) echo '{"counts":{"selected":3}}'; case "$*" in *--status*) for i in 3 2
           ("if (loose.length) lists.push([WK_NO_TICKET, loose]);" in PAGE, "shut = wqFolded().includes(k) !== shutFirst.includes(name)" in PAGE,
            "items = all.filter(i => i.key)" in PAGE), (True, True, True))
         t("  with no portrait, the owner is a rook and a role named with no agent its role's shadow",
-          ("const PP_ROOK =" in PAGE, 'r ? phPor({name: n, role: r.role, colour: r.colour}, " pp")' in PAGE), (True, True))
+          ("const PP_ROOK =" in PAGE, 'r ? phPor({name: n, role: r.role, colour: r.colour}, " pp", false)' in PAGE), (True, True))
         t("  a merge's time keeps its minutes and reads a trailing Z as UTC",
           ('/^(\\d{1,2}):(\\d{2})(Z?)/.exec(String(hm || "").trim())' in PAGE, "z ? Date.UTC(today.getUTCFullYear()" in PAGE,
            'String(hm || "").split(":").map(Number)' in PAGE), (True, True, False))
