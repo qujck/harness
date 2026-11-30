@@ -2,6 +2,7 @@
 # claude-code/self-compact/compact-me.sh — write THIS session's self-compact request, in one command.
 #
 #   bash claude-code/self-compact/compact-me.sh "<what the summary must keep>"   # then END YOUR TURN
+#   bash claude-code/self-compact/compact-me.sh --waiting "<what …>"            # nothing in hand: no prompt follows
 #   bash claude-code/self-compact/compact-me.sh --self-test                      # pure, touches nothing real
 #
 # The self-compact mod compacts a session between turns when it finds `{"instructions": …}` at
@@ -37,18 +38,21 @@ request_path() { # <session id> <XDG_STATE_HOME> <HOME>
   printf '%s/self-compact/%s.json\n' "$state" "$sid"
 }
 
-# The request document: {"instructions": <text>} with the text JSON-escaped; empty text → {}.
-request_json() { # <text>
-  python3 -c 'import json,sys; t=sys.argv[1]; print(json.dumps({"instructions": t} if t else {}))' "$1"
+# The request document: {"instructions": <text>} with the text JSON-escaped, plus "waiting": true when
+# the second argument is `waiting`; empty text and no waiting → {}.
+request_json() { # <text> [waiting]
+  python3 -c 'import json,sys; t=sys.argv[1]; d={"instructions": t} if t else {}
+if sys.argv[2:] == ["waiting"]: d["waiting"] = True
+print(json.dumps(d))' "$@"
 }
 
 # ── the action ───────────────────────────────────────────────────────────────────────────────────
 
-write_request() { # <text> <path>
+write_request() { # <text> <path> [waiting]
   local text="$1" path="$2" tmp
   mkdir -p "$(dirname "$path")"
   tmp="$(mktemp "$(dirname "$path")/.compact-me.XXXXXX")"
-  request_json "$text" > "$tmp"
+  request_json "$text" ${3:+"$3"} > "$tmp"
   mv -f "$tmp" "$path"
 }
 
@@ -65,6 +69,7 @@ self_test() {
   _t "text is JSON-escaped" '[[ "$(request_json "keep the \"plan\", and
 the row")" == "{\"instructions\": \"keep the \\\"plan\\\", and\\nthe row\"}" ]]'
   _t "empty text is {}" '[[ "$(request_json "")" == "{}" ]]'
+  _t "waiting adds \"waiting\": true" '[[ "$(request_json "x" waiting)" == "{\"instructions\": \"x\", \"waiting\": true}" ]]'
   d="$(mktemp -d)"; p="$d/self-compact/sid.json"
   _t "the write is atomic and parses" 'write_request "x" "$p" && python3 -c "import json,sys; json.load(open(sys.argv[1]))" "$p" && [[ -z "$(ls -A "$d/self-compact" | grep -v "^sid.json$")" ]]'
   _t "a second write replaces, not appends" 'write_request "y" "$p" && [[ "$(cat "$p")" == "{\"instructions\": \"y\"}" ]]'
@@ -77,6 +82,8 @@ the row")" == "{\"instructions\": \"keep the \\\"plan\\\", and\\nthe row\"}" ]]'
   d="$(mktemp -d)"
   _t "the real entry point writes the request for a given id under XDG_STATE_HOME" 'CLAUDE_CODE_SESSION_ID=test-0000 XDG_STATE_HOME="$d" bash "$HERE/compact-me.sh" "keep run 8" >/dev/null 2>&1 && [[ "$(cat "$d/self-compact/test-0000.json")" == "{\"instructions\": \"keep run 8\"}" ]]'
   _t "the real entry point with no text refuses (exit 2), writes nothing" '[[ $(CLAUDE_CODE_SESSION_ID=test-0001 XDG_STATE_HOME="$d" bash "$HERE/compact-me.sh" >/dev/null 2>&1; echo $?) == 2 && ! -e "$d/self-compact/test-0001.json" ]]'
+  _t "--waiting writes a waiting request" 'CLAUDE_CODE_SESSION_ID=test-0003 XDG_STATE_HOME="$d" bash "$HERE/compact-me.sh" --waiting "keep it" >/dev/null 2>&1 && [[ "$(cat "$d/self-compact/test-0003.json")" == "{\"instructions\": \"keep it\", \"waiting\": true}" ]]'
+  _t "--waiting with no text refuses (exit 2), writes nothing" '[[ $(CLAUDE_CODE_SESSION_ID=test-0004 XDG_STATE_HOME="$d" bash "$HERE/compact-me.sh" --waiting >/dev/null 2>&1; echo $?) == 2 && ! -e "$d/self-compact/test-0004.json" ]]'
   rm -rf "$d"
   if (( fails == 0 )); then echo "compact-me --self-test: ok"; else echo "compact-me --self-test: $fails FAILED"; return 1; fi
 }
@@ -91,12 +98,14 @@ selftest_reject_typo "${1:-}"
 # rejection also produced (found 2026-10-16). Both arms below now assert the reason and the file.
 if selftest_is_flag "${1:-}"; then self_test; exit $?; fi
 
+WAITING=""
+if [[ "${1:-}" == --waiting ]]; then WAITING=waiting; shift; fi
 TEXT="${1:-}"
-if [[ -z "$TEXT" ]]; then
+if [[ -z "$TEXT" || "$TEXT" == --* ]]; then
   echo "compact-me: say what the summary must keep: bash ${BASH_SOURCE[0]} \"<what the summary must keep>\"" >&2
   exit 2
 fi
 PATH_OUT="$(request_path "${CLAUDE_CODE_SESSION_ID:-}" "${XDG_STATE_HOME:-}" "${HOME:-}")"
-write_request "$TEXT" "$PATH_OUT"
-echo "compact-me: request written to $PATH_OUT"
+write_request "$TEXT" "$PATH_OUT" "$WAITING"
+echo "compact-me: request written to $PATH_OUT${WAITING:+ (waiting: no prompt follows the compaction)}"
 echo "Now END YOUR TURN: the self-compact mod compacts this session between turns, with those instructions, and clears the request. Do not start new work first."

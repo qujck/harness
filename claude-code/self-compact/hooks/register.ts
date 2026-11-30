@@ -72,8 +72,9 @@ async function pronounsOf($: EngineInterface): Promise<string> {
 // The compact call runs between turns and rejects while a turn runs, so a request written mid-turn
 // is simply read at the next turn's end. A compaction that happened is followed by one prompt of
 // the mod's own: a compaction is not a turn, so without it the session would wait for input, and
-// the standing rule to read the durable record first would never fire. A veto or a refused request
-// compacted nothing, so neither is followed by anything.
+// the standing rule to read the durable record first would never fire. A request marked `waiting` is
+// the exception: the agent has nothing in hand, and its next wake starts its next turn. A veto or a
+// refused request compacted nothing, so neither is followed by anything.
 async function actOnRequest($: EngineInterface, path: string): Promise<boolean> {
   if (!(await $.fs.exists(path))) return false
   const { mtimeMs } = await $.fs.stat(path)
@@ -88,6 +89,10 @@ async function actOnRequest($: EngineInterface, path: string): Promise<boolean> 
   const result = await $.session.compact(parsed.request.instructions === undefined ? {} : { instructions: parsed.request.instructions })
   if ('skip' in result && result.skip) {
     $.ui.log(`a hook vetoed the compaction — ${result.skip}`)
+    return true
+  }
+  if (parsed.request.waiting) {
+    $.ui.log('compacted at the agent\'s request; it is waiting, so no prompt follows')
     return true
   }
   $.ui.log('compacted at the agent\'s request')

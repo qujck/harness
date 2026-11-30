@@ -54,7 +54,9 @@ never rostered — [docs/roles/personal-assistant.md](docs/roles/personal-assist
    when your window is nearly full with a prompt marked `[self-compact mod, not the owner]`; finish at
    a natural stopping point, bring the durable record up to date, then run
    `bash claude-code/self-compact/compact-me.sh "<what the summary must keep>"` and end your turn — the mod
-   compacts between turns with those instructions. You may run it after any milestone. Auto-compact at
+   compacts between turns with those instructions. With nothing in hand, put `--waiting` before the
+   text: no prompt follows the compaction, so you spend no turn saying you are waiting, and your next
+   wake starts your next turn. You may run it after any milestone. Auto-compact at
    the window is still the backstop. **After a compaction, read your durable record before anything
    else**: your latest session entry (`bash scripts/ledger-db.sh session-entries --mine --since <session
    start>`), the row you have claimed, and `bash team/agent-context.sh --me`. Check that
