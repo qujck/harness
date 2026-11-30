@@ -7452,6 +7452,7 @@ table.md th{background:var(--line);font-weight:650}
 #menu .thset .hd.thback{display:flex;align-items:center;gap:6px;cursor:pointer;color:var(--text)}
 #menu .thset .hd.thback svg{width:14px;height:14px;transform:scaleX(-1)}
 .thitem > .thtop > .thwho{margin:0 0 0 4px;flex:0 1 auto;min-width:20px;height:20px;overflow:hidden;flex-wrap:wrap;align-self:center}   /* only whole faces: one that does not fit wraps out of sight */
+.thitem > .thtop > .thwho.un{align-self:baseline;position:relative;top:-2px}   /* led by a count: its number on the title's line */
 .thitem > .thtop > :is(.thk, .thclosed){flex:none}
 .thitem > .thtop > span:not([class]){min-width:0;overflow-wrap:anywhere}
 .thitem > .thtop .thk{font-family:var(--mono)}   /* a ticket's key in monospace; every title in the page's own font */
@@ -7478,6 +7479,9 @@ table.md th{background:var(--line);font-weight:650}
 .icontabs .ftab{position:relative;display:flex}
 .tabbar .away{opacity:.45;filter:grayscale(1)}   /* a meeting attendee whose meeting session is not running */
 .tabbar button.away{cursor:default}   /* an icon with its unseen count on its corner, clear of its clipping */
+.unface{display:flex!important;align-items:center;justify-content:center;padding:0!important;border-radius:50%!important;background:var(--c)!important;font:600 calc(var(--t-xs)*var(--fs,1)) var(--sans);line-height:1;letter-spacing:0;box-sizing:border-box}
+.unface > b{font:inherit;text-box:trim-both cap alphabetic}   /* the box of the digits alone, so they sit in the middle of the circle */
+.unface.ask{box-shadow:inset 0 0 0 2px var(--amber)!important}
 .icontabs .ftab .unseen{position:absolute;z-index:1;top:-6px;right:-7px;min-width:15px;height:15px;padding:0 4px;font-size:calc(var(--t-xs)*var(--fs,1));line-height:15px;pointer-events:none;background:var(--ownerfg);color:var(--c);box-shadow:0 0 0 1px var(--c)}
 .teamlog .thead > .cnames.iconrow{gap:10px}
 .teamlog .thead > .cnames.chrrow{gap:8px;margin:0 0 4px}
@@ -7598,9 +7602,9 @@ html.phembed.phone #detail .box > .head,html.phembed.phone #detail .box .rail{di
 .shtab .shwho{display:flex;flex:none;padding:0}
 #main .shtab .ph-por.pp{width:18px;height:18px}
 .shtab .shasks{flex:none;width:7px;height:7px;border-radius:50%;background:var(--amber)}
-/* the row keeps the room of three lines, as the terminal would be resized with it: one with a longer command grows up over the terminal, whole */
-.shagentat{flex:none;position:relative;height:78px}
-.shagent{position:absolute;inset:auto 0 0 0;z-index:3;min-height:100%;box-sizing:border-box;display:flex;align-items:flex-start;gap:8px;padding:6px 8px;border:1px solid var(--line2);border-radius:var(--r-m);background:linear-gradient(var(--card1),var(--card1)),var(--bg)}
+/* the row keeps the room of three lines; one with a longer command takes room from the terminal, which is fitted above it, so its last line stays in sight */
+.shagentat{flex:none;display:flex;min-height:78px}
+.shagent{flex:1;min-width:0;box-sizing:border-box;display:flex;align-items:flex-start;gap:8px;padding:6px 8px;border:1px solid var(--line2);border-radius:var(--r-m);background:linear-gradient(var(--card1),var(--card1)),var(--bg)}
 .shagent .shwho{flex:none;display:flex;flex-direction:column;align-items:center;gap:6px}   /* the agent's face, and under it the button that tells it */
 .shagent .shwho > .face{flex:none;width:28px;height:28px;margin:0;cursor:pointer}
 .shagent .shcmd{flex:1;min-width:0;min-height:64px;max-height:200px;margin:0;padding:4px 8px;box-sizing:border-box;resize:none;overflow-y:hidden;border:1px solid var(--line2);border-radius:var(--r-s);
@@ -7941,6 +7945,9 @@ html.phone #detail.phthread .box .rail{display:none !important}   /* a thread fu
 .ctabs .ctab.after{box-shadow:inset -2px 0 0 var(--text)}
 .ctabs .ctname{width:9em;padding:0 4px;font:inherit;color:var(--text);background:var(--bg);border:1px solid var(--line2);border-radius:var(--r-s);outline:none}
 #menu .mi .face{width:20px;height:20px;border-radius:var(--r-s);border-bottom-width:2px}
+#menu .hd.whd{display:flex;align-items:center;gap:8px}
+#menu .hd.whd > div{flex:1}
+#menu .hd.whd .face{flex:none;width:22px;height:22px;border-radius:var(--r-s);border-bottom-width:2px}
 .teamlog.combined{container:sayroom/size}
 .teamlog.combined.thon{container:sayroom thcard / size}
 .teamlog.combined.thon .feed{border-top:1px solid var(--line)}
@@ -8205,6 +8212,7 @@ html.phone #phone{display:flex;flex-direction:column;flex:1;min-height:0;font-si
 #phone .phmfaces{flex:none;display:flex;align-items:center;padding-left:6px}
 #phone .phmfaces :is(.ph-por,.pp-ini){width:20px;height:20px;margin-left:-6px;font-size:8px;border-radius:50%;box-shadow:0 0 0 2px var(--card1)}
 #phone .phmfaces .ph-por > .fr{border-radius:50%}
+#phone .phmfaces .unface{margin:0 0 0 3px;font-size:9px;box-shadow:none}
 #phone .phmfaces i{margin-left:4px;font:11px var(--sans);font-style:normal;color:var(--mute)}
 #phone .phmrow .l2 .thl{flex:none;margin:0;padding:1px 8px;border-radius:10px;font:650 11px var(--sans)}
 #phone .phmrow .l3{font-family:var(--sans)}
@@ -12586,7 +12594,8 @@ function combinedUnseen(lines) {
     const th = it._thread || "", last = (it._asked || [it.ts]).at(-1), key = it._agent + "\n" + th + "\n" + it.ts;
     if (!seenKind(it) || !seen[it._agent] || !last || last <= thSeen(it._agent, th) || counted.has(key)) continue;
     counted.add(key);
-    const o = out[th] || (out[th] = {n: 0, ask: false}); o.n++; o.ask ||= !!it._ask && !it.past && !ppBenched(it._agent);
+    const o = out[th] || (out[th] = {n: 0, ask: false, by: {}}), ask = !!it._ask && !it.past && !ppBenched(it._agent); o.n++; o.ask ||= ask;
+    unBy(o, it.kind === "peer" && it.who ? it.who : it._agent, ask);
   }
   return out;
 }
@@ -13638,7 +13647,8 @@ function unseenBy(a, feed = a.feed) {
     const th = it._thread || "", last = (it._asked || [it.ts]).at(-1), key = th + "\n" + it.ts;
     if (!last || last <= thSeen(a.name, th) || counted.has(key)) continue;
     counted.add(key);
-    const o = out[th] || (out[th] = {n: 0, ask: false}); o.n++; o.ask ||= !!it._ask;
+    const o = out[th] || (out[th] = {n: 0, ask: false, by: {}}); o.n++; o.ask ||= !!it._ask;
+    unBy(o, it.kind === "peer" && it.who ? it.who : a.name, !!it._ask);
   }
   return out;
 }
@@ -13941,7 +13951,17 @@ function thRemove(agent, t) {
 // the list's first row: every thread's lines together, each labelled with its thread
 var EVERY = "*";
 // a row's new-message count: its thread's, or for Everything every thread's
-const thUn = (un, name) => name !== EVERY ? un[name] : Object.values(un).reduce((s, u) => s && {n: s.n + u.n, ask: s.ask || u.ask} || {...u}, null);
+const thUn = (un, name) => name !== EVERY ? un[name] : Object.values(un).reduce((s, u) => { s ||= {n: 0, ask: false, by: {}}; s.n += u.n; s.ask ||= u.ask;
+  for (const [x, b] of Object.entries(u.by || {})) { const c = s.by[x] ||= {n: 0, ask: false}; c.n += b.n; c.ask ||= b.ask; } return s; }, null);
+// an unread count by who wrote it: an agent's own lines under its name, a message from another agent under the sender's
+const unBy = (o, who, ask) => { const b = o.by[who] ||= {n: 0, ask: false}; b.n++; b.ask ||= ask; };
+// A face in a thread's row, or in its place the number of that agent's lines not yet seen, in the agent's colour (an
+// amber ring where one asks the owner something); those with something unread first.
+const unFace = (x, b, c = colours[x] || ppAgent(x)?.colour || "#7aa2ff") => b?.n ? `<span class="pp-ini unface${b.ask ? " ask" : ""}" style="--c:${c};color:${inkOn(c)}" title="${b.n} new from ${esc(shown(x))}${b.ask ? ", asking you something" : ""}"><b>${b.n >= 10 ? "9+" : b.n}</b></span>` : ppFace(x);
+// black or white, whichever reads on a colour given as #rgb or #rrggbb
+const inkOn = c => { const h = String(c).replace("#", ""), x = h.length === 3 ? [...h].map(d => d + d) : h.match(/../g) || [];
+  const [r, g, bl] = x.map(d => parseInt(d, 16) / 255); return x.length === 3 && .299 * r + .587 * g + .114 * bl > .6 ? "#111" : "#fff"; };
+const unFaces = (agents, u) => { const by = u?.by || {}; return [...Object.keys(by).filter(x => by[x].n), ...agents.filter(x => !by[x]?.n)]; };
 const thAgo = ms => { const m = Math.max(0, Math.round((Date.now() - ms) / 60000)); return !ms ? "" : m < 60 ? `${m}m` : m < 1440 ? `${Math.round(m / 60)}h` : `${Math.round(m / 1440)}d`; };
 // a time in a thread: "20:07" today, "yesterday 20:07", else "21 Nov 20:07"
 function thWhen(ts) {
@@ -14029,7 +14049,8 @@ function thSetHtml(key) {
     ["badge", "Agents shown as", (BADGES.find(([v]) => v === (n.badge || "name")) || BADGES[0])[1], () => BADGES.map(([v, l]) => item("badge:" + v, l, (n.badge || "name") === v)).join("")]];
   const pg = pages.find(([k]) => k === thSetAt);
   if (pg) return `<div class="thset"><div class="hd thback" data-thpage="">${PH_ICON.chev}<div>${pg[1]}</div></div>${pg[3]()}</div>`;
-  return `<div class="thset">` + pages.map(([k, l, v]) => `<div class="mi" data-thpage="${k}">${l}<span class="thv">${esc(v)}</span>${PH_ICON.chev}</div>`).join("") + `</div>`;
+  return `<div class="thset">` + pages.map(([k, l, v]) => `<div class="mi" data-thpage="${k}">${l}<span class="thv">${esc(v)}</span>${PH_ICON.chev}</div>`).join("") +
+    `<div class="sep"></div><div class="mi" data-ths="readall:" title="Count every message in these threads as seen">Mark all as read</div></div>`;
 }
 document.addEventListener("click", e => {
   const b = e.target.closest?.("[data-thset]"), it = e.target.closest?.("#menu [data-ths]"), pg = e.target.closest?.("#menu [data-thpage]");
@@ -14041,6 +14062,7 @@ document.addEventListener("click", e => {
   const [what, v] = [it.dataset.ths.split(":")[0], it.dataset.ths.slice(it.dataset.ths.indexOf(":") + 1)];
   const path = key.startsWith(COMB) ? key.slice(COMB.length) : null;
   const change = f => { const l = layout(), n = nodeAt(l.root, path); f(n); saveLayout(l); };
+  if (what === "readall") { seenUpTo(combinedLines(thChosen(key))); menuOff(true); draw(); return; }
   if (what === "sort") localStorage.setItem("thsort", v);
   else if (what === "noclosed") localStorage.setItem("thnoclosed", thNoClosed() ? "0" : "1");
   else if (what === "who") { change(n => pickRole(n, v)); setTimeout(load); }
@@ -14097,9 +14119,9 @@ function thListHtml(list, sel, un = {}, key = "", colour = "") {
     const ago = t.last ? `<i class="thago">${thAgo(t.last)}</i>` : "";
     // a ticket's key first (else the thread's name), with the count and the time since its last line, then the ticket's title under it
     const closed = t.closed ? `<span class="thl thclosed" title="Done in Work">closed</span>` : "";
-    const who = t.name && t.agents?.length ? `<span class="thwho ppdesk">${t.agents.slice(0, 5).map(x => `<span title="${esc(shown(x))}${ppBenched(x) ? " (benched)" : ""}">${ppFace(x)}</span>`).join("")}${t.agents.length > 5 ? `<i title="${esc(t.agents.slice(5).map(shown).join(", "))}">+${t.agents.length - 5}</i>` : ""}</span>` : "";
+    const ags = unFaces(t.agents || [], u), who = t.name && ags.length ? `<span class="thwho ppdesk${u?.by?.[ags[0]]?.n ? " un" : ""}">${ags.slice(0, 5).map(x => `<span title="${esc(shown(x))}${ppBenched(x) ? " (benched)" : ""}">${unFace(x, u?.by?.[x])}</span>`).join("")}${ags.length > 5 ? `<i title="${esc(ags.slice(5).map(shown).join(", "))}">+${ags.length - 5}</i>` : ""}</span>` : "";
     // its key (else its name), with its count, who is in it and the time since its last line; a ticket's title under it
-    const head = `<b class="thtop">${badge}<span${t.key ? ` class="thk"` : ""}>${esc(t.key || t.title)}</span>${closed}${who}${ago}</b>` + (t.key && t.title !== t.key ? `<span class="thkey">${esc(t.title)}</span>` : "");
+    const head = `<b class="thtop">${who ? "" : badge}<span${t.key ? ` class="thk"` : ""}>${esc(t.key || t.title)}</span>${closed}${who}${ago}</b>` + (t.key && t.title !== t.key ? `<span class="thkey">${esc(t.title)}</span>` : "");
     return `<div class="thitem${t.name === sel ? " on" : ""}"${c(t)} data-thread="${esc(t.name)}">${head}${thX(t)}${thPinBtn(t)}${tag}</div>`;
   }).join("");
 }
@@ -15709,7 +15731,7 @@ function waitQuestion(anchor, them, stay) {
   const a = them.find(x => x.name === waitAsk), ask = openAsk(a);
   if (stay && menu.querySelector(".opts :disabled")) return;
   if (!ask) return menuOff(true);
-  const html = `<div class="hd"><div>${esc(shown(a.name))} · a prompt is open<span class="wago">${ago(heldOf(a))}</span></div></div>${item(ask, false, a.name)}` +
+  const html = `<div class="hd whd">${face(a, "")}<div>${esc(shown(a.name))} · a prompt is open<span class="wago">${ago(heldOf(a))}</span></div></div>${item(ask, false, a.name)}` +
     `<div class="wbtns"><button data-open="${esc(a.name)}">${MENU_ICON.open}Open ${esc(shown(a.name))}'s conversation</button>` +
     (them.length > 1 ? `<button data-all>All ${them.length} waiting</button>` : "") + `</div>`;
   const held = menu.contains(document.activeElement) && document.activeElement.classList.contains("opts");
@@ -16441,10 +16463,10 @@ function phMixRow(t, un) {
   const tag = x ? `<span class="thl ask">asks you</span>` : t.gone > t.done && now - t.gone < ANSWERED_FOR ? `<span class="thl ok">withdrawn</span>`
     : t.done && now - t.done < ANSWERED_FOR ? `<span class="thl ok">answered</span>` : "";
   const by = x ? x.agent : t.parts.find(p => p[1].latest === t.latest)?.[0], text = phPlain(x ? thAskLine(x.ask._askText || x.ask.text) : t.latest);
-  const who = t.agents.length ? `<span class="phmfaces">${t.agents.slice(0, 4).map(ppFace).join("")}${t.agents.length > 4 ? `<i>+${t.agents.length - 4}</i>` : ""}</span>` : "";
+  const ags = unFaces(t.agents, u), who = ags.length ? `<span class="phmfaces">${ags.slice(0, 4).map(x => unFace(x, u?.by?.[x])).join("")}${ags.length > 4 ? `<i>+${ags.length - 4}</i>` : ""}</span>` : "";
   return `<button class="phthrow phmrow${x ? " ask" : ""}" data-phmth="${esc(t.name)}"><span class="l1"><b>${esc(t.title)}</b><i>${thAgo(at)}</i></span>` +
     `<span class="l2">${t.key ? `<span class="phmkey">${esc(t.key)}</span>` : ""}${who}${tag}${t.closed ? `<span class="thl thclosed" title="Done in Work">closed</span>` : ""}</span>` + (text ? `<span class="l3">${by ? esc(shown(by)) + ": " : ""}${esc(text)}</span>` : "") +
-    `<span class="r">${u?.n ? unseenBadge(u.n, u.ask && !!x, "9+") : ""}</span></button>`;
+    `<span class="r">${u?.n && !who ? unseenBadge(u.n, u.ask && !!x, "9+") : ""}</span></button>`;
 }
 // the list: those waiting on the owner, the newest ask first; then the rest, pinned first then in the order chosen (both
 // the desktop's), but for those quiet a
