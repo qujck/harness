@@ -223,6 +223,23 @@ test('a compaction the agent asked for is followed by ONE prompt telling it to r
   expect(s.sent).toEqual([COMPACTED_TEXT])
 })
 
+test('a request marked waiting compacts the session and sends NO follow-up prompt', async ($, on) => {
+  const s = seen(); const w: World = { tokens: 210_000, store: {}, request: { text: '{"instructions":"keep the record path","waiting":true}', mtimeMs: 11 } }
+  stage(on, w, s)
+  await turn($ as never)
+  expect(s.compacted).toEqual([{ instructions: 'keep the record path' }])
+  // past the soft point, yet nothing at all is sent: no follow-up and no nudge
+  expect(s.sent).toEqual([])
+  expect(s.logged).toEqual(["compacted at the agent's request; it is waiting, so no prompt follows"])
+  // the same request is not acted on again; a later one without waiting is followed as before
+  w.tokens = 40_000
+  await turn($ as never)
+  expect(s.compacted.length).toBe(1)
+  w.request = { text: '{"waiting":false}', mtimeMs: 12 }
+  await turn($ as never)
+  expect(s.sent).toEqual([COMPACTED_TEXT])
+})
+
 test('a garbled request compacts nothing and says why once (the NEGATIVE CONTROL)', async ($, on) => {
   const s = seen(); const w: World = { tokens: 100_000, store: {}, request: { text: 'not json', mtimeMs: 5 } }
   stage(on, w, s)
@@ -315,6 +332,9 @@ test('pure parts: window arithmetic, settings fallback, breakdown reading, confi
   expect(parseRequest('{"instructions":"x"}')).toEqual({ request: { instructions: 'x' } })
   expect(parseRequest('[]')).toEqual({ refuse: 'the request file is not a JSON object' })
   expect(parseRequest('{"instructions":3}')).toEqual({ refuse: '"instructions" is not a string' })
+  expect(parseRequest('{"instructions":"x","waiting":true}')).toEqual({ request: { instructions: 'x', waiting: true } })
+  expect(parseRequest('{"waiting":false}')).toEqual({ request: {} })
+  expect(parseRequest('{"waiting":"yes"}')).toEqual({ refuse: '"waiting" is not true or false' })
 })
 
 // ── the team's pronouns after a compaction (strength #6923) ─────────────────────────────────────

@@ -110,17 +110,21 @@ export function parseCompactAfter(text: string, agentName: string | undefined): 
   return { compactAfter: own ?? dflt }
 }
 
-export type Request = { instructions?: string }
+export type Request = { instructions?: string, waiting?: true }
 
-// A request file's content: `{ "instructions": "..." }` or `{}`; anything else is refused with the
-// reason, so a garbled file compacts nothing.
+// A request file's content: `{ "instructions": "...", "waiting": true }`, either key optional; anything
+// else is refused with the reason, so a garbled file compacts nothing. `waiting` marks an agent with
+// nothing in hand: its compaction is followed by no prompt, and its next wake (the queue, a message, the
+// owner) starts its next turn.
 export function parseRequest(text: string): { request: Request } | { refuse: string } {
   let doc: unknown
   try { doc = JSON.parse(text) } catch { return { refuse: 'the request file is not JSON' } }
   if (doc === null || typeof doc !== 'object' || Array.isArray(doc)) return { refuse: 'the request file is not a JSON object' }
   const i = (doc as { instructions?: unknown }).instructions
   if (i !== undefined && typeof i !== 'string') return { refuse: '"instructions" is not a string' }
-  return { request: i === undefined ? {} : { instructions: i } }
+  const wt = (doc as { waiting?: unknown }).waiting
+  if (wt !== undefined && typeof wt !== 'boolean') return { refuse: '"waiting" is not true or false' }
+  return { request: { ...(i === undefined ? {} : { instructions: i }), ...(wt ? { waiting: true as const } : {}) } }
 }
 
 // The soft point: COMPACT_AFTER when configured, else where 20% of the room remains.
@@ -167,13 +171,15 @@ export function nudgeText(w: Window, script: string): string {
     `[self-compact mod, not the owner] ${n(w.tokens)} tokens used; auto-compact fires at about ${n(hardPoint(w))}, so about ${n(left)} remain to finish and save.`,
     'Finish at a natural stopping point and bring your durable record up to date (session entry, row notes, memory) before anything else.',
     `Then run: bash ${script} "<what the summary must keep>" and end your turn: this mod compacts the session between turns, with those instructions, and clears the request. Do not start new work first.`,
+    `With nothing in hand (waiting for a ticket, a message or the owner), run it with --waiting before the text: no prompt follows the compaction, and your next wake starts your next turn.`,
     'What the summary must keep names where your record is (the ticket you hold, its row notes, your latest session entry) and the very next action standing in it, so the summary points back at the record.',
   ].join('\n')
 }
 
 // The prompt queued in the session once a compaction it asked for has happened, marked as the mod's
 // and not the owner's. A compaction is not a turn, so nothing would start one otherwise and the
-// session would sit at a prompt; this is what carries the agent on from its record.
+// session would sit at a prompt; this is what carries the agent on from its record. A request marked
+// `waiting` gets no prompt: the agent has nothing to carry on with.
 export const COMPACTED_TEXT = [
   '[self-compact mod, not the owner] Compacted at your request.',
   'Read your durable record first (the ticket you hold, its row notes and your latest session entry), then carry on with its next action.',
