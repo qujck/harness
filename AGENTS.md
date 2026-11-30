@@ -99,7 +99,12 @@ never rostered — [docs/roles/personal-assistant.md](docs/roles/personal-assist
    over a Jira project (the issue key is the ticket id; the branch stays the lock).
 3. **Don't self-grade.** The required check on your PR is the definition of done; `passing` is a row
    write after the merge, with the PR number, never a judgement.
-4. **Completion is three row writes AFTER the merge**: `ledger-db.sh flip-passing <id> <pr>` →
+4. **A ticket is finished when the merge of its last open PR lands.** The developer who merged
+   records it that same turn; it is never held open for a later release. If the deploy that the
+   merge itself starts fails (the change never reaches its environment), the ticket is reopened
+   until the fix ships: the harness starts no deploy on merge and has no verb to reopen an
+   archived row yet, so that case cannot arise here today. Recording it is three row writes AFTER
+   the merge: `ledger-db.sh flip-passing <id> <pr>` →
    `ledger-db.sh set-status <id> archived "<why>"` → `feature-ticket.sh release <id>`. Nothing
    rides in the PR, so the PR says `Part of #N`, **never `Closes`** — a closing keyword shuts the
    issue over a live row.
