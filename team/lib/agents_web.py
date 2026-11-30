@@ -2843,7 +2843,9 @@ def user_items(text):
         return []
     text = PASTED_TEXT.sub(lambda m: m.group(1), text).strip()
     if text.startswith(TERM_TAG):
-        return [{"kind": "event", "who": "terminal", "text": text[len(TERM_TAG):].strip()}]
+        text = text[len(TERM_TAG):].strip()
+        m = re.match(r"Re (.{1,60}?): ", text)   # about the thread of the agent's command
+        return [{"kind": "event", "who": "terminal", "text": text[m.end():] if m else text, **({"thread": m.group(1)} if m else {})}]
     return [{"kind": "owner", "who": setting("AGENT_OWNER_NAME") or "Owner", "text": text}]
 
 
@@ -4193,7 +4195,7 @@ def state():
             "cwd": row.get("worktree") or os.path.basename((rec or row).get("cwd") or ""),
             "series": ser, "rate": last_minute(ser, now), **portraits(name),
             "compacting": bool(sid) and hook_compacting(sid, now), "lastCompact": last_compact(was), "compactAt": compact_points(after, name, window, mod),
-            "feed": with_ask(by_lane(feed(sid, 300), 10) if sid else [], (rec or {}).get("status"), where.get(name)),
+            "feed": term_waiting(name, with_ask(by_lane(feed(sid, 300), 10) if sid else [], (rec or {}).get("status"), where.get(name))),
             "suggest": suggestion(where[name]["pane"]) if rec and rec.get("status") == "idle" and name in where else "",
             "pfoot": pane_footer(where[name]["pane"]) if rec and name in where else None,
         })
@@ -4337,7 +4339,7 @@ def agent_view(name, every=False, live=None, where=None):
     sid = rec.get("sessionId") if rec else resting_session(name) if any(r["name"] == name for r in roster()) else None
     turns = feed(sid, 300) if sid else []
     conv = turns if every else by_lane(turns, 60)
-    conv = with_ask(conv, rec.get("status"), (panes() if where is None else where).get(name)) if rec else conv
+    conv = term_waiting(name, with_ask(conv, rec.get("status"), (panes() if where is None else where).get(name))) if rec else conv
     return {"name": name, "feed": conv}
 
 
@@ -5297,6 +5299,7 @@ class TermAgent:
     def __init__(self, tid, kind, label, agent, sid, cols, rows):
         self.tid, self.kind, self.label, self.agent, self.sid = tid, kind, label, agent, sid
         self.cols, self.rows, self.suggest, self.n = cols, rows, "", 0
+        self.thread, self.at = "", ""   # the thread the agent's latest command is for, and when it was shown
         self.lock, self.drawing = threading.Lock(), threading.Lock()   # what has come; the screen it is drawn on
         self.sock, self.gone, self.real, self.joined, self.ready = None, False, None, False, threading.Event()
         self.screen, self.unread, self.held, self.skipped = TermScreen(cols, rows), [], 0, 0   # unread: [time, b"o", bytes] or [time, b"r", (cols, rows)]
@@ -5477,12 +5480,12 @@ _term_at = {}   # shell id -> {"kind", "cols", "rows", "pages": how many sockets
 def term_agents():
     """The attached agents, for the page."""
     with _term_agents_lock:
-        return {t.tid: {"agent": t.agent, "label": t.label, "text": t.suggest, "n": t.n} for t in _term_agents.values()}
+        return {t.tid: {"agent": t.agent, "label": t.label, "text": t.suggest, "n": t.n, "thread": t.thread} for t in _term_agents.values()}
 
 
 def term_agents_save():
     with _term_agents_lock:
-        keep = [{k: getattr(t, k) for k in ("tid", "kind", "label", "agent", "sid", "cols", "rows", "suggest", "n", "mark")} for t in _term_agents.values()]
+        keep = [{k: getattr(t, k) for k in ("tid", "kind", "label", "agent", "sid", "cols", "rows", "suggest", "n", "mark", "thread", "at")} for t in _term_agents.values()]
         try:
             if keep:
                 fd = os.open(TERM_AGENTS + ".new", os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
@@ -5502,8 +5505,36 @@ def term_agents_changed():
     live_kick()
 
 
-def term_tell(name, text, still):
-    """One line from the page typed into an agent's pane, once no prompt is open in it, while still() holds."""
+def term_thread(th):
+    """A thread named by an agent for its command, as a message's tag can carry it."""
+    return " ".join(re.sub(r"[\x00-\x1f\x7f\[\]:]+", " ", str(th or "")).split())[:60]
+
+
+def now_iso():
+    return datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z")
+
+
+def term_waiting(name, items):
+    """The conversation with a line, in the thread of each command an agent has shown in a terminal and the owner has
+    not run, asking the owner to run it: the page files it under that thread as the agent's ask. It goes when the
+    command is run or cleared."""
+    with _term_agents_lock:
+        ts = [t for t in _term_agents.values() if t.agent == name and t.suggest and t.thread and t.at]
+    for t in ts:
+        cmd = t.suggest if len(t.suggest) <= 600 else t.suggest[:600] + "\n…"
+        it = {"kind": "said", "who": "", "ts": t.at, "lane": "owner", "with": "", "term": t.tid,
+              "text": f"[{t.thread} · ask] A command is waiting for you in your terminal \"{t.label}\":\n\n```\n{cmd}\n```"}
+        at = next((i for i, x in enumerate(items) if (x.get("ts") or "") > t.at or x["kind"] in ("live", "pending")), len(items))
+        items = items[:at] + [it] + items[at:]
+    return items
+
+
+def term_tell(name, text, still, thread=""):
+    """One line from the page typed into an agent's pane, once no prompt is open in it, while still() holds. About a
+    thread, it opens "Re <thread>: ", as the owner's own message about that thread does, so the answer goes under it."""
+    if thread:
+        text = f"Re {thread}: {text}"
+
     def tell():
         until = time.time() + 600
         while time.time() < until and still():
@@ -5519,7 +5550,7 @@ def term_finished(tid):
     t = _term_agents.get(tid)
     if not t:
         return "no agent is attached to that terminal"
-    term_tell(t.agent, f"The owner says the command in their terminal \"{t.label}\" has finished.", lambda: _term_agents.get(tid) is t)
+    term_tell(t.agent, f"The owner says the command in their terminal \"{t.label}\" has finished.", lambda: _term_agents.get(tid) is t, t.thread)
     return None
 
 
@@ -5549,7 +5580,8 @@ def term_attach(tid, label, name):
               "You can read what it prints from now on (nothing from before) and show the owner a command to run; only the owner can send "
               f"it to the terminal. {TERM_TOOL} read: what is new since you last read. agent-terminal read --wait: the same, once the "
               "command running has finished (run it in the background to be woken by it). agent-terminal suggest 'command': shows a command, of one "
-              "line or several, in a box under the terminal for the owner to edit and submit. Work on what the owner has asked you; "
+              "line or several, in a box under the terminal for the owner to edit and submit; give it --thread with the ticket or thread it is for "
+              "(agent-terminal suggest --thread '#123' 'command'), so the owner is told in that thread. Work on what the owner has asked you; "
               "if there is nothing yet, wait for them.", lambda: _term_agents.get(tid) is t)
     return None
 
@@ -5575,7 +5607,7 @@ def term_agents_start():
             kept = json.load(f)
         for k in kept:
             t = TermAgent(k["tid"], k["kind"], k["label"], k["agent"], k["sid"], k["cols"], k["rows"])
-            t.suggest, t.n = k["suggest"], k["n"]
+            t.suggest, t.n, t.thread, t.at = k["suggest"], k["n"], k.get("thread") or "", k.get("at") or ""
             with _term_agents_lock:
                 _term_agents[t.tid] = t
             if not t.join(k["mark"]):
@@ -6068,6 +6100,8 @@ class Handler(BaseHTTPRequestHandler):
             return no("not shown: " + why)
         with _term_agents_lock:
             t.suggest, t.n = text, t.n + 1
+            if text:   # the thread stays with a command cleared or run, for the owner's word that it has finished
+                t.thread, t.at = term_thread(body.get("thread")), now_iso()
         term_agents_changed()
         self.send(200, b"{}", "application/json")
 
@@ -7610,6 +7644,8 @@ html.phembed.phone #detail .box > .head,html.phembed.phone #detail .box .rail{di
 .shagent .shcmd{flex:1;min-width:0;min-height:64px;max-height:200px;margin:0;padding:4px 8px;box-sizing:border-box;resize:none;overflow-y:hidden;border:1px solid var(--line2);border-radius:var(--r-s);
   background:var(--soft);color:var(--text);font:calc(var(--t-s)*var(--fs,1))/18px var(--mono);white-space:pre-wrap;overflow-wrap:anywhere;outline:none}
 .shagent .shcmd:focus{border-color:var(--c)}
+.it .shbring{display:inline-flex;align-items:center;gap:6px;margin:6px 0 0;padding:3px 10px;border:1px solid var(--line2);border-radius:var(--r-m);background:var(--card1);color:var(--text);font:inherit;font-size:calc(var(--t-s)*var(--fs,1));cursor:pointer}
+.it .shbring svg{width:14px;height:14px}
 .shagent .shcmd::placeholder{color:var(--faint);font-family:var(--sans);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .shagent button{flex:none;height:28px;padding:0 12px;border:1px solid var(--line2);border-radius:var(--r-s);background:var(--soft);color:var(--text);font:650 calc(var(--t-s)*var(--fs,1)) var(--sans);cursor:pointer}
 .shagent button:hover:not(:disabled){border-color:var(--hover)}
@@ -9078,7 +9114,7 @@ function item(it, compact, agent, tag) {
   // the badges open the text's first line, and its later lines run the full width beneath them (not a live line's)
   const inline = !!heads && it.kind !== "live";
   const said = it.kind === "said" && agent ? ` data-said="${esc(agent)}"` : "";
-  return `<div class="it ${it.kind}${it.summary ? " summary" : ""}${it._guess ? " guess" : ""}${it._ask && !it.past ? " thasked" : ""}${it.kind === "ask" || it.kind === "live" ? "" : " l-" + it.lane}${pics ? " pics" : ""}"${pc}${tag ? ` data-agent="${esc(agent)}"` : ""}${said}>${inline ? "" : heads}<span class="tx">${inline ? `<span class="heads">${heads}</span>` : ""}${compact === true ? md(it.text.replace(/\n\s*\n+/g, "\n"), true) : md(it.text)}${it.summary ? ` <span class="sumtag" title="Written by Claude Code from what the agent is doing, not a message of the agent's">· summary</span>` : ""}</span>${it.kind === "ask" ? askButtons(it, agent) : ""}<span class="ago" data-ts="${esc(it.ts || "")}">${since(it.ts)}</span>${pics}</div>`;
+  return `<div class="it ${it.kind}${it.summary ? " summary" : ""}${it._guess ? " guess" : ""}${it._ask && !it.past ? " thasked" : ""}${it.kind === "ask" || it.kind === "live" ? "" : " l-" + it.lane}${pics ? " pics" : ""}"${pc}${tag ? ` data-agent="${esc(agent)}"` : ""}${said}>${inline ? "" : heads}<span class="tx">${inline ? `<span class="heads">${heads}</span>` : ""}${compact === true ? md(it.text.replace(/\n\s*\n+/g, "\n"), true) : md(it.text)}${it.term && compact !== true ? `<button class="shbring" data-shbring="${esc(it.term)}">${PANE_ICON.shell}Show the terminal</button>` : ""}${it.summary ? ` <span class="sumtag" title="Written by Claude Code from what the agent is doing, not a message of the agent's">· summary</span>` : ""}</span>${it.kind === "ask" ? askButtons(it, agent) : ""}<span class="ago" data-ts="${esc(it.ts || "")}">${since(it.ts)}</span>${pics}</div>`;
 }
 // An open prompt's options in the order shown, one under another, each naming its option by number and label so that it
 // answers only the prompt it was drawn for: a button for each, and for a Type something option a box to write the answer
@@ -9445,7 +9481,10 @@ function threadItems(items, name) {
         }
         if (open[ag + "\n" + th]?.ts === it.ts) { out.push(open[ag + "\n" + th]); continue; }
       }
-    } else if (it.kind === "event") cur[ag] = null;
+    } else if (it.kind === "event") {
+      cur[ag] = null;
+      if (it.thread) { th = it.thread; reply[ag] = th; }   // a terminal's note, in the thread of the agent's command, and the agent's answer with it
+    }
     // the agent says its ask is resolved or withdrawn: the ask is closed
     if (it.kind === "said" && !ask && open[ag + "\n" + th] && THREAD_WITHDRAWN.test(shownText)) { open[ag + "\n" + th] = null; out.push({...it, text: shownText, _thread: th, _withdraws: true}); continue; }
     if (ask) {
@@ -9735,7 +9774,7 @@ const shDraft = {};   // terminal id -> {n, base: the agent's command as last ta
 const SH_TELL = `<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 2.5h10a1.5 1.5 0 0 1 1.5 1.5v6a1.5 1.5 0 0 1-1.5 1.5H7l-3 2.5v-2.5H3A1.5 1.5 0 0 1 1.5 10V4A1.5 1.5 0 0 1 3 2.5z"/><path d="M5.5 7l1.8 1.8L10.5 5.5"/></svg>`;   // a message saying done
 const SH_RETURN = `<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M13 3.5v4a2 2 0 0 1-2 2H3M6 6.5l-3 3 3 3"/></svg>`;
 const shellAgentRow = (id, t) => `<div class="shagentat"><div class="shagent" data-name="~shagent:${id}" data-shagent="${id}" style="--c:${t.a.colour}"><div class="shwho">${face(t.a, `data-shopen data-menu-name="${esc(t.agent)}"`)}` +
-  `<button class="shdone" title="Tell ${esc(shown(t.agent))} the command has finished" aria-label="Tell ${esc(shown(t.agent))} the command has finished">${SH_TELL}</button></div>` +
+  `<button class="shdone" title="Tell ${esc(shown(t.agent))} the command has finished${t.thread ? `, under ${esc(t.thread)}` : ""}" aria-label="Tell ${esc(shown(t.agent))} the command has finished${t.thread ? `, under ${esc(t.thread)}` : ""}">${SH_TELL}</button></div>` +
   `<textarea class="shcmd" rows="1" spellcheck="false" autocomplete="off" autocapitalize="off" writingsuggestions="false" data-gramm="false" placeholder="${esc(shown(t.agent))} can show a command here for you to run" aria-label="The command ${esc(shown(t.agent))} shows"></textarea>` +
   `<button class="shnewer" hidden title="Show ${esc(shown(t.agent))}'s newer command in place of this one">New command</button><button class="shsubmit" title="Send" aria-label="Send">${SH_RETURN}</button>` +
   `<button class="shdetach" title="Detach ${esc(shown(t.agent))} from this terminal" aria-label="Detach ${esc(shown(t.agent))}">${MENU_ICON.close}</button></div></div>`;
@@ -9812,6 +9851,28 @@ function shellAttachMenu(btn) {
   const none = menu.querySelector("[data-none]");
   if (none) none.onclick = () => { menuOff(true); shellPost(id + "/detach", {}).then(() => load()).catch(() => {}); };
 }
+// The terminals in the view's panes, a pane's terminal tabs and those on a pane tab not showing:
+// [{id, name, path, tab (a pane tab not showing, else null), at (its terminal tab)}]
+function viewTerms() {
+  const kindName = k => shellKinds.find(x => x.kind === k)?.name || (k === "pwsh" ? "PowerShell" : "Shell"), out = [];
+  for (const [path, n] of leaves(layout().root))
+    [[n, null], ...(n.tabs || []).map((t, i) => [t, i]).filter(([, i]) => i !== (n.tab || 0))].forEach(([p, tab]) => {
+      if (p.show === "shell") (p.terms || []).forEach((x, at) => out.push({id: x.sh, name: x.name || kindName(x.shell), path, tab, at}));
+    });
+  return out;
+}
+// A line asking the owner to run an agent's command: Show the terminal brings its pane tab and terminal tab into view
+// and puts the cursor in the command's box.
+document.addEventListener("click", e => {
+  const b = e.target.closest?.("[data-shbring]"); if (!b) return;
+  e.stopPropagation();
+  const id = b.dataset.shbring, t = viewTerms().find(x => x.id === id);
+  if (!t) { b.textContent = "That terminal is not in this view"; return; }
+  const l = layout(), n = nodeAt(l.root, t.path);
+  if (t.tab != null) toTab(n, t.tab);
+  n.termAt = t.at; saveLayout(l); draw();
+  setTimeout(() => { const box = document.querySelector(`[data-shagent="${CSS.escape(id)}"] .shcmd`); box?.scrollIntoView({block: "nearest"}); box?.focus(); }, 300);
+}, true);
 let shellKinds = [];   // the shells this machine has for a pane, its bar's switch when more than one
 fetch("/api/shells").then(r => r.json()).then(k => { shellKinds = k; draw(); }).catch(() => {});
 function shellMount() {
@@ -12577,7 +12638,8 @@ function combinedThreads(key, chosen = thChosen(key), out = [], lines = combined
     if (ask) m.asks.push({agent: a, ask});
   }
   // (a message between two agents is drawn once, in its recipient's thread)
-  const all = [...by.values()].filter(t => t.asks.length || drawn.has(t.name) || t.name === sel);
+  const pins = new Set([...wkPins(), ...thPins()]);
+  const all = [...by.values()].filter(t => t.asks.length || drawn.has(t.name) || t.name === sel || pins.has(t.name));
   for (const t of all) {
     const at = a => t.parts.find(p => p[0] === a)[1].any;
     t.last ||= t.any;
@@ -13893,8 +13955,11 @@ function threadsOf(items, name, sel = phTh[name] ?? localStorage.getItem("thread
   const list = un && thListOf(key), stay = thHeld(list) ? new Set([...list.querySelectorAll(".thitem")].map(e => e.dataset.thread)) : null;
   // an ask said in a message to another agent ("waits only on Peter's Approve") is closed once its ticket is
   for (const t of by.values()) if (t.ask?._via && closed(t.name)) t.ask = null;
-  const shut = t => !!un && t.name !== sel && !stay?.has(t.name) && isKey(t.name) && !t.ask && !un[t.name]?.n && closed(t.name);
+  const pins = new Set([...wkPins(), ...thPins()]);   // a pinned thread is never left out as closed
+  const shut = t => !!un && t.name !== sel && !stay?.has(t.name) && !pins.has(t.name) && isKey(t.name) && !t.ask && !un[t.name]?.n && closed(t.name);
   const hid = thHidden[name] || {};
+  // in a Combined pane, a pinned thread whose lines are no longer in the conversations loaded is there all the same, empty
+  if (key.startsWith(COMB)) for (const p of pins) if (!by.has(p)) by.set(p, {name: p, last: 0, any: 0, at: "", ask: null, answered: 0, latest: ""});
   for (const th of by.keys()) tkWant(th);
   return [...by.values()].filter(t => !t.name || !shut(t) && (!hid[t.name] || (t.at || "") > hid[t.name])).map(t => ({...t, key: isKey(t.name) ? t.name : "", closed: isKey(t.name) && closed(t.name), stage: isKey(t.name) ? stage(t.name) : "", title: t.name ? isKey(t.name) && title(t.name) || t.name : "General"}))
     .sort(thOrder())
