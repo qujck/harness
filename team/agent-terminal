@@ -3,8 +3,12 @@
 
   agent-terminal read             what the terminal has printed since the last read (nothing from before the attaching)
   agent-terminal read --wait      the same, once the command running there has finished (up to half an hour)
-  agent-terminal suggest 'command'    shows the owner a command to run, of one line or several, in a box under the
-                                  terminal, in place of the one shown before; "-" reads it from stdin
+  agent-terminal suggest [--thread T] 'command'
+                                  shows the owner a command to run, of one line or several, in a box under the
+                                  terminal, in place of the one shown before; "-" reads it from stdin. --thread: the
+                                  ticket or thread it is for (#123, or the name a message to the owner is tagged
+                                  with): the owner is told in that thread, and the owner's word that it has finished
+                                  comes back "Re T: ", to be answered under that thread
   agent-terminal suggest --clear  shows none
 
 The owner edits and submits the command: nothing here can type into the terminal. What is read becomes part of this
@@ -59,11 +63,12 @@ try:
             except OSError:   # the team page is being restarted
                 time.sleep(3)
         print(text or "nothing new in half an hour")
-    elif len(args) == 2 and args[0] == "suggest":
-        text = "" if args[1] == "--clear" else sys.stdin.read() if args[1] == "-" else args[1]
-        if not text.strip() and args[1] != "--clear":
+    elif args[:1] == ["suggest"] and (len(args) == 2 or len(args) == 4 and args[1] == "--thread"):
+        thread = args[2] if len(args) == 4 else ""
+        text = "" if args[-1] == "--clear" else sys.stdin.read() if args[-1] == "-" else args[-1]
+        if not text.strip() and args[-1] != "--clear":
             sys.exit("agent-terminal: no command given")
-        ask("suggest", {"text": text})
+        ask("suggest", {"text": text, "thread": thread})
         print("shown to the owner, who runs it or not" if text else "cleared")
     else:
         sys.exit(__doc__)
