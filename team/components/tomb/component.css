@@ -1,0 +1,111 @@
+/* The Tomb theme: the team page as a lamp-lit burial chamber - sandstone walls, blocks cut from darker stone with
+   chiselled edges, headings carved into slabs, gold and bronze for what matters, warm torchlight pooling at the edges,
+   and anything waiting on you flickering like a flame. Every rule is scoped to html[data-theme="tomb"], which the page
+   sets while this theme (theme.json) is the one picked, so the component changes nothing under any other theme. The
+   tokens' :not(#tb) outranks the page's :root, and !important wins over colours a theme set inline on the root.
+   Styling only. */
+html[data-theme="tomb"]:not(#tb){
+  --tb-night:#140e09 !important; --tb-deep:#1e150d !important; --tb-stone:#2b2016 !important; --tb-block:#382a1c !important;
+  --tb-sand:#8a6d48 !important; --tb-dust:#b8966a !important; --tb-parch:#eadbb8 !important;
+  --tb-gold:#e0b04e !important; --tb-bgold:#ffd277 !important; --tb-bronze:#a86b34 !important; --tb-flame:#ff9233 !important;
+  --tb-jade:#6fae7a !important; --tb-lapis:#4f7fc4 !important; --tb-blood:#d0503c !important;
+  --bg:var(--tb-night) !important; --panel:var(--tb-deep) !important; --section:var(--tb-deep) !important;
+  --card1:var(--tb-stone) !important; --card2:var(--tb-deep) !important; --box:var(--tb-stone) !important;
+  --soft:var(--tb-stone) !important; --track:#2a1f14 !important; --hover:#46331f !important; --on:#5a3f22 !important; --thumb:var(--tb-bronze) !important;
+  --codebg:#120c07 !important; --line:#4a3826 !important; --line2:#5d4630 !important;
+  --text:var(--tb-parch) !important; --text2:#d2bf98 !important; --mute:var(--tb-dust) !important; --faint:var(--tb-sand) !important;
+  --green:var(--tb-jade) !important; --amber:var(--tb-gold) !important; --red:var(--tb-blood) !important; --cyan:var(--tb-lapis) !important;
+  --glow1:rgba(255,146,51,.10) !important; --glow2:rgba(224,176,78,.06) !important;
+  --ownerbg:#4a3218 !important; --ownerfg:var(--tb-bgold) !important; --chpanel:var(--tb-deep) !important; --chtile:var(--tb-stone) !important;
+  --chmute:var(--tb-dust) !important; --chhigh:#5a3f22 !important;
+  --hl-k:var(--tb-gold) !important; --hl-s:var(--tb-jade) !important; --hl-c:var(--tb-sand) !important; --hl-n:var(--tb-flame) !important;
+  --hl-t:var(--tb-lapis) !important; --hl-a:var(--tb-dust) !important; --hl-v:var(--tb-blood) !important;
+  --sans:"Palatino Linotype","Book Antiqua",Palatino,Georgia,serif !important; --mono:ui-monospace,Consolas,"Courier New",monospace !important;
+  --r-xs:2px !important; --r-s:3px !important; --r-m:4px !important; --r-l:5px !important;
+  color-scheme:dark;
+}
+/* the chamber: dark sandstone, lit warm from the corners as if by torches on the walls */
+html[data-theme="tomb"] body{color:var(--tb-parch);font-family:var(--sans);background:
+  radial-gradient(ellipse 60% 50% at 0 0,rgba(255,146,51,.13),transparent 70%),
+  radial-gradient(ellipse 60% 50% at 100% 0,rgba(255,146,51,.10),transparent 70%),
+  radial-gradient(ellipse 80% 60% at 50% 110%,rgba(224,176,78,.07),transparent 70%),
+  var(--tb-night) fixed}
+
+/* the top bar is a lintel with a gold band beneath; the bottom bar a threshold stone with a band of carved blocks */
+html[data-theme="tomb"] body > header{background:linear-gradient(#33261a,#241a11);border-bottom:0;
+  box-shadow:0 1px #120c07,0 3px var(--tb-bronze),0 4px #120c07,0 6px rgba(0,0,0,.45)}
+html[data-theme="tomb"] body > header .brand{color:var(--tb-gold);letter-spacing:2px}
+html[data-theme="tomb"] body > footer{border-top:0;padding-bottom:9px;background:
+  linear-gradient(90deg,#120c07 0 2px,transparent 0) left bottom/24px 7px repeat-x,
+  linear-gradient(#120c07 0 1px,var(--tb-bronze) 0 2px,#5d4630 0) left bottom/100% 7px no-repeat,
+  linear-gradient(#241a11,#1b130c)}
+
+/* blocks: panes, tabs, the agent view and the dialogs, each cut from stone with a chiselled edge - lit along the
+   top and left, shadowed along the bottom and right */
+html[data-theme="tomb"] :is(.pane, section.tab, #detail .box, #menu, .spanel, #thsortmenu, #shmenu, #shpin, .doc, #wkcard){
+  background:linear-gradient(#2a1f15,#21180f) !important;border:1px solid #120c07 !important;
+  box-shadow:inset 1px 1px rgba(234,219,184,.10),inset -1px -1px rgba(0,0,0,.5),0 2px 6px rgba(0,0,0,.45) !important}
+html[data-theme="tomb"] .card{background:linear-gradient(160deg,#3a2b1d,#281d13) !important;border:1px solid #120c07 !important;
+  box-shadow:inset 1px 1px rgba(234,219,184,.12),inset -1px -1px rgba(0,0,0,.55),0 2px 5px rgba(0,0,0,.5) !important}
+html[data-theme="tomb"] .card:hover{border-color:var(--tb-bronze) !important}
+
+/* headings: gold capitals carved into a slab, with a bronze rule beneath */
+html[data-theme="tomb"] section.tab h2{background:linear-gradient(#3e2e1e,#2e2216);color:var(--tb-gold);border:0;
+  border-bottom:1px solid var(--tb-bronze);padding:4px 10px;text-transform:uppercase;letter-spacing:3px;
+  font:600 12px var(--sans);text-shadow:0 1px #000,0 -1px rgba(255,210,119,.15)}
+html[data-theme="tomb"] :is(.card .top, #detail .head, .dochead){background:linear-gradient(#433220,#30241a) !important;
+  border-bottom:1px solid var(--tb-bronze) !important}
+html[data-theme="tomb"] :is(.card .top, #detail .head, .dochead) :is(.role, small){color:var(--tb-dust) !important}
+html[data-theme="tomb"] :is(.name, .who){font-weight:600;letter-spacing:.5px}
+
+/* buttons: bronze-edged stone, warming to gold while pointed at */
+html[data-theme="tomb"] :is(button, .pill.btn, .fbtn, .seg b, .chip, .maxbtn, .wkpresent, .fyclear, .wkcopy, .thclr, .thmore){
+  background:linear-gradient(#3e2e1f,#2c2016) !important;color:var(--tb-parch) !important;border:1px solid var(--tb-bronze) !important;
+  box-shadow:inset 0 1px rgba(255,210,119,.15),0 1px 2px rgba(0,0,0,.5) !important;font-family:var(--sans) !important}
+html[data-theme="tomb"] :is(button, .pill.btn, .fbtn, .seg b, .chip, .maxbtn, .wkpresent, .fyclear, .wkcopy, .thclr, .thmore):hover{
+  background:linear-gradient(#5a4026,#3e2c1a) !important;color:var(--tb-bgold) !important;border-color:var(--tb-gold) !important}
+html[data-theme="tomb"] :is(.seg b.on, .pill.on, .chip.on){background:linear-gradient(var(--tb-gold),var(--tb-bronze)) !important;
+  color:#1a120a !important;border-color:var(--tb-gold) !important}
+html[data-theme="tomb"] :is(.seg b.on, .pill.on, .chip.on) *{color:#1a120a !important}
+
+/* one control size across the page: 22px high, its border inside it, so buttons, toggles and pills line up */
+html[data-theme="tomb"] body :is(button, .fbtn, .pill, .seg b, .chip, .maxbtn, .wkpresent, .fyclear, .wkcopy, .thclr, .thmore):not(.tabbar button, .phthrow, .opt){
+  box-sizing:border-box;min-height:22px;height:22px !important;padding-top:0 !important;padding-bottom:0 !important;line-height:20px !important;align-items:center;justify-content:center;vertical-align:middle}
+html[data-theme="tomb"] body .seg{border:0 !important;gap:2px;height:22px;align-items:center;background:transparent !important;box-shadow:none !important}
+
+/* fields: a recess cut into the stone, written in parchment */
+html[data-theme="tomb"] :is(textarea, input, select, .say){background:#160f09 !important;color:var(--tb-parch) !important;
+  border:1px solid #4a3826 !important;box-shadow:inset 1px 1px 3px rgba(0,0,0,.7) !important;caret-color:var(--tb-gold)}
+html[data-theme="tomb"] :is(textarea, input, select, .say):focus{border-color:var(--tb-bronze) !important;outline:0}
+html[data-theme="tomb"] :is(textarea, input)::placeholder{color:var(--tb-sand)}
+html[data-theme="tomb"] :is(pre.code, .code, code){background:#120c07 !important;color:var(--tb-dust) !important}
+
+/* menus and selections: a gold leaf wash */
+html[data-theme="tomb"] #menu :is(.mi, .item, a, b):hover, html[data-theme="tomb"] .thitem:hover, html[data-theme="tomb"] .thitem.on{
+  background:rgba(224,176,78,.18) !important;color:var(--tb-bgold) !important}
+html[data-theme="tomb"] ::selection{background:rgba(224,176,78,.35);color:#fff}
+html[data-theme="tomb"] a{color:var(--tb-gold)}
+
+/* anything waiting on you flickers like a torch: an uneven glow of flame that never quite settles */
+@keyframes tbflicker{0%{box-shadow:0 0 6px 1px rgba(255,146,51,.55)}18%{box-shadow:0 0 11px 3px rgba(255,170,70,.8)}
+  32%{box-shadow:0 0 5px 1px rgba(255,130,40,.45)}55%{box-shadow:0 0 13px 3px rgba(255,190,90,.85)}
+  71%{box-shadow:0 0 7px 2px rgba(255,146,51,.6)}100%{box-shadow:0 0 6px 1px rgba(255,146,51,.55)}}
+@keyframes tbember{0%,100%{color:var(--tb-flame)}40%{color:var(--tb-bgold)}65%{color:#ffb35c}}
+html[data-theme="tomb"] body :is(.wbadge, .pill.tally .wait, .ph-waitbtn){animation:tbflicker 1.4s infinite,tbember 1.4s infinite !important;
+  background:#2e1c0c !important;border:1px solid var(--tb-flame) !important}
+html[data-theme="tomb"] body .brand.waiting{animation:tbember 1.4s infinite !important}
+html[data-theme="tomb"] body :is(.card, .tabbar button, .face, .chr, .mini):is(.waiting, .wanted){
+  animation:tbflicker 1.4s infinite !important;border:1px solid var(--tb-flame) !important;outline:0 !important}
+html[data-theme="tomb"] body .it.ask{animation:tbflicker 1.4s infinite !important;border:1px solid var(--tb-flame) !important;background:#24170c !important}
+html[data-theme="tomb"] body .it.ask .opt{border-color:var(--tb-bronze) !important;color:var(--tb-bgold) !important}
+html[data-theme="tomb"] body .it.ask .opt:is(.at, :hover){background:linear-gradient(var(--tb-gold),var(--tb-bronze)) !important;color:#1a120a !important}
+
+/* status dots and counts */
+html[data-theme="tomb"] .unseen{background:var(--tb-blood) !important;color:var(--tb-parch) !important;border:0 !important}
+html[data-theme="tomb"] .thask{background:#24170c !important;border:1px solid var(--tb-flame) !important}
+
+/* scroll bars: a bronze bar in a dark groove */
+html[data-theme="tomb"] ::-webkit-scrollbar{width:10px;height:10px}
+html[data-theme="tomb"] ::-webkit-scrollbar-track{background:#160f09}
+html[data-theme="tomb"] ::-webkit-scrollbar-thumb{background:linear-gradient(90deg,var(--tb-bronze),#7a4e26);border:1px solid #120c07;border-radius:3px}
+html[data-theme="tomb"] ::-webkit-scrollbar-corner{background:var(--tb-night)}

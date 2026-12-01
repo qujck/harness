@@ -59,7 +59,7 @@ html[data-theme="spectrum"] :is(.seg b.on, .pill.on, .chip.on){background:var(--
 
 /* one control size across the page: 22px high, its border inside it, so buttons, toggles and pills line up */
 html[data-theme="spectrum"] body :is(button, .fbtn, .pill, .seg b, .chip, .maxbtn, .wkpresent, .fyclear, .wkcopy, .thclr, .thmore):not(.tabbar button, .phthrow, .opt){
-  box-sizing:border-box;min-height:22px;height:22px !important;line-height:18px !important;align-items:center;justify-content:center;vertical-align:middle}
+  box-sizing:border-box;min-height:22px;height:22px !important;padding-top:0 !important;padding-bottom:0 !important;line-height:18px !important;align-items:center;justify-content:center;vertical-align:middle}
 html[data-theme="spectrum"] body .seg{border:0 !important;gap:2px;height:22px;align-items:center;background:transparent !important;box-shadow:none !important}
 
 /* fields: green ink on black, with a block cursor's colour */
