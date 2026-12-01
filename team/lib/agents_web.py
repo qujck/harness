@@ -7525,7 +7525,6 @@ table.md th{background:var(--line);font-weight:650}
 #menu .thset .hd.thback{display:flex;align-items:center;gap:6px;cursor:pointer;color:var(--text)}
 #menu .thset .hd.thback svg{width:14px;height:14px;transform:scaleX(-1)}
 .thitem > .thtop > .thwho{margin:0 0 0 4px;flex:0 1 auto;min-width:20px;height:20px;overflow:hidden;flex-wrap:wrap;align-self:center}   /* only whole faces: one that does not fit wraps out of sight */
-.thitem > .thtop > .thwho.un{align-self:baseline;position:relative;top:-2px}   /* led by a count: its number on the title's line */
 .thitem > .thtop > :is(.thk, .thclosed){flex:none}
 .thitem > .thtop > span:not([class]){min-width:0;overflow-wrap:anywhere}
 .thitem > .thtop .thk{font-family:var(--mono)}   /* a ticket's key in monospace; every title in the page's own font */
@@ -7553,7 +7552,8 @@ table.md th{background:var(--line);font-weight:650}
 .tabbar .away{opacity:.45;filter:grayscale(1)}   /* a meeting attendee whose meeting session is not running */
 .tabbar button.away{cursor:default}   /* an icon with its unseen count on its corner, clear of its clipping */
 .unface{display:flex!important;align-items:center;justify-content:center;padding:0!important;border-radius:50%!important;background:var(--c)!important;font:600 calc(var(--t-xs)*var(--fs,1)) var(--sans);line-height:1;letter-spacing:0;box-sizing:border-box}
-.unface > b{font:inherit;text-box:trim-both cap alphabetic}   /* the box of the digits alone, so they sit in the middle of the circle */
+.unface > svg{display:block;overflow:visible;font:inherit}   /* the count is drawn in the circle's own box, so the digits and the circle round to the same pixel wherever the row falls */
+.unface text{font:inherit}
 .unface.ask{box-shadow:inset 0 0 0 2px var(--amber)!important}
 .icontabs .ftab .unseen{position:absolute;z-index:1;top:-6px;right:-7px;min-width:15px;height:15px;padding:0 4px;font-size:calc(var(--t-xs)*var(--fs,1));line-height:15px;pointer-events:none;background:var(--ownerfg);color:var(--c);box-shadow:0 0 0 1px var(--c)}
 .teamlog .thead > .cnames.iconrow{gap:10px}
@@ -14104,7 +14104,7 @@ const thUn = (un, name) => name !== EVERY ? un[name] : Object.values(un).reduce(
 const unBy = (o, who, ask) => { const b = o.by[who] ||= {n: 0, ask: false}; b.n++; b.ask ||= ask; };
 // A face in a thread's row, or in its place the number of that agent's lines not yet seen, in the agent's colour (an
 // amber ring where one asks the owner something); those with something unread first.
-const unFace = (x, b, c = colours[x] || ppAgent(x)?.colour || "#7aa2ff") => b?.n ? `<span class="pp-ini unface${b.ask ? " ask" : ""}" style="--c:${c};color:${inkOn(c)}" title="${b.n} new from ${esc(shown(x))}${b.ask ? ", asking you something" : ""}"><b>${b.n >= 10 ? "9+" : b.n}</b></span>` : ppFace(x);
+const unFace = (x, b, c = colours[x] || ppAgent(x)?.colour || "#7aa2ff") => b?.n ? `<span class="pp-ini unface${b.ask ? " ask" : ""}" style="--c:${c};color:${inkOn(c)}" title="${b.n} new from ${esc(shown(x))}${b.ask ? ", asking you something" : ""}"><svg width="100%" height="100%" aria-hidden="true"><text x="50%" y="50%" dy=".36em" text-anchor="middle" fill="currentColor">${b.n >= 10 ? "9+" : b.n}</text></svg></span>` : ppFace(x);
 // black or white, whichever reads on a colour given as #rgb or #rrggbb
 const inkOn = c => { const h = String(c).replace("#", ""), x = h.length === 3 ? [...h].map(d => d + d) : h.match(/../g) || [];
   const [r, g, bl] = x.map(d => parseInt(d, 16) / 255); return x.length === 3 && .299 * r + .587 * g + .114 * bl > .6 ? "#111" : "#fff"; };
@@ -14266,7 +14266,7 @@ function thListHtml(list, sel, un = {}, key = "", colour = "") {
     const ago = t.last ? `<i class="thago">${thAgo(t.last)}</i>` : "";
     // a ticket's key first (else the thread's name), with the count and the time since its last line, then the ticket's title under it
     const closed = t.closed ? `<span class="thl thclosed" title="Done in Work">closed</span>` : "";
-    const ags = unFaces(t.agents || [], u), who = t.name && ags.length ? `<span class="thwho ppdesk${u?.by?.[ags[0]]?.n ? " un" : ""}">${ags.slice(0, 5).map(x => `<span title="${esc(shown(x))}${ppBenched(x) ? " (benched)" : ""}">${unFace(x, u?.by?.[x])}</span>`).join("")}${ags.length > 5 ? `<i title="${esc(ags.slice(5).map(shown).join(", "))}">+${ags.length - 5}</i>` : ""}</span>` : "";
+    const ags = unFaces(t.agents || [], u), who = t.name && ags.length ? `<span class="thwho ppdesk">${ags.slice(0, 5).map(x => `<span title="${esc(shown(x))}${ppBenched(x) ? " (benched)" : ""}">${unFace(x, u?.by?.[x])}</span>`).join("")}${ags.length > 5 ? `<i title="${esc(ags.slice(5).map(shown).join(", "))}">+${ags.length - 5}</i>` : ""}</span>` : "";
     // its key (else its name), with its count, who is in it and the time since its last line; a ticket's title under it
     const head = `<b class="thtop">${who ? "" : badge}<span${t.key ? ` class="thk"` : ""}>${esc(t.key || t.title)}</span>${closed}${who}${ago}</b>` + (t.key && t.title !== t.key ? `<span class="thkey">${esc(t.title)}</span>` : "");
     return `<div class="thitem${t.name === sel ? " on" : ""}"${c(t)} data-thread="${esc(t.name)}">${head}${thX(t)}${thPinBtn(t)}${tag}</div>`;
