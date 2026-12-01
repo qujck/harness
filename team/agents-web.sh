@@ -45,7 +45,8 @@
 # team/agents-tunnel.service runs the tunnel, and its header says how to set it up.
 #
 # Settings, in harness.env: AGENT_WEB_PORT, AGENT_OWNER_NAME (how the owner's messages are labelled),
-# AGENT_COLOUR_<ROLE>, the three above, and the budget's and the panel's own. Needs python3 (standard library only) and tmux.
+# AGENT_COLOUR_<ROLE>, the three above, AGENT_WEB_COMPONENTS (the components in team/components, or folders of your
+# own, whose themes, panes and routes join the page's) and the budget's and the panel's own. Needs python3 (standard library only) and tmux.
 set -uo pipefail
 _here="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=../scripts/lib/selftest-flag.sh

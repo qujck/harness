@@ -44,6 +44,8 @@
   POST /api/meeting/ID/say       {"text"} the owner's line, or meeting-say's {"as", "text", "handover"}
   POST /api/meeting/ID/add|pause|end|handover   bring someone in, pause, end, and send or skip a suggestion
 
+The components AGENT_WEB_COMPONENTS names add their own routes, panes and views to these (see "components").
+
 It reads what team/agents-dash.sh reads - agents/roster.json, Claude Code's session records, the context rows
 (docs/context-publisher.md), the panel's claims board, team/agents-budget.sh - plus tmux for each
 agent's pane (the session agent-spawn.sh starts, <project>-<name>) and the tail of each agent's transcript for its
@@ -71,6 +73,7 @@ import fcntl
 import glob
 import gzip
 import hashlib
+import importlib.util
 import json
 import os
 import pwd
@@ -4149,7 +4152,7 @@ def state():
     take_shots([w["pane"] for w in where.values()])
     tfacts = ticket_facts([v[0] for v in held.values()])
     agents, bench, after, mod = [], [], compact_after(), compact_mod()
-    for r in grouped(roster()):
+    for r in grouped(roster()) + COMPONENT_ROSTER(live):
         name = r["name"]
         role, role_name, tab, _ = role_of(r["role"])
         rec = live.get(name)
@@ -4195,7 +4198,7 @@ def state():
             "cwd": row.get("worktree") or os.path.basename((rec or row).get("cwd") or ""),
             "series": ser, "rate": last_minute(ser, now), **portraits(name),
             "compacting": bool(sid) and hook_compacting(sid, now), "lastCompact": last_compact(was), "compactAt": compact_points(after, name, window, mod),
-            "feed": term_waiting(name, with_ask(by_lane(feed(sid, 300), 10) if sid else [], (rec or {}).get("status"), where.get(name))),
+            "feed": COMPONENT_FEED(name, term_waiting(name, with_ask(by_lane(feed(sid, 300), 10) if sid else [], (rec or {}).get("status"), where.get(name)))),
             "suggest": suggestion(where[name]["pane"]) if rec and rec.get("status") == "idle" and name in where else "",
             "pfoot": pane_footer(where[name]["pane"]) if rec and name in where else None,
         })
@@ -4217,6 +4220,7 @@ def state():
         "lead": lead_name({a["name"] for a in agents if a["live"]}),
         "prRepo": os.environ.get("AGENTS_PR_REPO", ""),
     }
+    st.update({k: f() for k, f in COMPONENT_STATE.items()})
     return {**st, "plugins": plugins(bar_facts(st)), "seen": seen_marks()}
 
 
@@ -4339,7 +4343,7 @@ def agent_view(name, every=False, live=None, where=None):
     sid = rec.get("sessionId") if rec else resting_session(name) if any(r["name"] == name for r in roster()) else None
     turns = feed(sid, 300) if sid else []
     conv = turns if every else by_lane(turns, 60)
-    conv = term_waiting(name, with_ask(conv, rec.get("status"), (panes() if where is None else where).get(name))) if rec else conv
+    conv = COMPONENT_FEED(name, term_waiting(name, with_ask(conv, rec.get("status"), (panes() if where is None else where).get(name)))) if rec else conv
     return {"name": name, "feed": conv}
 
 
@@ -5644,6 +5648,20 @@ def term_command_bad(text):
 
 
 class Handler(BaseHTTPRequestHandler):
+    def component_pass(self):
+        """Whether a component's route that answers any method itself (its PASS) took the request: its prefix, or a
+        path under it."""
+        path = self.path.split("?")[0]
+        prefix = next((p for p in COMPONENT_PASS if path == p or path.startswith(p + "/")), None)
+        if prefix is not None:
+            COMPONENT_PASS[prefix](self)
+        return prefix is not None
+
+    def do_other(self):
+        if not self.component_pass():
+            self.send(404, b"not found\n", "text/plain")
+    do_PUT = do_DELETE = do_PATCH = do_OPTIONS = do_HEAD = do_other
+
     def here(self):
         """Whether the request is the page's own: addressed to this host and port, or to the public name with
         Access's token for it."""
@@ -5835,6 +5853,8 @@ class Handler(BaseHTTPRequestHandler):
                 pass
 
     def do_GET(self):
+        if self.component_pass():
+            return
         path = self.path.split("?")[0]
         if not self.here():   # any other name, the public one unset among them, is refused, reads as well as sends
             return self.send(403, b"sign in through Cloudflare Access\n", "text/plain")
@@ -5848,7 +5868,10 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/shells":
             return self.send(200, json.dumps([{"kind": k, "name": v["name"]} for k, v in shell_kinds().items()]).encode(), "application/json")
         if path == "/":
-            self.send(200, PAGE.encode(), "text/html; charset=utf-8")
+            page = PAGE
+            for key, value in COMPONENT_PAGE_VALUES.items():   # each in place of its placeholder in a component's script
+                page = page.replace(key, value())
+            self.send(200, page.encode(), "text/html; charset=utf-8")
         elif path == "/api/team":
             self.send(200, team_json(), "application/json")
         elif path == "/api/earlier":
@@ -5870,6 +5893,10 @@ class Handler(BaseHTTPRequestHandler):
             self.send(200, daylog_json(), "application/json")
         elif path == "/api/search":
             self.send(200, search_json(urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query).get("q", [""])[0]), "application/json")
+        elif path in COMPONENT_GET:
+            self.send(*COMPONENT_GET[path](self))
+        elif hit := next(((h, got) for p, h in COMPONENT_GET_MATCH.items() if (got := re.fullmatch(p, urllib.parse.unquote(path)))), None):
+            self.send(*hit[0](self, hit[1]))
         elif path == "/api/tokens":
             self.send(200, tokens_json(), "application/json")
         elif path == "/api/workqueue":
@@ -5979,18 +6006,26 @@ class Handler(BaseHTTPRequestHandler):
             self.send(200, f.read(), kind, "private, max-age=300")
 
     def do_POST(self):
+        if self.component_pass():
+            return
         m = re.fullmatch(r"/api/agent/([A-Za-z][A-Za-z0-9_-]*)/(say|answer|stop|start|halt|compact)", self.path)
         team = re.fullmatch(r"/api/team/(start|stop)", self.path)
         repos = self.path == "/api/repos/update"
         nudger = re.fullmatch(r"/api/nudger/(pause|resume)", self.path)
         meet = re.fullmatch(r"/api/meeting(?:/(\d{8}-\d{4}-[a-z0-9]{4})/(say|add|pause|end|handover))?", self.path)
+        hit = next(((h, got) for p, h in COMPONENT_POST_MATCH.items() if (got := re.fullmatch(p, urllib.parse.unquote(self.path)))), None)
         term = re.fullmatch(r"/api/terminal/(?:([a-z0-9]{4,32})/(attach|detach|submitted|finished)|(read|suggest))", self.path)
-        if not m and not team and not repos and not nudger and not meet and not term and self.path not in ("/api/paste", "/api/doc", "/api/seen", "/api/standup/summary"):
+        own = m or team or repos or nudger or meet or term or self.path in ("/api/paste", "/api/doc", "/api/seen", "/api/standup/summary", *COMPONENT_POST)
+        if not own and not hit:
             return self.send(404, b"not found\n", "text/plain")
         origins = {f"http://127.0.0.1:{PORT}", f"http://localhost:{PORT}"} | ({f"https://{PUBLIC_HOST}"} if PUBLIC_HOST else set())
         origin = self.headers.get("Origin")
         if not self.here() or self.headers.get("X-Team-Say") != "1" or (origin and origin not in origins):
             return self.send(403, b"only the team page can send\n", "text/plain")
+        if hit and (reply := hit[0](self, hit[1])):
+            return self.send(*reply)
+        if not own:   # a component's pattern that left the path to a route of the page's, and there is none
+            return self.send(404, b"not found\n", "text/plain")
         if team:
             return self.team(team.group(1))
         if repos:
@@ -6020,6 +6055,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.standup()
         if self.path == "/api/doc":
             return self.save_doc()
+        if self.path in COMPONENT_POST:
+            return self.send(*COMPONENT_POST[self.path](self))
         if not m:
             return self.paste()
         if m.group(2) == "stop":
@@ -8690,8 +8727,13 @@ if (ONLY) document.documentElement.classList.add("only");
 const FAVICON = {dark: document.querySelector("link[rel=icon]").href, light: "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 200 200'%3E%3Crect x='1.5' y='1.5' width='197' height='197' rx='39' fill='%23F4F4F0' stroke='%23D6D6CF' stroke-width='3'/%3E%3Ccircle cx='52' cy='52' r='28' fill='%230D9488'/%3E%3Ccircle cx='148' cy='52' r='28' fill='%230D9488'/%3E%3Ccircle cx='52' cy='148' r='28' fill='%230D9488'/%3E%3Ccircle cx='148' cy='148' r='28' fill='%230D9488'/%3E%3Ccircle cx='100' cy='100' r='40' fill='%2312161C'/%3E%3C/svg%3E"};
 // The page's theme, kept in this browser: Dark, Light, or Custom (owner, 2026-11-05: "the 3rd theme option is just
 // 'custom' and then you set your colours"), the theme editor's: the page's colours, each gauge's and each agent's,
-// over a light or dark base, which sets the text on agents' colours, the logo and the browser's own controls.
-const THEMES = ["dark", "light", "custom"], THEME_NAME = {dark: "☾ Dark", light: "☀ Light", custom: "◐ Custom"};
+// over a light or dark base, which sets the text on agents' colours, the logo and the browser's own controls. A component
+// adds its own themes after these (COMPONENT_THEMES, from its theme.json), each over a light or dark base the same way;
+// its look is its component.css, scoped to the root's data-theme.
+const MORE_THEMES = typeof COMPONENT_THEMES === "undefined" ? [] : COMPONENT_THEMES;   // the server writes it only when there are some
+const THEMES = ["dark", "light", "custom", ...MORE_THEMES.map(t => t.id)],
+  THEME_NAME = {dark: "☾ Dark", light: "☀ Light", custom: "◐ Custom", ...Object.fromEntries(MORE_THEMES.map(t => [t.id, t.name]))},
+  THEME_BASE = Object.fromEntries(MORE_THEMES.map(t => [t.id, t.base === "dark" ? "dark" : "light"]));
 // The colours the editor sets; the page's other tokens follow from them (themeTokens).
 const PAGE_COLOURS = [["bg", "Page"], ["section", "Panels"], ["card", "Cards"], ["text", "Text"], ["mute", "Muted text"],
   ["line", "Lines"], ["green", "Good"], ["amber", "Warning"], ["red", "Bad"], ["cyan", "Accent"]];
@@ -8722,8 +8764,9 @@ const themeTokens = p => ({"--bg": p.bg, "--section": p.section, "--panel": p.se
   "--glow1": "transparent", "--glow2": "transparent", "--green": p.green, "--amber": p.amber, "--red": p.red, "--cyan": p.cyan, "--chhigh": p.amber});
 function theme(t) {
   if (!THEMES.includes(t)) t = "dark";
-  const c = t === "custom" && customTheme(), base = c ? c.base : t, root = document.documentElement, tokens = c ? themeTokens(c.page) : {};
+  const c = t === "custom" && customTheme(), base = c ? c.base : THEME_BASE[t] || t, root = document.documentElement, tokens = c ? themeTokens(c.page) : {};
   root.classList.toggle("light", base === "light");
+  root.dataset.theme = t;
   for (const k of Object.keys(themeTokens(THEME_PRESETS.dark.page))) tokens[k] ? root.style.setProperty(k, tokens[k]) : root.style.removeProperty(k);
   document.querySelector("link[rel=icon]").href = FAVICON[base] || FAVICON.dark;
   localStorage.setItem("theme", t);
@@ -8996,11 +9039,15 @@ function showDoc(e, a) {
   $("#docbox").classList.add("on");
   fetch(a.href).then(r => r.ok ? r.text() : Promise.reject(r.status)).then(
     text => { if ($("#docname").textContent === name) { docText = text; $("#docall").hidden = false; }
-      return /\.(md|markdown)$/i.test(name) ? docMd(text) : `<pre class="code">${hlFile(name, text)}${COPY}</pre>`; },
+      return fileHtml(name, text, COPY); },
     status => `<span style="color:var(--mute)">${status === 404 ? "No such document, or not one this page shows." : "Could not load it."}</span>`)
     .then(html => { if ($("#docname").textContent === name) { $("#docbody").innerHTML = html; $("#docbody").scrollTop = 0; } });
   return false;
 }
+// A file as the viewer and the File pane show it: as a component draws its type (COMPONENT_PANES' doc), else Markdown
+// drawn and anything else highlighted.
+const fileHtml = (path, text, copy = "") => Object.values(COMPONENT_PANES).map(o => o.doc?.(path, text)).find(h => h)
+  || (/\.(md|markdown)$/i.test(path) ? docMd(text) : `<pre class="code">${hlFile(path, text)}${copy}</pre>`);
 const closeDoc = () => $("#docbox").classList.remove("on");
 // A shell command an agent ran opens in the document viewer: the command, then its output (the last 64 KB). While it
 // runs it is read again every second, the view staying at the bottom unless scrolled up from it.
@@ -10136,6 +10183,7 @@ function draw() {
   requestAnimationFrame(() => { document.querySelectorAll(":is(.card.full, .teamlog.combined) .thlist").forEach(thEdges); document.querySelectorAll(":is(.card.full, .teamlog.combined).thon .feed").forEach(edges); });
   if (!S || resizing || holding($("#main")) || document.activeElement?.classList.contains("ctname")
     || document.activeElement?.classList.contains("wkfilter")) return;   // nor while a tab is being named, or the Work pane filtered
+  Object.values(COMPONENT_PANES).forEach(o => o.tick?.());
   if (!barDrag) placeBar();
   const n = st => S.agents.filter(a => a.status === st).length;
   // Working and idle as a dot and a number each, with a flashing badge on top when any agent is waiting.
@@ -10376,6 +10424,24 @@ function fitBench() {
 // lose their bars, so what each shows stays put; their dividers still move.
 // A flat padlock in the text colour: the shackle closed when locked, swung open when not.
 const padlock = locked => `<svg width="13" height="15" viewBox="0 0 13 15" fill="none" stroke="currentColor" stroke-width="1.6" style="display:block"><rect x="1.5" y="6.5" width="10" height="7.5" rx="1.5"/><path d="${locked ? "M3.75 6.5V4.25a2.75 2.75 0 0 1 5.5 0V6.5" : "M3.75 6.5V4.25a2.75 2.75 0 0 1 5.5 0V3.5"}"/></svg>`;
+// The panes and behaviours of the components AGENT_WEB_COMPONENTS names (their component.js), by pane kind: {html(big, n),
+// load(), bind(root), dot(), picked(n), upgrade(layout), views(v, fresh), viewItems(v), doc(path, text), tick(), state(),
+// key(e), power(a, confirm, pulse), menuGo(go, name), phone: {tab, html(), load(), built(ph)}}, each part optional but html;
+// an entry for a behaviour rather than a pane, keyed by it, has no html. A component adds its kinds to PANE_TYPES,
+// PANE_GROUPS, PANE_ICON and PH_TABS itself. dot: the mark on its tab while another tab of the pane shows, or ""; picked:
+// a pane's view was set to it; upgrade: brings a saved layout up to date, run each time the views are read; views: brings
+// the page's views up to date as views() reads them, given whether the browser is new to the page, before the one showing
+// is clamped; viewItems: items of the View menu for an unlocked page, below Add a view, their clicks its own; doc: a file of
+// a type it draws, as the viewer and the File pane show it, else "" to leave it to the page; tick: run on each draw; state:
+// run each time the state is read, before anything is drawn from it; key: a key pressed, before any handler of the page's,
+// true when it has taken it (nothing else then sees it); power: an agent's Start or Stop items in its menu (agentMenu),
+// given the menu's confirm and its pulsing icon, else nothing to leave them to the page; menuGo: an item of the agent's
+// menu clicked, by its data-go, true when it has acted on it (an item data-go="ask<what>" redraws the menu with confirm
+// "<what>"); phone: its phone tab, named tab where that is not the kind's own name; built(ph): run once the phone layout's
+// frame is made. component.js fills it after this script has run, in time because the first draw waits on load()'s fetch.
+const COMPONENT_PANES = {};
+// A component's key (COMPONENT_PANES' key), taken before any other handler: nothing else sees it.
+addEventListener("keydown", e => { if (Object.values(COMPONENT_PANES).some(o => o.key?.(e))) { e.preventDefault(); e.stopImmediatePropagation(); } }, true);
 const PANE_TYPES = {agent: "Agent", characters: "Characters", combined: "Combined", file: "File", gauges: "Gauges", grid: "Grid", others: "List", meeting: "Meeting", perf: "Performance", machine: "Machine", tabs: "Agent tabs", team: "Team", daylog: "Day log (deprecated)", search: "Search", workqueue: "Work queue (deprecated)", pipeline: "Pipeline (deprecated)", work: "Work", tokens: "Token usage", shell: "Terminal"};
 // The view picker a tab's chevron and a pane's + open: the views in groups, each with its icon and a line on what it shows.
 const PANE_GROUPS = [
@@ -10445,16 +10511,18 @@ function oldMachine(n) {
     else if (t.show === "foryou") t.show = "work";
 }
 function views() {
-  let v; try { v = JSON.parse(localStorage.getItem("views")); } catch (e) {}
+  let v, fresh; try { v = JSON.parse(localStorage.getItem("views")); } catch (e) {}
   if (!v?.views?.length) {
+    fresh = !localStorage.getItem("page");
     let one, some; try { one = JSON.parse(localStorage.getItem("custom")); } catch (e) {}
     try { some = JSON.parse(localStorage.getItem("customs")); } catch (e) {}   // the custom views alone, as the page kept them a day
     const mine = some?.views?.length ? some.views : [{name: "Panes", layout: one || {root: {}}}], page = localStorage.getItem("page");
     v = {views: [{name: "Grid", kind: "grid"}, {name: "Tabs", kind: "tabs"}, ...mine.map(x => ({...x, kind: "custom"}))],
          at: page === "tabs" ? 1 : page === "custom" ? 2 + (some?.at | 0) : 0};
   }
+  Object.values(COMPONENT_PANES).forEach(o => o.views?.(v, fresh));
   v.at = Math.min(Math.max(0, v.at | 0), v.views.length - 1);
-  v.views.forEach(x => x.layout?.root && oldMachine(x.layout.root));
+  v.views.forEach(x => x.layout?.root && (oldMachine(x.layout.root), Object.values(COMPONENT_PANES).forEach(o => o.upgrade?.(x.layout))));
   // the view of panes is called Panes (owner, 2026-11-13), not Custom, which is a theme; its kind stays "custom"
   v.views.forEach(x => { if (x.kind === "custom" && x.name === "Custom") x.name = "Panes"; });
   return v;
@@ -12247,6 +12315,7 @@ function paneTabs(n, locked, path) {
   return `<div class="ctabs">${tabs.map((t, i) => `<span class="ctab${i === sel ? " sel" : ""}" data-i="${i}"${!locked && many ? ' draggable="true"' : ""}${locked ? "" : ' title="Double-click to rename"'}>` +
     `${PANE_ICON[t.show] ? `<i class="cti">${PANE_ICON[t.show]}</i>` : ""}<span class="ctl">${esc(tabNamesNow[path + ":" + i] || t.title || autoName(t))}</span>` +
     (locked ? "" : `<i class="cv" data-cur="${esc(t.show || "")}" title="Change this tab's view">${MENU_ICON.down}</i>`) +
+    (i !== sel && COMPONENT_PANES[t.show]?.dot?.() || "") +
     (!locked && many ? `<i class="cx" title="Close this tab">${MENU_ICON.close}</i>` : "") + `</span>`).join("")}</div>`;
 }
 // The View menu: every view, Grid and Tabs among them, its kind's icon and its name, the showing one ticked. A click on
@@ -12275,7 +12344,8 @@ function viewMenu(btn, rested, again, ask) {
       `${v.views.length > 1 ? `<i class="vbtn vdel" title="Delete this view">${MENU_ICON.close}</i>` : '<i class="vbtn"></i>'}` : "") + `</div>` +
     (ask === i ? `<div class="ask">Delete the view "${esc(x.name)}"?</div><div class="mi warn vyes" data-v="${i}">${MENU_ICON.close}Delete ${esc(x.name)}</div>` +
       `<div class="mi vno">${MENU_ICON.close}Cancel</div><div class="sep"></div>` : "")).join("") +
-    (edit ? `<div class="mi vadd" title="Add an empty view of panes">${MENU_ICON.plus}Add a view</div>` : ""), false, again);
+    (edit ? `<div class="mi vadd" title="Add an empty view of panes">${MENU_ICON.plus}Add a view</div>` +
+      Object.values(COMPONENT_PANES).map(o => o.viewItems?.(v) || "").join("") : ""), false, again);
   if (rested && !again) menu.dataset.rested = "1";
   const go = changeViews;
   const redraw = ask => viewMenu(btn, false, true, ask);
@@ -12384,7 +12454,7 @@ function customHtml(ceil, tabRow) {
       const doc = ed ? `<textarea class="fedit" data-name="~edit:${esc(n.path)}" spellcheck="false">\n${esc(ed.text)}</textarea>`
         : !d ? `<div class="blank">Loading…</div>`
         : d.text == null ? `<div class="blank">${d.status === 404 ? "No such document, or not one this page shows" : "Could not load it"}</div>`
-        : `<div class="fdoc">${/\.(md|markdown)$/i.test(n.path) ? docMd(d.text) : `<pre class="code">${hlFile(n.path, d.text)}</pre>`}</div>`;
+        : `<div class="fdoc">${fileHtml(n.path, d.text)}</div>`;
       body = !n.path ? `<div class="blank">${pageLocked() ? "" : fileRecent().length ? `<div class="frecent"><div>Recently opened</div>${fileRecent().slice(0, 10).map(f =>
           `<a data-recent="${esc(f)}" title="${esc(f)}"><b>${esc(f.split("/").pop())}</b><span>${esc(f)}</span></a>`).join("")}</div>` : "Type a document's full path above: the folder's files are suggested as you type"}</div>`
         : `<div class="teamlog filelog" data-name="~file:${esc(path)}"><div class="thead"><span>${esc(n.path.split("/").pop())}</span><span title="${esc(n.path)}">${esc(n.path)}</span>${fileTools(n.path)}${maxButton(path === maxed)}</div>${doc}</div>`;
@@ -12392,6 +12462,8 @@ function customHtml(ceil, tabRow) {
       body = perfHtml(n);
     } else if (n.show === "daylog") {
       body = dayLogHtml(n);
+    } else if (COMPONENT_PANES[n.show]) {
+      body = COMPONENT_PANES[n.show].html(path === maxed, n);
     } else if (n.show === "search") {
       body = searchPanelHtml("pane:" + path, n);
     } else if (n.show === "tokens") {
@@ -12425,7 +12497,7 @@ function customHtml(ceil, tabRow) {
     }
     // unlocked, the bar: the grip, the tabs, + for another tab and the pane's menu; under them the showing tab's own
     // settings: its roles, agent, document, badges or gauges, and Full or Summary
-    const locked = pageLocked(), full = n.show && !["others", "characters", "file", "machine", "daylog", "search", "workqueue", "pipeline", "work", "tokens", "shell"].includes(n.show);
+    const locked = pageLocked(), full = n.show && !["others", "characters", "file", "machine", "daylog", "search", "workqueue", "pipeline", "work", "tokens", "shell", ...Object.keys(COMPONENT_PANES)].includes(n.show);
     // a Combined pane listing its threads has its roles, badges and Full or Summary in the list's ⋯ instead (its agents
     // stay along its top)
     const thset = n.show === "combined" && fullView(n) && thMode(COMB + path) === "threads";
@@ -12743,7 +12815,7 @@ async function loadPaneConvs() {
   LV.names = names; lvWatch();
   if (!custom) return;
   if (EMBED) { await Promise.all([loadDayLog(), loadWorkQueue()]); return; }
-  await Promise.all([leaves(layout().root).some(([, n]) => n.show === "combined") && loadEarlier(), loadTeam(), loadFiles(), loadPerf(), loadMeetings(), loadDayLog(), loadWorkQueue(), loadTokens()]);
+  await Promise.all([leaves(layout().root).some(([, n]) => n.show === "combined") && loadEarlier(), loadTeam(), loadFiles(), loadPerf(), loadMeetings(), loadDayLog(), loadWorkQueue(), loadTokens(), ...Object.values(COMPONENT_PANES).map(p => p.load?.())]);
   await Promise.all(names.map(async name => {
     if (LV.up && LV.got.conv[name]) return lvPane(name);
     try {
@@ -13230,6 +13302,7 @@ function customClicks() {
     const path = el.closest(".pane").dataset.path;
     change(l => { const n = nodeAt(l.root, path); if (n.owner === el.dataset.owner) delete n.owner; else n.owner = el.dataset.owner; });
   });
+  Object.values(COMPONENT_PANES).forEach(p => p.bind?.(main));
   main.querySelectorAll(".frecent [data-recent]").forEach(el => el.onclick = () => {
     const path = el.closest(".pane").dataset.path; fileSeen(el.dataset.recent);
     change(l => { nodeAt(l.root, path).path = el.dataset.recent; }); setTimeout(load);
@@ -13335,7 +13408,7 @@ function customClicks() {
     el.onclick = e => {
       if (e.target.closest(".ctname")) return;
       const path = el.closest(".pane").dataset.path, i = +el.dataset.i, cv = e.target.closest(".cv");
-      if (cv) { e.stopPropagation(); viewPicker(cv, path, t => atPane(path, n => { if (n.tabs && i !== (n.tab || 0)) toTab(n, i); n.show = t; })); }
+      if (cv) { e.stopPropagation(); viewPicker(cv, path, t => atPane(path, n => { if (n.tabs && i !== (n.tab || 0)) toTab(n, i); n.show = t; COMPONENT_PANES[t]?.picked?.(n); })); }
       else if (e.target.closest(".cx")) tabbed(el, n => closeTab(n, i));
       else if (!el.classList.contains("sel")) tabbed(el, n => toTab(n, i));
     };
@@ -13353,7 +13426,7 @@ function customClicks() {
   main.querySelectorAll(".pane .pchoose").forEach(el => el.onclick = e => {
     e.stopPropagation();
     const path = el.closest(".pane").dataset.path;
-    viewPicker(el, path, t => atPane(path, n => { n.show = t; }));
+    viewPicker(el, path, t => atPane(path, n => { n.show = t; COMPONENT_PANES[t]?.picked?.(n); }));
   });
   // An agent in the list ("others") or a tile ("characters"), or a turn in a Team pane (the agent on the name clicked, else
   // the turn's own): one with a card in a pane gets the cursor in its message box, any other has its view opened. One in
@@ -13493,6 +13566,7 @@ function paintAgents() {
 function takeState(st) {
   S = st;
   if (st.seen) seenShared(st.seen);
+  Object.values(COMPONENT_PANES).forEach(o => o.state?.());
   for (const a of [...S.agents, ...S.bench]) a.roleColour = a.colour;
   paintAgents();
 }
@@ -15360,7 +15434,7 @@ function settingsMenu(redraw) {
     `<label class="set"><span>Text size</span>${pick('data-set="fs"', set.fs, sizes)}</label>` +
     `<label class="set"><span>Conversation text</span>${pick('data-set="conv"', set.conv, sizes)}</label>` +
     `<label class="set"><span>Message box text</span>${pick('data-set="box"', set.box, sizes)}</label>` +
-    `<label class="set"><span>Theme</span>${pick("data-theme", themeNow(), [["dark", "Dark"], ["light", "Light"], ["custom", "Custom"]])}</label>` +
+    `<label class="set"><span>Theme</span>${pick("data-theme", themeNow(), THEMES.map(t => [t, THEME_NAME[t].slice(2)]))}</label>` +
     (themeNow() === "custom" ? `<button data-edit-theme>Edit the custom theme…</button>` : "") +
     FONT_PARTS.map(([part, label]) => `<label class="set"><span>${esc(label)} font</span>${fontPick(part, (set.fonts || {})[part] || "")}</label>`).join("") +
     `<label class="set"><span>Suggested prompts</span>${pick('data-set="suggest"', set.suggest, [["on", "shown"], ["off", "hidden"]])}</label>` +
@@ -15549,12 +15623,12 @@ function agentMenu(anchor, name, beside, rested, confirm, stay) {
   const usage = bench ? "" : spark(a.series, Math.max(1, ...S.agents.flatMap(x => x.series)), a.colour);
   const compact = S.compacting.includes(name) ? `<div class="mi off">${pulse(MENU_ICON.compact)}Compacting…</div>`
     : `<div class="mi" data-go="compact">${MENU_ICON.compact}Compact now</div>`;
-  let power = "";
-  if (STANDING_ROLES.has(a.role)) {
+  let power = Object.values(COMPONENT_PANES).map(o => o.power?.(a, confirm, pulse)).find(p => p) || "";   // a component's own Start or Stop, if any
+  if (!power && STANDING_ROLES.has(a.role)) {
     power = S.starting.includes(name) ? `<div class="mi off">${pulse(MENU_ICON.start)}Starting…</div>`
       : S.halting.includes(name) ? `<div class="mi off">${pulse(MENU_ICON.stop)}Stopping…</div>`
       : !a.live ? `<div class="mi" data-go="start">${MENU_ICON.start}Start ${esc(shown(name))}</div>`
-      : confirm ? `<div class="ask">Ask ${esc(name)} to finish, update its record and stop? Its pane closes once it is idle.</div>` +
+      : confirm === true ? `<div class="ask">Ask ${esc(name)} to finish, update its record and stop? Its pane closes once it is idle.</div>` +
         `<div class="mi warn" data-go="halt">${MENU_ICON.power}Stop ${esc(shown(name))}</div><div class="mi" data-go="cancel">${MENU_ICON.close}Cancel</div>`
       : `<div class="mi" data-go="ask">${MENU_ICON.power}Stop ${esc(shown(name))}…</div>`;
   }
@@ -15573,8 +15647,9 @@ function agentMenu(anchor, name, beside, rested, confirm, stay) {
   menu.refresh = () => agentMenu(anchor, name, beside, false, confirm, true);
   menu.querySelectorAll(".mi[data-go]").forEach(mi => mi.onclick = () => {
     const go = mi.dataset.go;
-    if (go === "ask") return agentMenu(anchor, name, beside, false, true);
+    if (go.startsWith("ask")) return agentMenu(anchor, name, beside, false, go.slice(3) || true);   // ask<what>: asks first, as confirm <what>
     menuOff(true);
+    if (Object.values(COMPONENT_PANES).some(o => o.menuGo?.(go, name))) return;   // a component's item
     if (go === "chat") chatWith(chatIn, name);
     else if (go === "fav") phFavToggle(name);
     else if (go === "start") post(`/api/agent/${encodeURIComponent(name)}/start`);
@@ -16311,6 +16386,8 @@ function phDashAct(go) {
   phoneDraw();
 }
 const PH_TABS = [["list", "Agents"], ["faces", "Portraits"], ["mix", "Combined"], ["team", "Team"], ["day", "Day log"], ["search", "Search"], ["work", "Work"], ["queue", "Work queue"], ["perf", "Machine"], ["tokens", "Token usage"], ["dash", "Dashboard"]];
+// The component whose phone part fills a phone tab: the one named for the tab, else the one whose part names it.
+const componentTab = tab => Object.entries(COMPONENT_PANES).find(([k, o]) => o.phone && (o.phone.tab || k) === tab)?.[1];
 // what each shows, in the toolbar's add list: the desktop view it stands for where it has another name there
 const PH_TAB_TIP = {list: "Every agent and what it is doing: the desktop's Grid and List", faces: "The team as portraits: the desktop's Characters",
   mix: "Every running agent's conversation as one", team: "The messages between agents", day: "What the team did, day by day",
@@ -16854,6 +16931,7 @@ async function phLoad(tab) {
     if (tab === "work" && Date.now() - phQueueAt > 3500) { phQueueAt = Date.now();
       [workQueue, dayLog] = await Promise.all(["/api/workqueue", "/api/daylog"].map(async u => (await fetch(u, {cache: "no-store"})).json())); phoneDraw(); }
     if (tab === "tokens" && Date.now() - phTokAt > (tokens?.state === "reading" ? 3000 : 30000)) { phTokAt = Date.now(); tokens = await (await fetch("/api/tokens", {cache: "no-store"})).json(); phoneDraw(); }
+    if (componentTab(tab)?.phone.load) await componentTab(tab).phone.load();
     // the Dashboard's CPU, Memory, Network, GPU, Heat and Fans tiles are the bar's plug-ins, which read the page's
     // sampling, and only a read of /api/perf starts that: read it while one of them is on the Dashboard, as the
     // desktop does for them in its bar, or after a restart they say "Reading…" until something else asks
@@ -16886,6 +16964,7 @@ function phoneDraw() {
     ph.querySelector(".ph-logo").innerHTML = document.querySelector(".brand:not(.ph-logo)")?.innerHTML || "";   // the logo, wherever the bar has put it (header, footer or taken out)
     ph.querySelector(".ph-nav").onclick = e => { const b = e.target.closest("[data-tab]"); if (!b) return; localStorage.setItem("phonetab", b.dataset.tab); ph.querySelector(".ph-body").scrollTop = 0; try { phoneDraw(); } catch (e) { phError(e); } };
     $("#phmore").onclick = () => { try { phoneMenu(); } catch (e) { phError(e); } };
+    Object.values(COMPONENT_PANES).forEach(o => o.phone?.built?.(ph));
     ph.querySelector(".ph-waitbtn").onclick = e => { try { waitMenu(e.currentTarget); } catch (err) { phError(err); } };
     ph.querySelector(".ph-week").onclick = () => { try { phoneMenu(); } catch (e) { phError(e); } };
     const body = ph.querySelector(".ph-body");
@@ -16978,6 +17057,12 @@ function phoneDraw() {
   else if (tab === "tokens") {
     patch(body, `<div class="ph-pane ph-tokens">${tokensHtml(false, phTokNode(), null, true)}</div>`);
     body.querySelectorAll(".maxbtn").forEach(b => b.remove());
+    phLoad(tab);
+  }
+  else if (componentTab(tab)) {
+    patch(body, componentTab(tab).phone.html());
+    body.querySelectorAll(".maxbtn").forEach(b => b.remove());
+    componentTab(tab).bind?.(body);
     phLoad(tab);
   }
   else if (tab === "perf") { patch(body, `<div class="ph-pane ph-perf">${perfHtml({show: "machine", machine: "dials", phone: true, open: phPerfOpen?.name})}</div>`); phLoad(tab); }
@@ -17548,6 +17633,132 @@ lvOpen(); setInterval(once(() => load(true)), 4000); setInterval(once(() => refr
 </body>
 </html>
 """
+
+
+# ── components ──────────────────────────────────────────────────────────────────────────────────────────────────
+# AGENT_WEB_COMPONENTS names folders whose routes, panes and views join the page's, in order; none by default. A bare
+# name is a folder in COMPONENTS_DIR (AGENT_WEB_COMPONENTS_DIR, else this repository's team/components, where the
+# shipped ones are); a path (absolute or ~/) is used as given.
+# Each folder may hold:
+#   component.py   a module agents-web imports; init(web), when defined, is given this file's module, live. Any of:
+#     GET, POST           {path: fn(handler)}, each returning (code, body, type[, cache]); a POST past the page's own guard
+#     GET_MATCH, POST_MATCH  {regex: fn(handler, match)}; a POST one returns None to leave the request to the routes after it
+#     PASS                {prefix: fn(handler)} for any method on the prefix or under it, asked before any guard of the
+#                         page's: fn does its own and sends its own reply
+#     STATE               {key: fn()}, each a field of /api/state
+#     ROSTER              fn(live) -> rows shown as agents beside the roster's
+#     FEED                fn(name, items) -> an agent's conversation, with what the component adds to it
+#     PAGE_VALUES         {placeholder: fn()}, each written into the page as it is served
+#     START               fn(), run as the server starts
+#   component.css  added at the end of the page's style
+#   component.js   a script after the page's own; it registers its panes in COMPONENT_PANES (see its contract there)
+#   theme.json     themes it adds to the page's theme menu: {"id", "name", "base"} or a list of them (component_themes);
+#                  its component.css scopes their look to html[data-theme="<id>"]
+# The dicts are merged in order (a later component's key wins), ROSTER rows joined, FEED chained and START all run. A
+# folder that is missing, or a component.py that fails to load, is skipped with a warning, so the page still serves.
+COMPONENTS_DIR = os.path.expanduser(setting("AGENT_WEB_COMPONENTS_DIR")) or os.path.join(ROOT, "team", "components")
+COMPONENT_DIRS = [os.path.expanduser(c) if "/" in c else os.path.join(COMPONENTS_DIR, c)
+                  for c in setting("AGENT_WEB_COMPONENTS").split()]
+
+
+def component_load(folder):
+    """The folder's component.py as a module, inited; None without one, or when it fails to load."""
+    path = os.path.join(folder, "component.py")
+    if not os.path.isfile(path):
+        return None
+    try:
+        spec = importlib.util.spec_from_file_location("agents_web_component_" + re.sub(r"\W", "_", os.path.basename(folder)), path)
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        if hasattr(mod, "init"):
+            mod.init(sys.modules[__name__])
+        return mod
+    except Exception as e:
+        print(f"agents-web: component {folder} not loaded: {e!r}", file=sys.stderr)
+        return None
+
+
+def component_read(folder, name):
+    try:
+        with open(os.path.join(folder, name), encoding="utf-8") as f:
+            return f.read()
+    except OSError:
+        return ""
+
+
+for _c in COMPONENT_DIRS:
+    if not os.path.isdir(_c):
+        print(f"agents-web: component {_c} not found", file=sys.stderr)
+COMPONENT_DIRS = [c for c in COMPONENT_DIRS if os.path.isdir(c)]
+COMPONENTS = [m for m in map(component_load, COMPONENT_DIRS) if m]
+
+
+def component_merged(key):
+    return {k: v for m in COMPONENTS for k, v in getattr(m, key, {}).items()}
+
+
+COMPONENT_GET, COMPONENT_POST = component_merged("GET"), component_merged("POST")
+COMPONENT_GET_MATCH, COMPONENT_POST_MATCH = component_merged("GET_MATCH"), component_merged("POST_MATCH")
+COMPONENT_PASS, COMPONENT_STATE = component_merged("PASS"), component_merged("STATE")
+COMPONENT_PAGE_VALUES = component_merged("PAGE_VALUES")
+COMPONENT_START = [m.START for m in COMPONENTS if hasattr(m, "START")]
+
+
+def COMPONENT_ROSTER(live):
+    return [r for m in COMPONENTS if hasattr(m, "ROSTER") for r in m.ROSTER(live)]
+
+
+def COMPONENT_FEED(name, items):
+    for m in COMPONENTS:
+        if hasattr(m, "FEED"):
+            items = m.FEED(name, items)
+    return items
+
+
+def component_themes():
+    """The themes the components add to the page's (each folder's theme.json: one {"id", "name", "base"} or a list of
+    them), in order; one with a malformed file, or an id the page or an earlier component has, is skipped with a warning.
+    The name opens with a symbol and a space, as the page's own do ("☾ Dark"): the menu shows the name without them."""
+    out, ids = [], {"dark", "light", "custom"}
+    for c in COMPONENT_DIRS:
+        text = component_read(c, "theme.json")
+        if not text:
+            continue
+        try:
+            got = json.loads(text)
+        except ValueError as e:
+            print(f"agents-web: component {c} theme not loaded: {e}", file=sys.stderr)
+            continue
+        for t in got if isinstance(got, list) else [got]:
+            tid, name = (t.get("id"), t.get("name")) if isinstance(t, dict) else (None, None)
+            if not (isinstance(tid, str) and re.fullmatch(r"[a-z][a-z0-9-]{0,30}", tid) and isinstance(name, str) and name.strip()):
+                print(f"agents-web: component {c} theme not loaded: bad theme {t!r}", file=sys.stderr)
+            elif tid in ids:
+                print(f"agents-web: component {c} theme not loaded: theme {tid} is already the page's or another component's", file=sys.stderr)
+            else:
+                ids.add(tid)
+                out.append({"id": tid, "name": name, "base": "dark" if t.get("base") == "dark" else "light"})
+    return out
+
+
+def components_page(page):
+    """The page with each component's css at the end of its style, its js in a script after the page's own, and the
+    themes they add, if any, as COMPONENT_THEMES in a script before the page's, so its theme is applied with them in its
+    list."""
+    css = "".join(component_read(c, "component.css") for c in COMPONENT_DIRS)
+    js = "".join(f"\n<script>\n{s}</script>" for s in (component_read(c, "component.js") for c in COMPONENT_DIRS) if s)
+    themes = component_themes()
+    a = page.index("</style>")
+    page = page[:a] + css + page[a:]
+    if themes:
+        c = page.index("<script")
+        themes = json.dumps(themes, ensure_ascii=False).replace("</", "<\\/")
+        page = page[:c] + f"<script>const COMPONENT_THEMES = {themes};</script>\n" + page[c:]
+    b = page.rindex("</script>") + len("</script>")
+    return page[:b] + js + page[b:]
+
+
+PAGE = components_page(PAGE)
 
 
 def self_test():
@@ -18599,7 +18810,7 @@ backlog) echo '{"counts":{"selected":3}}'; case "$*" in *--status*) for i in 3 2
         t("  the header's stats one height with meters one thickness, its buttons one height, and bench portraits square",
           (".pspark{width:190px;height:14px;" in PAGE, "#lock{height:var(--ctl);" in PAGE, ".face::after{" in PAGE), (True, True, True))
         t("a Custom theme beside Dark and Light, its editor colouring the page, each gauge, each role and each agent; the pill names the theme showing",
-          ('const THEMES = ["dark", "light", "custom"]' in PAGE, "function themeMenu(redraw)" in PAGE, 'c.agents[a.name] || c.roles[a.role] || a.roleColour' in PAGE,
+          ('const THEMES = ["dark", "light", "custom", ...MORE_THEMES.map(t => t.id)]' in PAGE, "function themeMenu(redraw)" in PAGE, 'c.agents[a.name] || c.roles[a.role] || a.roleColour' in PAGE,
            '$("#theme").textContent = THEME_NAME[t]' in PAGE), (True, True, True, True))
         t("  a File pane has an Edit button, Save (Ctrl+S) and Close (Esc)", ("function fileAct(what, p)" in PAGE, 'data-fe="save"' in PAGE), (True, True))
         t("a Characters pane shows the whole team, benched agents greyed, and a File pane has a header and maximises",
@@ -19068,6 +19279,25 @@ backlog) echo '{"counts":{"selected":3}}'; case "$*" in *--status*) for i in 3 2
           ("if (!files.length) return pasteCode(e);" in PAGE, "function pasteKind(text)" in PAGE,
            'document.execCommand("insertText", false, block)' in PAGE, "function pasteChip(box, at, block, text, lang)" in PAGE,
            "pastePlain = (e.ctrlKey || e.metaKey) && e.shiftKey" in PAGE), (True, True, True, True, True))
+        t("components: the loader reads AGENT_WEB_COMPONENTS, and the page carries the panes' contract and its hooks",
+          (callable(component_load), callable(components_page), "const COMPONENT_PANES = {};" in PAGE,
+           "Object.values(COMPONENT_PANES).forEach(o => o.tick?.());" in PAGE, "COMPONENT_PANES[n.show].html(path === maxed, n)" in PAGE,
+           "Object.values(COMPONENT_PANES).some(o => o.menuGo?.(go, name))" in PAGE), (True,) * 6)
+        shipped, was_dirs = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "components"), g["COMPONENT_DIRS"]
+        try:
+            g["COMPONENT_DIRS"] = [os.path.join(shipped, "win98"), os.path.join(shipped, "spectrum")]
+            themed = components_page(PAGE)
+            t("  a component's theme.json is written into the page as COMPONENT_THEMES, before the page's own script",
+              ([x["id"] for x in component_themes()], themed.index("<script>const COMPONENT_THEMES = [") < themed.index("const MORE_THEMES =")),
+              (["win98", "spectrum"], True))
+            g["COMPONENT_DIRS"] = []
+            t("  with none named, the page has no COMPONENT_THEMES", "const COMPONENT_THEMES" in components_page(PAGE), False)
+        finally:
+            g["COMPONENT_DIRS"] = was_dirs
+        t("  the theme menu and the Settings menu list MORE_THEMES after Dark, Light and Custom, each over its own base",
+          ('const MORE_THEMES = typeof COMPONENT_THEMES === "undefined" ? [] : COMPONENT_THEMES;' in PAGE,
+           "...Object.fromEntries(MORE_THEMES.map(t => [t.id, t.name]))" in PAGE, "base = c ? c.base : THEME_BASE[t] || t" in PAGE,
+           "root.dataset.theme = t;" in PAGE, 'pick("data-theme", themeNow(), THEMES.map(t => [t, THEME_NAME[t].slice(2)]))' in PAGE), (True,) * 5)
     finally:
         for k in kids:
             k.kill()
@@ -19085,6 +19315,8 @@ def main():
     threading.Thread(target=stop_watch, daemon=True).start()
     threading.Thread(target=repos_watch, daemon=True).start()
     threading.Thread(target=burn_watch, daemon=True).start()
+    for start in COMPONENT_START:
+        start()
     term_agents_start()   # before the page is answered, so a terminal's own size, set as its page joins it, comes after
     server = ThreadingHTTPServer(("127.0.0.1", PORT), Handler)
     server.daemon_threads = True

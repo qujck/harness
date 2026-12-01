@@ -1,0 +1,189 @@
+#!/usr/bin/env bash
+# Tests the team page's components (see "components" in lib/agents_web.py): none named, the page is the one it ships;
+# each named folder's routes, state, roster, feed, page values, css, js and themes join the page's, in order; a bare name
+# resolves in team/components unless AGENT_WEB_COMPONENTS_DIR says otherwise; and the shipped win98 and spectrum themes
+# load, their css scoped to their theme. Every other component is written here and served on a free port of 127.0.0.1;
+# nothing live is read.
+#
+#   bash team/components.test.sh
+set -uo pipefail
+
+HERE=$(cd "$(dirname "$0")" && pwd)
+T=$(mktemp -d)
+trap 'rm -rf "$T"' EXIT
+HOME="$T" AGENT_WEB_PORT=8999 PYTHONDONTWRITEBYTECODE=1 python3 - "$HERE" "$T" <<'EOF'
+import contextlib, importlib.machinery, importlib.util, io, json, os, sys, threading, urllib.error, urllib.request
+here, T = sys.argv[1], sys.argv[2]
+
+fails = 0
+def expect(what, got, want):
+    global fails
+    if got == want:
+        print("ok  ", what)
+    else:
+        print("FAIL", what, f"\n     got {got!r}, want {want!r}")
+        fails += 1
+
+def load(components, folder=None):
+    """agents_web.py as a module with AGENT_WEB_COMPONENTS set, and what it printed to stderr as it loaded. folder is
+    AGENT_WEB_COMPONENTS_DIR: the test's own by default, "" for none set."""
+    os.environ["AGENT_WEB_COMPONENTS"] = components
+    os.environ["AGENT_WEB_COMPONENTS_DIR"] = os.path.join(T, "shipped") if folder is None else folder
+    loader = importlib.machinery.SourceFileLoader("agents_web", os.path.join(here, "lib", "agents_web.py"))
+    m = importlib.util.module_from_spec(importlib.util.spec_from_loader("agents_web", loader))
+    sys.modules["agents_web"] = m
+    err = io.StringIO()
+    with contextlib.redirect_stderr(err):
+        loader.exec_module(m)
+    return m, err.getvalue()
+
+def serve(w):
+    s = w.ThreadingHTTPServer(("127.0.0.1", 0), w.Handler)
+    w.PORT = s.server_address[1]
+    threading.Thread(target=s.serve_forever, daemon=True).start()
+    return s
+
+def call(w, path, method="GET", body=None, team=True):
+    url = f"http://127.0.0.1:{w.PORT}{path}"
+    req = urllib.request.Request(url, data=body, method=method, headers={"X-Team-Say": "1"} if team else {})
+    try:
+        with urllib.request.urlopen(req, timeout=10) as r:
+            return r.status, r.read().decode()
+    except urllib.error.HTTPError as e:
+        return e.code, e.read().decode()
+
+def component(path, py="", js="", css=""):
+    os.makedirs(path, exist_ok=True)
+    for name, text in (("component.py", py), ("component.js", js), ("component.css", css)):
+        if text:
+            with open(os.path.join(path, name), "w") as f:
+                f.write(text)
+
+src = open(os.path.join(here, "lib", "agents_web.py"), encoding="utf-8").read()
+shipped = src[src.index('PAGE = r"""') + len('PAGE = r"""'):]
+shipped = shipped[:shipped.index('\n"""\n') + 1]
+
+w, err = load("")
+expect("none named: the page is the one it ships, byte for byte", w.PAGE == shipped, True)
+expect("  nothing printed, no component loaded", (err, w.COMPONENTS), ("", []))
+expect("  the hooks are empty", (w.COMPONENT_GET, w.COMPONENT_ROSTER([]), w.COMPONENT_FEED("Zed", [1]), w.COMPONENT_START), ({}, [], [1], []))
+
+component(os.path.join(T, "shipped", "one"), py='''
+WEB = None
+def init(web):
+    global WEB
+    WEB = web
+GET = {"/api/one": lambda h: (200, b"one", "text/plain"), "/api/both": lambda h: (200, b"from one", "text/plain")}
+GET_MATCH = {r"/api/one/(\\w+)": lambda h, m: (200, m.group(1).encode(), "text/plain")}
+POST = {"/api/one": lambda h: (200, b"posted", "text/plain")}
+POST_MATCH = {r"/api/agent/(\\w+)/poke": lambda h, m: (200, ("poked " + m.group(1)).encode(), "text/plain"),
+              r"/api/agent/(\\w+)/say": lambda h, m: None}
+def passed(h):
+    h.send(200, (h.command + " " + h.path).encode(), "text/plain")
+PASS = {"/pass": passed}
+STATE = {"one": lambda: 1}
+ROSTER = lambda live: [{"name": "One", "role": "Developer"}]
+FEED = lambda name, items: items + ["one"]
+PAGE_VALUES = {"__ONE__": lambda: "filled"}
+started = []
+START = lambda: started.append("one")
+''', js='COMPONENT_PANES.one = {html: () => "__ONE__"};\n', css=".one{color:red}")
+component(os.path.join(T, "mine"), py='''
+GET = {"/api/both": lambda h: (200, b"from mine", "text/plain")}
+ROSTER = lambda live: [{"name": "Mine", "role": "Tester"}]
+FEED = lambda name, items: items + ["mine"]
+START = lambda: None
+''', js='COMPONENT_PANES.mine = {html: () => ""};\n', css=".mine{color:blue}")
+component(os.path.join(T, "shipped", "broken"), py="raise RuntimeError('no')\n", js="COMPONENT_PANES.broken = {};\n")
+
+w, err = load(f"one {T}/mine")
+one = w.COMPONENTS[0]
+expect("two components, a bare name and a path, both loaded", len(w.COMPONENTS), 2)
+expect("  init is given agents_web's module", one.WEB is w, True)
+expect("  a later component's route wins", w.COMPONENT_GET["/api/both"](None)[1], b"from mine")
+expect("  roster rows joined in order", [r["name"] for r in w.COMPONENT_ROSTER([])], ["One", "Mine"])
+expect("  feed chained in order", w.COMPONENT_FEED("Zed", ["x"]), ["x", "one", "mine"])
+expect("  every START kept", len(w.COMPONENT_START), 2)
+a, b = w.PAGE.index(".one{color:red}"), w.PAGE.index(".mine{color:blue}")
+expect("  css at the end of the style, in order", a < b and w.PAGE.index(".mine{color:blue}</style>") == b == w.PAGE.index("</style>") - len(".mine{color:blue}"), True)
+a, b = w.PAGE.index("COMPONENT_PANES.one ="), w.PAGE.index("COMPONENT_PANES.mine =")
+expect("  js in scripts after the page's own, in order", w.PAGE.index("const COMPONENT_PANES = {};") < a < b, True)
+expect("  the page still ends as it did", w.PAGE.endswith("</script>\n</body>\n</html>\n"), True)
+
+s = serve(w)
+expect("GET: a component's path", call(w, "/api/one"), (200, "one"))
+expect("GET_MATCH: a component's pattern", call(w, "/api/one/abc"), (200, "abc"))
+expect("GET: the page's own routes unchanged", call(w, "/api/nothing")[0], 404)
+expect("GET /: page values filled in", "filled" in call(w, "/")[1] and "__ONE__" not in call(w, "/")[1], True)
+expect("POST: a component's path", call(w, "/api/one", "POST", b"{}"), (200, "posted"))
+expect("  past the page's guard", call(w, "/api/one", "POST", b"{}", team=False)[0], 403)
+expect("POST_MATCH: a component's pattern", call(w, "/api/agent/Zed/poke", "POST", b"{}"), (200, "poked Zed"))
+expect("  None leaves the path to the page's routes, here none", call(w, "/api/agent/9/say", "POST", b"{}")[0], 404)
+expect("PASS: any method on the prefix", (call(w, "/pass", "PUT", b"")[1], call(w, "/pass/x?y=1", "DELETE")[1]),
+       ("PUT /pass", "DELETE /pass/x?y=1"))
+expect("  and none beside it", call(w, "/passing", "PUT", b"")[0], 404)
+s.shutdown()
+w.COMPONENT_START[0]()
+expect("START: run as given", one.started, ["one"])
+
+w, err = load("broken nowhere one")
+expect("a missing folder and a failed component.py are skipped with a warning",
+       ("nowhere not found" in err, "broken not loaded: RuntimeError('no')" in err, len(w.COMPONENTS)), (True, True, 1))
+expect("  a folder's js still goes in without its component.py", "COMPONENT_PANES.broken" in w.PAGE, True)
+expect("  the missing one leaves nothing", w.PAGE.count("<script>"), shipped.count("<script>") + 2)
+# with no AGENT_WEB_COMPONENTS_DIR, a bare name is a folder of the repository's own team/components
+w, err = load("win98 spectrum", "")
+expect("no folder set: bare names resolve in team/components", (err, w.COMPONENT_DIRS),
+       ("", [os.path.join(here, "components", "win98"), os.path.join(here, "components", "spectrum")]))
+
+# themes: each folder's theme.json, in order, written before the page's first script only when there are some
+component(os.path.join(T, "shipped", "teal"), css=".teal{}")
+with open(os.path.join(T, "shipped", "teal", "theme.json"), "w") as f:
+    f.write('{"id": "teal", "name": "≈ Teal", "base": "dark"}')
+component(os.path.join(T, "shipped", "pair"), css=".pair{}")
+with open(os.path.join(T, "shipped", "pair", "theme.json"), "w") as f:
+    f.write('[{"id": "sand", "name": "◇ Sand"}, {"id": "teal", "name": "≈ Again"}, {"id": "Bad Id", "name": "x"}]')
+component(os.path.join(T, "shipped", "junk"), css=".junk{}")
+with open(os.path.join(T, "shipped", "junk", "theme.json"), "w") as f:
+    f.write('{not json')
+w, err = load("one")
+expect("no theme.json: no themes script", "<script>const COMPONENT_THEMES" in w.PAGE, False)
+w, err = load("teal pair junk")
+expect("themes in order, base light unless dark, a repeated id skipped",
+       w.component_themes(), [{"id": "teal", "name": "≈ Teal", "base": "dark"}, {"id": "sand", "name": "◇ Sand", "base": "light"}])
+expect("  the repeat, a bad id and a malformed file warned of",
+       ("theme teal is already" in err, "bad theme" in err, "junk theme not loaded" in err), (True, True, True))
+at = w.PAGE.index("<script>const COMPONENT_THEMES = ")
+expect("  written before the page's first script", at == w.PAGE.index("<script"), True)
+expect("  and the page reads it into its list", "...MORE_THEMES.map(t => t.id)" in w.PAGE, True)
+with open(os.path.join(T, "shipped", "teal", "theme.json"), "w") as f:
+    f.write('{"id": "x", "name": "</script><b>"}')
+w, err = load("teal")
+expect("  a name cannot close the script", "</script><b>" in w.PAGE, False)
+# the repository's own win98 theme
+w, err = load("win98", os.path.join(here, "components"))
+expect("the shipped win98 component loads its theme", (err, w.component_themes()), ("", [{"id": "win98", "name": "⊞ Windows 98", "base": "light"}]))
+css = open(os.path.join(here, "components", "win98", "component.css"), encoding="utf-8").read()
+import re as _re
+rules = [r.strip() for r in _re.findall(r"([^{}]+)\{", _re.sub(r"/\*.*?\*/", "", css, flags=_re.S)) if not r.strip().startswith("@") and not _re.fullmatch(r"[\d%,\s]+", r.strip())]
+def parts(sel):   # a selector list split at its own commas, not those inside :is() or :not()
+    out, depth, cur = [], 0, ""
+    for ch in sel:
+        depth += (ch == "(") - (ch == ")")
+        if ch == "," and depth == 0:
+            out.append(cur)
+            cur = ""
+        else:
+            cur += ch
+    return out + [cur]
+loose = [p for r in rules for p in parts(r) if not p.strip().startswith('html[data-theme="win98"]')]
+expect("  every rule of its css applies only under its theme", loose, [])
+# the repository's Spectrum theme, the same way
+w, err = load("spectrum", os.path.join(here, "components"))
+expect("the shipped spectrum component loads its theme", (err, w.component_themes()), ("", [{"id": "spectrum", "name": "▙ Spectrum", "base": "dark"}]))
+css = open(os.path.join(here, "components", "spectrum", "component.css"), encoding="utf-8").read()
+rules = [r.strip() for r in _re.findall(r"([^{}]+)\{", _re.sub(r"/\*.*?\*/", "", css, flags=_re.S)) if not r.strip().startswith("@") and not _re.fullmatch(r"[\d%,\s]+", r.strip())]
+loose = [p for r in rules for p in parts(r) if not p.strip().startswith('html[data-theme="spectrum"]')]
+expect("  every rule of its css applies only under its theme", loose, [])
+sys.exit(1 if fails else 0)
+EOF
