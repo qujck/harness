@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Tests the team page's components (see "components" in lib/agents_web.py): none named, the page is the one it ships;
 # each named folder's routes, state, roster, feed, page values, css, js and themes join the page's, in order; a bare name
-# resolves in team/components unless AGENT_WEB_COMPONENTS_DIR says otherwise; and the shipped win98 and spectrum themes
+# resolves in team/components unless AGENT_WEB_COMPONENTS_DIR says otherwise; and the shipped win98, spectrum, xp and tomb themes
 # load, their css scoped to their theme. Every other component is written here and served on a free port of 127.0.0.1;
 # nothing live is read.
 #
@@ -184,6 +184,20 @@ expect("the shipped spectrum component loads its theme", (err, w.component_theme
 css = open(os.path.join(here, "components", "spectrum", "component.css"), encoding="utf-8").read()
 rules = [r.strip() for r in _re.findall(r"([^{}]+)\{", _re.sub(r"/\*.*?\*/", "", css, flags=_re.S)) if not r.strip().startswith("@") and not _re.fullmatch(r"[\d%,\s]+", r.strip())]
 loose = [p for r in rules for p in parts(r) if not p.strip().startswith('html[data-theme="spectrum"]')]
+expect("  every rule of its css applies only under its theme", loose, [])
+# the repo's Windows XP theme, the same way
+w, err = load("xp", os.path.join(here, "components"))
+expect("the shipped xp component loads its theme", (err, w.component_themes()), ("", [{"id": "xp", "name": "⊞ Windows XP", "base": "light"}]))
+css = open(os.path.join(here, "components", "xp", "component.css"), encoding="utf-8").read()
+rules = [r.strip() for r in _re.findall(r"([^{}]+)\{", _re.sub(r"/\*.*?\*/", "", css, flags=_re.S)) if not r.strip().startswith("@") and not _re.fullmatch(r"[\d%,\s]+", r.strip())]
+loose = [p for r in rules for p in parts(r) if not p.strip().startswith('html[data-theme="xp"]')]
+expect("  every rule of its css applies only under its theme", loose, [])
+# the repo's Tomb theme, the same way
+w, err = load("tomb", os.path.join(here, "components"))
+expect("the shipped tomb component loads its theme", (err, w.component_themes()), ("", [{"id": "tomb", "name": "☥ Tomb", "base": "dark"}]))
+css = open(os.path.join(here, "components", "tomb", "component.css"), encoding="utf-8").read()
+rules = [r.strip() for r in _re.findall(r"([^{}]+)\{", _re.sub(r"/\*.*?\*/", "", css, flags=_re.S)) if not r.strip().startswith("@") and not _re.fullmatch(r"[\d%,\s]+", r.strip())]
+loose = [p for r in rules for p in parts(r) if not p.strip().startswith('html[data-theme="tomb"]')]
 expect("  every rule of its css applies only under its theme", loose, [])
 sys.exit(1 if fails else 0)
 EOF
