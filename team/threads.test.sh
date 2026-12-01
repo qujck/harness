@@ -1,0 +1,82 @@
+#!/usr/bin/env bash
+# Tests the team page's threads (agents_web.py's threadItems): words said after a compaction stay in the thread the turn was
+# in, and any other event ends it. Transcript lines written here are read by parse_into and threaded in node by the
+# page's own code; nothing live is read.
+#
+#   bash team/threads.test.sh
+set -uo pipefail
+
+HERE=$(cd "$(dirname "$0")" && pwd)
+command -v node >/dev/null || { echo "skip  threads (no node)"; exit 0; }
+T=$(mktemp -d)
+trap 'rm -rf "$T"' EXIT
+HOME="$T" python3 - "$HERE" "$T" <<'EOP'
+import importlib.machinery, importlib.util, json, os, subprocess, sys
+here, T = sys.argv[1], sys.argv[2]
+loader = importlib.machinery.SourceFileLoader("agents_web", os.path.join(here, "lib", "agents_web.py"))
+spec = importlib.util.spec_from_loader("agents_web", loader)
+aw = importlib.util.module_from_spec(spec); loader.exec_module(aw)
+
+# the page's own code: what threadItems needs, with no agent on the roster and nothing marked dealt with
+page = next(v for v in vars(aw).values() if isinstance(v, str) and "function threadItems(" in v)
+def part(start, end):
+    i = page.index(start)
+    return page[i:page.index(end, i) + len(end)]
+js = "\n".join(["const S = {owner: 'Ann'}, ppAgent = () => null, earlier = {}, thCleared = {};",
+                part("const THREAD_TAG =", "\n  return out;\n}\n"),
+                part("const THREAD_WITHDRAWN =", "\n"), part("function thWaitsOnOwner(", "\n}\n"), part("function thAskLine(", "\n}\n"),
+                'console.log(JSON.stringify(threadItems(JSON.parse(require("fs").readFileSync(0, "utf8")), "Lead")))'])
+with open(os.path.join(T, "t.js"), "w") as f:
+    f.write(js)
+
+n = 0
+def line(**e):
+    global n
+    n += 1
+    return json.dumps({"timestamp": f"2026-11-15T10:00:{n:02d}Z", **e}, separators=(",", ":")).encode()
+owner = lambda text: line(type="user", message={"content": text})
+said = lambda text: line(type="assistant", message={"content": [{"type": "text", "text": text}]})
+summary = lambda text: line(type="user", isCompactSummary=True, message={"content": text})
+PLAIN, TAGGED = "This session is being continued from a previous conversation.", "<artifact-content-authored-by-others/>\nThis session is being continued"
+COMMAND = "<command-name>/compact</command-name><command-args></command-args>"
+
+def threads(*lines):
+    items = []
+    aw.parse_into(list(lines), items, [])
+    r = subprocess.run(["node", os.path.join(T, "t.js")], input=json.dumps(items), capture_output=True, text=True)
+    if r.returncode:
+        sys.exit("node failed: " + r.stderr)
+    return [(it["kind"] if it["kind"] != "event" else it["who"], it.get("_thread", "")) for it in json.loads(r.stdout)]
+
+fails = 0
+def expect(what, got, want):
+    global fails
+    if got == want:
+        print("ok  ", what)
+    else:
+        print("FAIL", what, f"\n     got {got!r}, want {want!r}")
+        fails += 1
+
+START = [("owner", "Budget"), ("said", "Budget")]
+for what, text in (("a compaction", PLAIN), ("a tagged compaction", TAGGED)):
+    expect(f"words after {what} stay in the turn's thread",
+           threads(owner("Re Budget: go"), said("on it"), summary(text), said("carrying on")), START + [("compacted", ""), ("said", "Budget")])
+expect("  so do those after a second compaction in the same turn",
+       threads(owner("Re Budget: go"), said("on it"), summary(PLAIN), said("a"), summary(PLAIN), said("b")),
+       START + [("compacted", ""), ("said", "Budget"), ("compacted", ""), ("said", "Budget")])
+expect("  and those naming one ticket, which is not taken for their thread",
+       threads(owner("Re Budget: go"), said("on it"), summary(PLAIN), said("as AB-12 does")), START + [("compacted", ""), ("said", "Budget")])
+expect("  a thread the agent's own tag opened is kept too",
+       threads(said("[AB-12] starting"), summary(PLAIN), said("carrying on")), [("said", "AB-12"), ("compacted", ""), ("said", "AB-12")])
+expect("a first answer after a compaction is in the thread it answers",
+       threads(owner("Re Budget: go"), summary(PLAIN), said("on it")), [("owner", "Budget"), ("compacted", ""), ("said", "Budget")])
+expect("the owner's message after a compaction starts its own thread",
+       threads(owner("Re Budget: go"), said("on it"), summary(PLAIN), owner("Re Other: go"), said("yes")),
+       START + [("compacted", ""), ("owner", "Other"), ("said", "Other")])
+expect("any other event ends the turn's thread",
+       threads(owner("Re Budget: go"), said("on it"), owner(COMMAND), said("carrying on")), START + [("command", ""), ("said", "")])
+expect("  one after a compaction too",
+       threads(owner("Re Budget: go"), said("on it"), summary(PLAIN), owner(COMMAND), said("carrying on")),
+       START + [("compacted", ""), ("command", ""), ("said", "")])
+sys.exit(1 if fails else 0)
+EOP

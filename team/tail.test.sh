@@ -121,5 +121,22 @@ aw.parse_into(lines, items, queue)
 expect("a delivered message and a peer's taken without its hop-chain leave the queue; the dequeue takes the oldest",
        [x["text"] for x in queue], ["and again"])
 
+# A compaction's summary is a user turn Claude Code marks isCompactSummary. It is one line of its own, whatever its text
+# starts with, and is not the owner's; the owner's own message quoting one stays theirs.
+SUMMARY = "This session is being continued from a previous conversation that ran out of context. The summary below ..."
+TAGGED = "<artifact-content-authored-by-others/>\nThe summarized conversation included Artifact content.\n" + SUMMARY
+def user(text, **more):
+    return dumps({"type": "user", "timestamp": "2026-12-01T08:00:00Z", "message": {"role": "user", "content": text}, **more})
+def shown(*lines):
+    items = []
+    aw.parse_into(lines, items, [])
+    return [(it["kind"], it["text"], it["ts"]) for it in aw.finish(items, [], 10)]
+line = [("event", "Session compacted", "2026-12-01T08:00:00Z")]
+expect("a compaction's summary is one timed line, not the owner's", shown(user(SUMMARY, isCompactSummary=True)), line)
+expect("so is one whose text starts with a tag", shown(user(TAGGED, isCompactSummary=True)), line)
+quote = "Can these be hidden? " + TAGGED
+expect("the owner quoting a summary stays the owner's", shown(user(quote)), [("owner", quote, "2026-12-01T08:00:00Z")])
+expect("and so does a message of theirs that starts with the tag", shown(user(TAGGED)), [("owner", TAGGED, "2026-12-01T08:00:00Z")])
+
 sys.exit(1 if fails else 0)
 EOF
