@@ -6494,7 +6494,7 @@ header > .bi.div.orph{display:none}
 .barmorep > .bi.tight{gap:10px}.barmorep > .bi.tight::before{content:attr(data-name);min-width:64px;color:var(--mute);font-size:calc(var(--t-m)*var(--fs,1))}   /* a button says what it is */
 .brand{display:flex;align-items:center;flex:none}
 .brand .lt,html.light .brand .dk{display:none}html.light .brand .lt{display:block}   /* the logo drawn for the theme */
-/* While an agent waits the logo flashes as the footer's badge does, and a click opens the agent waiting longest: the logo
+/* While an agent waits the logo flashes as the footer's badge does, and a click shows the question of the agent waiting longest: the logo
    cannot be taken out of the bars, so the flag is on the screen even with the Agents item and every agent icon out. */
 .brand.waiting{cursor:pointer;border-radius:10px;animation:brandflash 1s ease-in-out infinite}
 @keyframes brandflash{0%,100%{background:transparent;box-shadow:none}50%{background:#ffc94d;box-shadow:0 0 0 3px #ffb020}}
@@ -10156,11 +10156,11 @@ function draw() {
   if ($("#waiting").dataset.html !== wb) { $("#waiting").innerHTML = wb; $("#waiting").dataset.html = wb; }
   $("#waiting").onclick = e => { const w = e.target.closest(".wbadge"); if (w) waitMenu(w); };
   waitNotify();
-  // the logo flags it too, and opens the same agent
+  // the logo flags it too: a click shows the question of the agent waiting longest, as the Waiting badge does
   const brand = $(".brand");
   brand.classList.toggle("waiting", !!waiting);
-  brand.title = waiting ? `Open ${longest}, waiting longest (${waiting} waiting)` : "Claude agents";
-  brand.onclick = waiting ? () => openDetail(longest) : null;
+  brand.title = waiting ? `Show ${longest}'s question, waiting longest (${waiting} waiting)` : "Claude agents";
+  brand.onclick = waiting ? () => waitOn(brand, longest) : null;
   // The benched developers and testers, and the stopped standing agents, on one line in the header's free space, so the header never changes height;
   // those that do not fit are counted in a "+N" that names them. Its filter button, there only while a custom layout is
   // unlocked, shows them by name or as icons (their portrait, else their role's shadow, as a pane's Icon badge); until
@@ -10177,7 +10177,8 @@ function draw() {
   });
   // The favourites (owner, 2026-11-10: "a bit like the bench, a favourites bar", "just the local favourites"): the agents
   // starred from their menu in this browser, by name A to Z; and those active (owner, 2026-11-11: "alongside favourites
-  // bar can have an actives bar"). Each is drawn as the bench is, after its icon; a click opens a running one.
+  // bar can have an actives bar"). Each is drawn as the bench is, after its icon; a click opens a running one, or shows the question of one waiting
+  // with a prompt open, as the Waiting badge does.
   for (const k of ["favs", "active"]) agentRow($("#" + k), k, style);
   if (onBench.length && benchSel) filterButton($("#bench .benchsel"), BENCH_STYLES, () => [benchStyle()], v => `The bench by ${v === "icon" ? "icon" : "name"}`,
     v => { menuOff(true); localStorage.setItem("bench", v); draw(); }, "Bench");
@@ -10688,7 +10689,7 @@ document.addEventListener("click", e => {
 const BAR_GROUPS = [["Team controls", ["controls", "repos"]], ["Usage", ["week", "weekbar", "session", "team", "tokbar", "day", "dayfull"]],
   ["Machine", ["disk", "diskbar", "cpubar", "membar", "netbar", "gpubar", "heatbar", "fanbar"]], ["Agents", ["tally", "waiting", "bench", "favs", "active"]],
   ["Layout", ["view", "viewbar", "lanes", "search", "theme", "settings", "help", "new:div", "new:gap"]]];
-const BAR_TIP = {repos: "How many local develop, main and master branches are behind their remote; a click updates them", brand: "The logo: it flashes while an agent waits, and a click opens the one waiting longest", lock: "Locks and unlocks the panes and the bars",
+const BAR_TIP = {repos: "How many local develop, main and master branches are behind their remote; a click updates them", brand: "The logo: it flashes while an agent waits, and a click shows the question of the one waiting longest", lock: "Locks and unlocks the panes and the bars",
   week: "The account's week against the budget (agents-budget)", weekbar: "How much of the account's weekly allowance is used; the mark is where the plan has it by now",
   session: "The account's five-hour session", team: "Tokens a minute, every running agent together", tokbar: "The tokens a minute every running agent is using together, over the last while",
   day: "How far through the working week it is", dayfull: "How far through the working week it is, over a full-width meter",
@@ -15790,6 +15791,11 @@ function waitMenu(anchor, again, name) {
   const ask = menu.querySelector(".mi[data-notify]");
   if (ask) ask.onclick = async () => { try { await Notification.requestPermission(); } catch (e) {} waitMenu(anchor, true); };
 }
+// One waiting agent from a flag that names it (the logo): its question in that menu when it has one with options, as
+// the Waiting badge shows it; else, with nothing to choose from, its conversation.
+function waitOn(anchor, name) {
+  if (openAsk(S.agents.find(a => a.name === name))) waitMenu(anchor, false, name); else openDetail(name);
+}
 // One agent's question in that menu, with its options. A refresh draws it again only when it has changed, and never
 // while an answer is on its way, so a button is not replaced under the pointer.
 function waitQuestion(anchor, them, stay) {
@@ -15812,7 +15818,8 @@ function waitQuestion(anchor, them, stay) {
   if (!stay || held) menu.querySelector(".opts").focus({preventScroll: true});   // the keyboard answers it
 }
 // A browser notification for each agent that starts waiting on the owner, once this browser allows them, while the page
-// is not in front; none for those already waiting when the page opened. A click on one brings the page up on that agent.
+// is not in front; none for those already waiting when the page opened. A click on one brings the page up on that agent's
+// question, as the logo does.
 let waitSeen = null;
 function waitNotify() {
   const now = needing().map(a => a.name), fresh = waitSeen ? now.filter(n => !waitSeen.includes(n)) : [];
@@ -15822,7 +15829,7 @@ function waitNotify() {
     const a = S.agents.find(x => x.name === n);
     try {
       const note = new Notification(`${shown(n)} is waiting on you`, {body: waitLine(a), tag: "wait:" + n, icon: a?.portrait || undefined});
-      note.onclick = () => { focus(); openDetail(n); note.close(); };
+      note.onclick = () => { focus(); waitOn(phoneOn() ? $(".ph-logo") : $(".brand"), n); note.close(); };
     } catch (e) {}   // a phone's browser may show them only through a service worker, which this page has not
   }
 }
@@ -16354,7 +16361,7 @@ function agentRow(el, k, style) {
   el.querySelectorAll(".rrow [data-name]").forEach(m => {
     m.onmouseenter = () => menuSoon(m, 350); m.onmouseleave = () => { clearTimeout(menuShow); if (menu.dataset.rested) menuOff(); };
     m.oncontextmenu = e => { e.preventDefault(); menuSoon(m, 0); };
-    m.onclick = () => { if (S.agents.some(a => a.name === m.dataset.fav && a.live)) openDetail(m.dataset.fav); };
+    m.onclick = () => { if (S.agents.some(a => a.name === m.dataset.fav && a.live)) waitOn(m, m.dataset.fav); };
   });
 }
 function phFavToggle(name) {
@@ -16915,10 +16922,10 @@ function phoneDraw() {
     phHoldWire();
     phBodySwipe(body);
   }
-  // the logo flashes, and opens the agent waiting longest, as the header's does; beside the title, how many wait, whose tap lists them
+  // the logo flashes, and shows the question of the agent waiting longest, as the header's does; beside the title, how many wait, whose tap lists them
   const logo = ph.querySelector(".ph-logo"), waits = needing(), wb = ph.querySelector(".ph-waitbtn");
-  logo.classList.toggle("waiting", !!waits.length); logo.title = waits.length ? `Open ${shown(waits[0].name)}, waiting longest (${waits.length} waiting)` : "Claude agents";
-  logo.onclick = waits.length ? () => openDetail(waits[0].name) : null;
+  logo.classList.toggle("waiting", !!waits.length); logo.title = waits.length ? `Show ${shown(waits[0].name)}'s question, waiting longest (${waits.length} waiting)` : "Claude agents";
+  logo.onclick = waits.length ? () => waitOn(logo, waits[0].name) : null;
   wb.hidden = !waits.length; wb.setAttribute("aria-label", `${waits.length} waiting on you: list them`);
   patch(wb, `${MENU_ICON.bell}<b>${waits.length}</b>`);   // a bell and the count, short enough to leave the title its room
   waitNotify();
@@ -18163,8 +18170,8 @@ backlog) echo '{"counts":{"selected":3}}'; case "$*" in *--status*) for i in 3 2
           ('["work", "Work"]' in PAGE, 'if (body.dataset.tab === "work") {' in PAGE, 'localStorage.setItem("phonetab", "work");' in PAGE), (True,) * 3)
         t("  it can be maximised, and draws titles and notes as Markdown",
           ('MAX_PANES.includes(maxNode.show) ? "~" + maxNode.show' in PAGE, 'data-name="~workqueue"' in PAGE, "${inline(t)}" in PAGE and "${inline(i.note)}" in PAGE), (True, True, True))
-        t("the logo flashes while an agent waits, and a click opens the one waiting longest",
-          ('brand.classList.toggle("waiting", !!waiting)' in PAGE, "brand.onclick = waiting ? () => openDetail(longest) : null" in PAGE,
+        t("the logo flashes while an agent waits, and a click shows the question of the one waiting longest",
+          ('brand.classList.toggle("waiting", !!waiting)' in PAGE, "brand.onclick = waiting ? () => waitOn(brand, longest) : null" in PAGE,
            ".brand.waiting{cursor:pointer" in PAGE), (True, True, True))
         t("at 700px or narrower the page is the phone layout, and Desktop layout turns it off in this browser",
           ('const PHONE_MQ = matchMedia("(max-width:700px), (hover:none) and (pointer:coarse) and (max-height:500px)")' in PAGE, 'localStorage.getItem("phone") !== "off"' in PAGE,
@@ -18175,8 +18182,11 @@ backlog) echo '{"counts":{"selected":3}}'; case "$*" in *--status*) for i in 3 2
            "if (phoneOn() && S && open) { rail(); facts(); }" in PAGE,
            'rail.scrollTo({left: Math.max(0, l < rail.scrollLeft ? l - pad : r - rail.clientWidth + pad), behavior: "smooth"});' in PAGE,
            "const others = needing().filter(a => a.name !== open), first = others[0];" in PAGE, "w.onclick = () => openDetail(first.name);" in PAGE), (True,) * 6)
-        t("  its logo flashes and opens the agent waiting longest, as the header's does",
-          "logo.onclick = waits.length ? () => openDetail(waits[0].name) : null" in PAGE, True)
+        t("  its logo flashes and shows the question of the agent waiting longest, as the header's does",
+          "logo.onclick = waits.length ? () => waitOn(logo, waits[0].name) : null" in PAGE, True)
+        t("a waiting agent's question shows inline from the logo, a Favourites or Active icon and a notification, else its conversation opens",
+          ("if (openAsk(S.agents.find(a => a.name === name))) waitMenu(anchor, false, name); else openDetail(name);" in PAGE,
+           "waitOn(m, m.dataset.fav)" in PAGE, 'waitOn(phoneOn() ? $(".ph-logo") : $(".brand"), n)' in PAGE), (True, True, True))
         t("  Stop team asks for a second tap, and a phone error is shown on the phone with a way out",
           ('phStopAsk ? "Confirm" : "Stop…"' in PAGE, 'box.querySelector(\'[data-go="desk"]\').onclick' in PAGE), (True, True))
         t("  its panels are Agents, Portraits, Combined, Team, the Day log, Search, Work, the Work queue, Machine, Token usage and the Dashboard",
