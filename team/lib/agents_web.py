@@ -2972,6 +2972,8 @@ def parse_into(lines, items, queue):
                 new = [{"kind": "peer", "who": str(origin.get("name") or "agent"), "text": str(origin.get("body") or "").strip()}]
             else:
                 continue
+        elif e["type"] == "user" and e.get("isCompactSummary"):
+            new = [{"kind": "event", "who": "compacted", "text": "Session compacted"}]
         elif e["type"] == "user":
             new = owner_turn(content)
         elif isinstance(content, list):
@@ -9533,7 +9535,7 @@ function threadItems(items, name) {
         if (open[ag + "\n" + th]?.ts === it.ts) { out.push(open[ag + "\n" + th]); continue; }
       }
     } else if (it.kind === "event") {
-      cur[ag] = null;
+      if (it.who !== "compacted") cur[ag] = null;   // the turn goes on across an automatic compaction, in the thread it was in
       if (it.thread) { th = it.thread; reply[ag] = th; }   // a terminal's note, in the thread of the agent's command, and the agent's answer with it
     }
     // the agent says its ask is resolved or withdrawn: the ask is closed
@@ -9615,7 +9617,8 @@ function feedHtml(items, name, compact, on = laneOf(name), only = null, newAfter
   const shown = items.filter(it => on.includes(it.lane) || ["ask", "live", "pending", "echo"].includes(it.kind) || hit(it)), out = [];
   for (let i = 0; i < shown.length; i++) {
     let j = i;
-    while (shown[i].kind === "event" && j + 1 < shown.length && shown[j + 1].kind === "event") j++;
+    const folds = it => it.kind === "event" && it.who !== "compacted";   // a compaction keeps a line of its own
+    while (folds(shown[i]) && j + 1 < shown.length && folds(shown[j + 1])) j++;
     if (newAfter && seenKind(shown[i]) && (shown[i].ts || "") > newAfter) {
       const n = shown.filter(it => seenKind(it) && (it.ts || "") > newAfter).length;
       out.push(`<div class="newline"><span>${n} new message${n > 1 ? "s" : ""}</span></div>`); newAfter = null;
