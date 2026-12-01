@@ -1,0 +1,97 @@
+/* The Spectrum theme: the team page drawn as an 8-bit home computer's screen - the ZX Spectrum's eight colours, bright
+   and normal, on black paper; square blocks with solid two-pixel borders and no shading; headings as INK on PAPER
+   bars; a brick floor under the bottom bar; and anything waiting on you swapping its ink and paper as the machine's
+   FLASH attribute did. Every rule is scoped to html[data-theme="spectrum"], which the page sets while this theme
+   (theme.json) is the one picked, so the component changes nothing under any other theme. The tokens' :not(#zx)
+   outranks the page's :root, and !important wins over colours a theme set inline on the root. Styling only. */
+html[data-theme="spectrum"]:not(#zx){
+  --zx-black:#000000 !important; --zx-blue:#0000d7 !important; --zx-red:#d70000 !important; --zx-magenta:#d700d7 !important;
+  --zx-green:#00d700 !important; --zx-cyan:#00d7d7 !important; --zx-yellow:#d7d700 !important; --zx-white:#d7d7d7 !important;
+  --zx-bblue:#0000ff !important; --zx-bred:#ff0000 !important; --zx-bmagenta:#ff00ff !important; --zx-bgreen:#00ff00 !important;
+  --zx-bcyan:#00ffff !important; --zx-byellow:#ffff00 !important; --zx-bwhite:#ffffff !important;
+  --bg:#000 !important; --panel:#000 !important; --section:#000 !important; --card1:#000 !important; --card2:#000 !important; --box:#000 !important;
+  --soft:#000 !important; --track:#00008a !important; --hover:var(--zx-blue) !important; --on:var(--zx-blue) !important; --thumb:var(--zx-cyan) !important;
+  --codebg:#000 !important; --line:var(--zx-blue) !important; --line2:var(--zx-blue) !important;
+  --text:var(--zx-bwhite) !important; --text2:var(--zx-white) !important; --mute:var(--zx-cyan) !important; --faint:#8a8a8a !important;
+  --green:var(--zx-bgreen) !important; --amber:var(--zx-byellow) !important; --red:var(--zx-bred) !important; --cyan:var(--zx-bcyan) !important;
+  --glow1:transparent !important; --glow2:transparent !important;
+  --ownerbg:var(--zx-blue) !important; --ownerfg:var(--zx-byellow) !important; --chpanel:#000 !important; --chtile:#000 !important;
+  --chmute:var(--zx-cyan) !important; --chhigh:var(--zx-blue) !important;
+  --hl-k:var(--zx-bcyan) !important; --hl-s:var(--zx-byellow) !important; --hl-c:var(--zx-green) !important; --hl-n:var(--zx-bmagenta) !important;
+  --hl-t:var(--zx-bgreen) !important; --hl-a:var(--zx-yellow) !important; --hl-v:var(--zx-bred) !important;
+  --sans:"Courier New",Courier,ui-monospace,monospace !important; --mono:"Courier New",Courier,ui-monospace,monospace !important;
+  --r-xs:0 !important; --r-s:0 !important; --r-m:0 !important; --r-l:0 !important;
+  color-scheme:dark;
+}
+html[data-theme="spectrum"] body{background:#000;color:var(--zx-bwhite);font-family:var(--sans);-webkit-font-smoothing:none;font-smooth:never}
+html[data-theme="spectrum"] *,html[data-theme="spectrum"] *::before,html[data-theme="spectrum"] *::after{border-radius:0 !important;text-shadow:none !important}
+html[data-theme="spectrum"] *{backdrop-filter:none !important}
+html[data-theme="spectrum"] img{image-rendering:pixelated}
+
+/* the top bar sits on a stripe of the eight colours; the bottom bar stands on a brick floor */
+html[data-theme="spectrum"] body > header{background:#000;border-bottom:0;
+  box-shadow:0 2px var(--zx-bred),0 4px var(--zx-byellow),0 6px var(--zx-bgreen),0 8px var(--zx-bcyan)}
+html[data-theme="spectrum"] body > footer{border-top:0;padding-bottom:8px;background:
+  linear-gradient(90deg,var(--zx-yellow) 0 2px,transparent 0) left bottom/16px 8px repeat-x,
+  linear-gradient(var(--zx-yellow) 0 2px,var(--zx-red) 0) left bottom/100% 8px no-repeat,
+  #000}
+
+/* blocks: panes, tabs, cards, the agent view and the dialogs, each a black box in a solid border */
+html[data-theme="spectrum"] :is(.pane, section.tab, #detail .box, #menu, .spanel, #thsortmenu, #shmenu, #shpin, .doc, #wkcard){
+  background:#000 !important;border:2px solid var(--zx-cyan) !important;box-shadow:none !important}
+html[data-theme="spectrum"] .card{background:#000 !important;background-image:none !important;border:2px solid var(--zx-magenta) !important;box-shadow:none !important;transition:none}
+html[data-theme="spectrum"] .card:hover{transform:none;border-color:var(--zx-bmagenta) !important}
+
+/* headings: yellow INK on blue PAPER, in capitals */
+html[data-theme="spectrum"] section.tab h2{background:var(--zx-blue);color:var(--zx-byellow);border:0;padding:3px 8px;
+  text-transform:uppercase;letter-spacing:2px;font:700 12px var(--sans)}
+html[data-theme="spectrum"] :is(.card .top, #detail .head, .dochead){background:var(--zx-blue) !important;border:0 !important}
+html[data-theme="spectrum"] :is(.card .top, #detail .head, .dochead) :is(.role, small){color:var(--zx-byellow) !important}
+html[data-theme="spectrum"] :is(.name, .who){font-weight:700;letter-spacing:1px}
+
+/* buttons: ink on black in a border, swapped to black on ink while pointed at */
+html[data-theme="spectrum"] :is(button, .pill.btn, .fbtn, .seg b, .chip, .maxbtn, .wkpresent, .fyclear, .wkcopy, .thclr, .thmore){
+  background:#000 !important;color:var(--zx-bcyan) !important;border:2px solid var(--zx-cyan) !important;box-shadow:none !important;font-family:var(--sans) !important}
+html[data-theme="spectrum"] :is(button, .pill.btn, .fbtn, .seg b, .chip, .maxbtn, .wkpresent, .fyclear, .wkcopy, .thclr, .thmore):hover{
+  background:var(--zx-bcyan) !important;color:#000 !important}
+html[data-theme="spectrum"] :is(button, .fbtn, .seg b, .chip):hover *{color:#000 !important}
+html[data-theme="spectrum"] :is(.seg b.on, .pill.on, .chip.on){background:var(--zx-bcyan) !important;color:#000 !important}
+
+/* one control size across the page: 22px high, its border inside it, so buttons, toggles and pills line up */
+html[data-theme="spectrum"] body :is(button, .fbtn, .pill, .seg b, .chip, .maxbtn, .wkpresent, .fyclear, .wkcopy, .thclr, .thmore):not(.tabbar button, .phthrow, .opt){
+  box-sizing:border-box;min-height:22px;height:22px !important;line-height:18px !important;align-items:center;justify-content:center;vertical-align:middle}
+html[data-theme="spectrum"] body .seg{border:0 !important;gap:2px;height:22px;align-items:center;background:transparent !important;box-shadow:none !important}
+
+/* fields: green ink on black, with a block cursor's colour */
+html[data-theme="spectrum"] :is(textarea, input, select, .say){background:#000 !important;color:var(--zx-bgreen) !important;
+  border:2px solid var(--zx-green) !important;box-shadow:none !important;caret-color:var(--zx-bgreen)}
+html[data-theme="spectrum"] :is(textarea, input)::placeholder{color:var(--zx-green);opacity:.8}
+html[data-theme="spectrum"] :is(pre.code, .code, code){background:#000 !important;color:var(--zx-byellow) !important}
+
+/* menus and selections: inverse video */
+html[data-theme="spectrum"] #menu :is(.mi, .item, a, b):hover, html[data-theme="spectrum"] .thitem:hover, html[data-theme="spectrum"] .thitem.on{
+  background:var(--zx-bwhite) !important;color:#000 !important}
+html[data-theme="spectrum"] #menu :is(.mi, .item, a, b):hover *, html[data-theme="spectrum"] :is(.thitem:hover, .thitem.on) *:not(.unseen){color:#000 !important}
+html[data-theme="spectrum"] ::selection{background:var(--zx-bwhite);color:#000}
+
+/* anything waiting on you flashes: its ink and paper swap twice a second, with no fade between, as FLASH did */
+@keyframes zxflash{0%,49%{background-color:#000;color:var(--zx-byellow)}50%,100%{background-color:var(--zx-byellow);color:#000}}
+@keyframes zxframe{0%,49%{border-color:var(--zx-byellow)}50%,100%{border-color:var(--zx-bred)}}
+html[data-theme="spectrum"] body :is(.wbadge, .pill.tally .wait, .ph-waitbtn){animation:zxflash .64s infinite !important;border:2px solid var(--zx-byellow) !important}
+html[data-theme="spectrum"] body .brand.waiting{animation:zxflash .64s infinite !important}
+html[data-theme="spectrum"] body :is(.card, .tabbar button, .face, .chr, .mini):is(.waiting, .wanted){
+  animation:zxframe .64s infinite !important;border:2px solid var(--zx-byellow) !important;outline:0 !important;box-shadow:none !important}
+html[data-theme="spectrum"] body .it.ask{animation:zxframe .64s infinite !important;border:2px solid var(--zx-byellow) !important;background:#000 !important}
+html[data-theme="spectrum"] body .it.ask .opt{border-color:var(--zx-byellow) !important;color:var(--zx-byellow) !important}
+html[data-theme="spectrum"] body .it.ask .opt:is(.at, :hover){background:var(--zx-byellow) !important;color:#000 !important}
+
+/* status dots and meters: square, solid and stepped */
+html[data-theme="spectrum"] body :is(.dot, .chr .tl i){box-shadow:none !important}
+html[data-theme="spectrum"] .unseen{background:var(--zx-bred) !important;color:var(--zx-bwhite) !important;box-shadow:none !important;border:0 !important}
+html[data-theme="spectrum"] .thask{background:#000 !important;border:2px solid var(--zx-byellow) !important}
+
+/* scroll bars: a cyan block on a blue track */
+html[data-theme="spectrum"] ::-webkit-scrollbar{width:10px;height:10px}
+html[data-theme="spectrum"] ::-webkit-scrollbar-track{background:#00008a}
+html[data-theme="spectrum"] ::-webkit-scrollbar-thumb{background:var(--zx-cyan);border-radius:0}
+html[data-theme="spectrum"] ::-webkit-scrollbar-corner{background:#000}

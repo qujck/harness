@@ -1,0 +1,154 @@
+/* The Windows 98 theme: the team page drawn as Windows 98 - a teal desktop, grey bevelled windows with navy title bars,
+   tab strips, raised buttons, sunken white fields and a taskbar whose Start button starts the team. Every rule is scoped
+   to html[data-theme="win98"], which the page sets while this theme (theme.json) is the one picked, so the component
+   changes nothing under any other theme. The tokens' :not(#w98) outranks the page's :root and :root.light, and
+   !important wins over colours a theme set inline on the root. Styling only: nothing here changes what a click does. */
+html[data-theme="win98"]:not(#w98){
+  --w-face:#c0c0c0 !important; --w-light:#ffffff !important; --w-mid:#dfdfdf !important; --w-shadow:#808080 !important; --w-dark:#000000 !important;
+  --w-title:linear-gradient(90deg,#000080,#1084d0) !important; --w-title-off:linear-gradient(90deg,#808080,#b5b5b5) !important;
+  --w-raised:inset -1px -1px var(--w-dark),inset 1px 1px var(--w-light),inset -2px -2px var(--w-shadow),inset 2px 2px var(--w-mid) !important;
+  --w-sunken:inset -1px -1px var(--w-light),inset 1px 1px var(--w-shadow),inset -2px -2px var(--w-mid),inset 2px 2px var(--w-dark) !important;
+  --w-pressed:inset -1px -1px var(--w-light),inset 1px 1px var(--w-dark),inset -2px -2px var(--w-mid),inset 2px 2px var(--w-shadow) !important;
+  --bg:#008080 !important; --panel:var(--w-face) !important; --section:var(--w-face) !important; --card1:var(--w-face) !important; --card2:var(--w-face) !important; --box:var(--w-face) !important;
+  --soft:var(--w-face) !important; --track:#ffffff !important; --hover:#000080 !important; --on:#000080 !important; --thumb:var(--w-face) !important; --codebg:#ffffff !important;
+  --line:var(--w-shadow) !important; --line2:var(--w-shadow) !important; --text:#000000 !important; --text2:#000000 !important; --mute:#404040 !important; --faint:#808080 !important;
+  --green:#008000 !important; --amber:#808000 !important; --red:#c00000 !important; --cyan:#000080 !important; --glow1:transparent !important; --glow2:transparent !important;
+  --ownerbg:#000080 !important; --ownerfg:#ffffff !important; --chpanel:var(--w-face) !important; --chtile:#ffffff !important; --chmute:#404040 !important; --chhigh:#000080 !important;
+  --hl-k:#000080 !important; --hl-s:#800000 !important; --hl-c:#008000 !important; --hl-n:#800080 !important; --hl-t:#008080 !important; --hl-a:#808000 !important; --hl-v:#800000 !important;
+  --sans:Tahoma,"MS Sans Serif","Microsoft Sans Serif",Geneva,sans-serif !important; --mono:"Courier New",Courier,monospace !important;
+  --r-xs:0 !important; --r-s:0 !important; --r-m:0 !important; --r-l:0 !important; --ctl:22px !important;
+  color-scheme:light;
+}
+html[data-theme="win98"] body{background:#008080;color:#000;font-family:var(--sans)}
+html[data-theme="win98"] *,html[data-theme="win98"] *::before,html[data-theme="win98"] *::after{border-radius:0 !important;text-shadow:none !important}
+html[data-theme="win98"] *{backdrop-filter:none !important}
+
+/* the bar along the top: a taskbar */
+html[data-theme="win98"] body > header{background:var(--w-face);border-bottom:0;box-shadow:inset 0 1px var(--w-light),0 1px var(--w-dark)}
+html[data-theme="win98"] body > footer{background:var(--w-face);border-top:0;box-shadow:inset 0 1px var(--w-light),inset 0 2px var(--w-mid)}
+
+/* windows: panes, tabs, cards, the agent view and the dialogs */
+html[data-theme="win98"] :is(.pane, section.tab, .card, #detail .box, #menu, .spanel, #thsortmenu, #shmenu, #shpin, .doc, #wkcard,
+    #wkcard :is(.wkc-left,.wkc-chat)){
+  background:var(--w-face) !important;border:0 !important;box-shadow:var(--w-raised) !important;padding:2px}
+html[data-theme="win98"] .card{background-image:none !important;transition:none}
+html[data-theme="win98"] .card:hover{transform:none}
+
+/* title bars: a pane's heading, a card's top line, the agent view's head, a document's head */
+html[data-theme="win98"] section.tab h2{min-height:0;margin:1px 1px 3px;padding:3px 3px 3px 6px;background:var(--w-title);color:#fff;
+  border:0;letter-spacing:0;text-transform:none;font:700 12px var(--sans)}
+html[data-theme="win98"] :is(.card .top, #detail .head, .dochead){
+  background:var(--w-title) !important;color:#fff !important;margin:1px 1px 2px;padding:3px 6px;border:0 !important;
+  font:700 12px var(--sans)}
+html[data-theme="win98"] :is(.card .top, #detail .head, .dochead) :is(.name, .role, span, b, small):not(.fbtn, button, .fbtn *, button *){color:#fff !important}
+html[data-theme="win98"] .card:not(.busy) .top{background:var(--w-title-off) !important}
+html[data-theme="win98"] .pbar{background:var(--w-face);border-bottom:1px solid var(--w-shadow);color:#000}
+
+/* buttons: raised, and pressed while held */
+html[data-theme="win98"] :is(button, .pill, .pill.btn, .fbtn, .seg b, .chip, .maxbtn, .wkpresent, .fyclear, .wkcopy, .thclr, .thmore){
+  background:var(--w-face) !important;color:#000 !important;border:0 !important;box-shadow:var(--w-raised) !important;
+  font-family:var(--sans) !important;cursor:pointer}
+html[data-theme="win98"] :is(button, .pill.btn, .fbtn, .seg b, .chip, .maxbtn, .wkpresent, .fyclear, .wkcopy, .thclr, .thmore):active{box-shadow:var(--w-pressed) !important}
+html[data-theme="win98"] :is(.seg b.on, .pill.on, .chip.on){box-shadow:var(--w-pressed) !important;background:#dcdcdc repeating-conic-gradient(#c0c0c0 0 25%,#fff 0 50%) 0 0/2px 2px !important}
+html[data-theme="win98"] .seg{border:0;gap:2px}
+
+/* fields: sunken and white */
+html[data-theme="win98"] :is(textarea, input, select, .say, .conv, .feed, .thlist, pre.code, .code){
+  background:#fff !important;color:#000 !important;border:0 !important;box-shadow:var(--w-sunken) !important}
+html[data-theme="win98"] :is(textarea, input):focus{outline:1px dotted #000;outline-offset:-4px}
+
+/* a thread's head over its conversation: a grey strip across the field from edge to edge, just inside its bevel */
+html[data-theme="win98"] body .thhead{max-width:none !important;width:auto !important;padding:5px 8px !important;background:var(--w-face) !important;
+  border:0 !important;border-bottom:1px solid var(--w-shadow) !important;box-shadow:none !important}
+html[data-theme="win98"] body #dconv > .thhead{margin:-14px -14px 4px !important;top:-14px !important}
+html[data-theme="win98"] body .feed > .thhead{margin:-8px -10px 4px !important;top:-8px !important}
+/* an open ask: a yellow note, as Windows shows a tip */
+html[data-theme="win98"] body .thask{background:#ffffe1 !important;color:#000 !important;border:1px solid #000 !important;padding:6px 8px !important;margin-top:6px !important}
+html[data-theme="win98"] body .thask :is(b, small, span):not(.name){color:#000 !important}
+
+/* the Work pane reads as a document: white, sunken, its boxes ruled in grey rather than raised */
+html[data-theme="win98"] body .teamlog.wk{background:#fff !important;box-shadow:var(--w-sunken) !important}
+html[data-theme="win98"] body :is(.wksum, .wkall .wkcol){background:#fff !important;box-shadow:none !important;border:1px solid var(--w-shadow) !important}
+
+/* menus and selections in the system's navy */
+html[data-theme="win98"] #menu :is(.mi, .item, a, b):hover, html[data-theme="win98"] .thitem:hover, html[data-theme="win98"] .thitem.on{background:#000080 !important;color:#fff !important}
+html[data-theme="win98"] ::selection{background:#000080;color:#fff}
+
+/* scroll bars: grey buttons on a checked track */
+html[data-theme="win98"] ::-webkit-scrollbar{width:16px;height:16px}
+html[data-theme="win98"] ::-webkit-scrollbar-track{background:repeating-conic-gradient(#c0c0c0 0 25%,#fff 0 50%) 0 0/2px 2px}
+html[data-theme="win98"] ::-webkit-scrollbar-thumb{background:var(--w-face);border-radius:0;box-shadow:var(--w-raised)}
+html[data-theme="win98"] ::-webkit-scrollbar-button:single-button{display:block;width:16px;height:16px;background:var(--w-face);box-shadow:var(--w-raised)}
+html[data-theme="win98"] ::-webkit-scrollbar-corner{background:var(--w-face)}
+/* the Characters grid is sized to the page's 9px bar: a full-width one leaves too little room for a second column */
+html[data-theme="win98"] .chrs{padding-left:8px !important}   /* back the 4px the window bevel takes */
+html[data-theme="win98"] .chrs::-webkit-scrollbar{width:9px}
+html[data-theme="win98"] .chrs::-webkit-scrollbar-button{display:none}
+
+/* status dots and lights: square and blinking in place, without the glow the page pulses round them, which squared
+   off (and faded to the teal desktop) reads as a solid block over whatever is beside it */
+@keyframes w98blink{0%,100%{opacity:1}50%{opacity:.25}}
+html[data-theme="win98"] body :is(.dot, .chr .tl i){box-shadow:none !important}
+/* an agent waiting on you: a square amber frame that flashes, in place of the page's spreading glow */
+@keyframes w98alarm{0%,100%{outline-color:#ffb020}50%{outline-color:#000080}}
+html[data-theme="win98"] body :is(.tabbar button, .card, .face, .chr, .mini):is(.waiting, .wanted){animation:w98alarm 1s steps(2, jump-none) infinite !important;
+  outline:3px solid #ffb020 !important;outline-offset:-3px}
+html[data-theme="win98"] body :is(.busy .dot, .compacting .dot, .pill.tally .dot.on, .chr:is(.busy, .waiting, .wanted, .compacting) .tl i){animation:w98blink 1.4s steps(2, jump-none) infinite !important}
+
+/* the overlays behind dialogs: no blur, a plain dim */
+html[data-theme="win98"] :is(#detail, #lightbox, #graphbox, #docbox):not(.docked){background:#00000055 !important}
+
+/* one button size across the page: 22px high, 8px each side; a button holding only an icon (component.js) is 22px square */
+html[data-theme="win98"] body :is(button, .fbtn, .pill, .seg b, .chip, .maxbtn, .wkpresent, .fyclear, .wkcopy, .thclr, .thmore):not(.tabbar button, .phthrow){
+  box-sizing:border-box;min-height:22px;height:22px !important;padding:0 8px !important;font:12px/20px var(--sans) !important;
+  align-items:center;justify-content:center;gap:4px;text-align:center}   /* no display: the page hides some buttons (Newest) until wanted */
+html[data-theme="win98"] body :is(button, .fbtn, .maxbtn, .wkpresent, .fyclear, .wkcopy).w98-icon:not(.tabbar button){width:22px !important;min-width:22px;padding:0 !important}
+html[data-theme="win98"] body :is(button, .fbtn) svg{flex:none;width:14px !important;height:14px !important;vertical-align:middle}
+html[data-theme="win98"] body .bench em{background:var(--w-face) !important;color:#000 !important;border:0 !important;box-shadow:var(--w-raised) !important;padding:0 8px;line-height:22px}
+html[data-theme="win98"] body .bench em{box-shadow:var(--w-raised),inset 0 -3px var(--c) !important}
+html[data-theme="win98"] .seg{height:auto}
+
+/* text on the grey face is black, on navy white; nothing inherits a colour meant for the dark theme */
+html[data-theme="win98"] body :is(button, .fbtn, .pill, .seg b, .chip, .tabbar button), html[data-theme="win98"] body :is(button, .fbtn, .pill, .seg b, .chip) *:not(.unseen):not(.name):not(.dot){color:#000 !important}
+html[data-theme="win98"] body :is(.thitem.on, #menu :is(.mi, .item, a, b):hover, .thitem:hover){color:#fff !important}
+html[data-theme="win98"] body :is(.thitem.on, .thitem:hover) *:not(.unseen){color:#fff !important;background-color:transparent !important}
+html[data-theme="win98"] body :is(.thitem.on, .thitem:hover) .thl{box-shadow:inset 0 0 0 1px #fff !important}
+html[data-theme="win98"] body #menu :is(.mi, .item, a, b):hover *{color:#fff !important}
+html[data-theme="win98"] .unseen{background:#000080 !important;color:#fff !important;box-shadow:none !important;border:0 !important}
+/* a role colour behind a name: black on a light one, white on a dark one (component.js sorts them) */
+html[data-theme="win98"] body .w98-ink-dark, html[data-theme="win98"] body :is(.card .top, #detail .head, .dochead) :is(.name, .who).w98-ink-dark:not(.fbtn, button){color:#000 !important}
+html[data-theme="win98"] body .w98-ink-light, html[data-theme="win98"] body :is(.card .top, #detail .head, .dochead) :is(.name, .who).w98-ink-light:not(.fbtn, button){color:#fff !important}
+
+/* every row of tabs - an agent row, a pane's views, a conversation's threads - is a Windows tab strip: tabs raised on
+   three sides, the picked one (component.js marks an agent row's) taller and joined to the window below */
+html[data-theme="win98"] body :is(.tabbar:not(.icontabs, .chrtabs), .ctabs, .thbody > .thchips){
+  gap:0 !important;align-items:flex-end !important;border:0 !important;box-shadow:inset 0 -1px var(--w-light) !important;background:transparent !important}
+html[data-theme="win98"] body .tabbar:not(.icontabs, .chrtabs){padding:6px 8px 0}
+html[data-theme="win98"] body .thbody > .thchips{padding:6px 8px 0 !important}
+html[data-theme="win98"] body .pbody > .ctabs{margin:6px 8px 4px !important}
+html[data-theme="win98"] body :is(.tabbar:not(.icontabs, .chrtabs) > button, .ctabs .ctab, .thbody > .thchips .thl){
+  position:relative;display:inline-flex;align-items:center;gap:5px;box-sizing:border-box;min-height:20px;height:20px !important;
+  margin:0 -1px 0 0 !important;padding:0 10px !important;border:0 !important;border-radius:0 !important;filter:none !important;
+  background:var(--w-face) !important;color:#000 !important;font:12px/18px var(--sans) !important;font-weight:400 !important;
+  box-shadow:inset 1px 1px var(--w-light),inset -1px 0 var(--w-dark),inset -2px 0 var(--w-shadow),inset 2px 2px var(--w-mid) !important}
+html[data-theme="win98"] body :is(.tabbar:not(.icontabs, .chrtabs) > button.w98-sel, .ctabs .ctab.sel, .thbody > .thchips .thl.on){
+  z-index:1;height:23px !important;margin:0 -3px -1px -2px !important;padding:0 12px !important;font-weight:700 !important}
+html[data-theme="win98"] body :is(.ctabs .ctab, .thbody > .thchips .thl) *:not(.unseen){color:#000 !important;opacity:1}
+html[data-theme="win98"] body .thbody > .thchips .thl.ask:not(.on){background:#ffffc0 !important}
+html[data-theme="win98"] body .tabbar button .dot{width:8px;height:8px;background:var(--c) !important;box-shadow:inset -1px -1px var(--w-shadow)}
+
+/* the taskbar: the logo moves into the team's Start button, which is drawn as the Windows one - the logo and a bold
+   "Start", pressed in while the team runs - and the team's three buttons are a size up from the rest */
+html[data-theme="win98"] body .bi[data-item="brand"]{display:none !important}
+html[data-theme="win98"] body #teamctl{gap:3px !important}
+html[data-theme="win98"] body #teamctl .fbtn{height:28px !important;min-height:28px;width:28px !important}
+html[data-theme="win98"] body #teamctl .fbtn svg{width:16px !important;height:16px !important}
+html[data-theme="win98"] body #teamctl .tc-play{width:auto !important;padding:0 8px 0 5px !important;gap:5px}
+html[data-theme="win98"] body #teamctl .tc-play > svg{display:none}
+html[data-theme="win98"] body #teamctl .tc-play::before{content:"";flex:none;display:inline-block;width:20px;height:20px;vertical-align:middle;
+  background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 200 200'%3E%3Cg stroke='%23008080' stroke-width='12' stroke-linecap='round'%3E%3Cline x1='100' y1='100' x2='50' y2='50'/%3E%3Cline x1='100' y1='100' x2='141.5' y2='58.5'/%3E%3Cline x1='100' y1='100' x2='50' y2='150'/%3E%3Cline x1='100' y1='100' x2='150' y2='150'/%3E%3C/g%3E%3Ccircle cx='50' cy='50' r='24' fill='%23008080'/%3E%3Ccircle cx='150' cy='50' r='19' fill='none' stroke='%23008080' stroke-width='11'/%3E%3Ccircle cx='50' cy='150' r='24' fill='%23008080'/%3E%3Ccircle cx='150' cy='150' r='24' fill='%23008080'/%3E%3Ccircle cx='100' cy='100' r='44' fill='%23ffffff' stroke='%23000000' stroke-width='6'/%3E%3Cpath d='M83 84 L99 100 L83 116' fill='none' stroke='%23000000' stroke-width='11' stroke-linecap='round' stroke-linejoin='round'/%3E%3Cline x1='104' y1='117' x2='120' y2='117' stroke='%23000000' stroke-width='11' stroke-linecap='round'/%3E%3C/svg%3E") center/contain no-repeat}
+html[data-theme="win98"] body #teamctl .tc-play::after{content:"Start";font:700 13px/26px var(--sans);color:#000}
+html[data-theme="win98"] body #teamctl .tc-play.lit{box-shadow:var(--w-pressed) !important;background:#dcdcdc repeating-conic-gradient(#c0c0c0 0 25%,#fff 0 50%) 0 0/2px 2px !important}
+
+/* the thread a message will go to, over the message box: clear of the conversation above it */
+html[data-theme="win98"] body .retagrow{padding-top:5px !important}
