@@ -7555,6 +7555,10 @@ table.md th{background:var(--line);font-weight:650}
 .unface.ask{box-shadow:inset 0 0 0 2px var(--amber)!important}
 .icontabs .ftab .unseen{position:absolute;z-index:1;top:-6px;right:-7px;min-width:15px;height:15px;padding:0 4px;font-size:calc(var(--t-xs)*var(--fs,1));line-height:15px;pointer-events:none;background:var(--ownerfg);color:var(--c);box-shadow:0 0 0 1px var(--c)}
 .teamlog .thead > .cnames.iconrow{gap:10px}
+/* a Combined pane's faces keep their 34px while the gaps between them give way, down to 2px; only then do the faces
+   shrink. The row takes the line's width, so a percentage gap reads it (owner, 2026-12-01, qujck/streak#56) */
+.teamlog.combined > .thead > .cnames.iconrow{flex-grow:1;gap:clamp(2px, calc((100% - 34px * var(--n, 1)) / max(var(--n, 1) - 1, 1)), 10px)}
+#phone .ph-pane .cnames.iconrow{gap:10px}   /* a phone wraps its faces at full size, so its gaps stay whole */
 .teamlog .thead > .cnames.chrrow{gap:8px;margin:0 0 4px}
 .chrrow .chr{flex:none}
 .teamlog .it[data-agent]{cursor:pointer}
@@ -12803,7 +12807,7 @@ function combinedHtml(path, n, full, big) {
     `<div class="thchips">${tbtn}${thChipsHtml(unFirst, one?.name, un)}</div>${feed}</div>` : feed;
   const off = a => ppBenched(a.name) ? " benched" : "";
   return `<div class="teamlog combined${full ? "" : " summary"}${thr ? " thon" : ""}" data-name="${key}"><div class="thead">${n.badge === "card" && chosen.length ? `<span class="cnames chrrow">${tiles(them)}</span>`
-    : n.badge === "icon" && chosen.length ? `<span class="cnames iconrow">${them.map(a => face(a, `data-name="${esc(a.name)}" title="${esc(a.fullName || a.name)}${off(a) ? " (benched)" : ""}"`, off(a) && " benched off")).join("")}</span>` : `<span class="cnames" title="${chosen.map(x => esc(shown(x))).join(", ")}">${chosen.length ? them.map(a => `<span class="name${off(a) && " benched off"}" style="--c:${a.colour || "#888"}" data-name="${esc(a.name)}">${esc(shown(a.name))}</span>`).join("") : "no agents"}</span>`}${seg}${maxButton(big)}</div>${body}</div>`;
+    : n.badge === "icon" && chosen.length ? `<span class="cnames iconrow" style="--n:${them.length}">${them.map(a => face(a, `data-name="${esc(a.name)}" title="${esc(a.fullName || a.name)}${off(a) ? " (benched)" : ""}"`, off(a) && " benched off")).join("")}</span>` : `<span class="cnames" title="${chosen.map(x => esc(shown(x))).join(", ")}">${chosen.length ? them.map(a => `<span class="name${off(a) && " benched off"}" style="--c:${a.colour || "#888"}" data-name="${esc(a.name)}">${esc(shown(a.name))}</span>`).join("") : "no agents"}</span>`}${seg}${maxButton(big)}</div>${body}</div>`;
 }
 // What the layout's panes show, read with every load; an agent's conversation only for a pane that draws it. A page in a
 // pane's frame draws its one agent, and reads what names its threads (the work queue and the Day log).
@@ -17807,6 +17811,10 @@ def self_test():
                 f.write(bad)
             t(f"full names: {bad} leaves the short names", [r["fullName"] for r in roster()], ["Lea", "Ada", "Ben", "Tess", "Max"])
         t("shown names: none set, the state carries none", shown_names(), {})
+        # qujck/streak#56: the Combined pane's faces keep their size while the gaps give way, the row told how many faces it holds
+        t("a Combined pane's row of faces: the gaps give way first, after the fixed 10px rule, the row naming its n",
+          (PAGE.find(".teamlog.combined > .thead > .cnames.iconrow{flex-grow:1;gap:clamp(2px, calc((100% - 34px * var(--n, 1)) / max(var(--n, 1) - 1, 1)), 10px)}")
+           > PAGE.find(".teamlog .thead > .cnames.iconrow{gap:10px}") > 0, '<span class="cnames iconrow" style="--n:${them.length}">' in PAGE), (True, True))
         g["SHOWN_NAMES"] = os.path.join(T, "shown-names.json")
         for bad in ('{"Ada": ', '["Ada"]', '{"Ada": "", "Ben": 7, "Lea": "  "}'):
             with open(SHOWN_NAMES, "w") as f:
