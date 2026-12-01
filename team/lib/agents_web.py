@@ -13781,13 +13781,15 @@ const unseenBadge = (n, ask, most = "10+") => `<span class="unseen${ask ? " ask"
 const seenTh = JSON.parse(localStorage.getItem("seenth") || "{}");
 const thSeen = (name, th) => { const a = seen[name] || "", t = seenTh[name]?.[th] || ""; return a > t ? a : t; };
 // unseen messages by thread ({thread: {n, ask}}): each message in the lanes shown, newer than its thread was seen; the
-// parts of one message (one time) count once in each thread they are in, and an ask asked again counts once, at its last
+// parts of one message (one time) count once in each thread they are in, and an ask asked again counts once, at its last.
+// Another agent's line brought into a ticket thread (paneThreadItems' _peerLine) is that agent's to count, not this one's:
+// opening this agent marks only its own lines seen, so a peer's newer line would stay unseen here until it spoke again.
 function unseenBy(a, feed = a.feed) {
   const out = {}, counted = new Set();
   if (!seen[a.name]) return out;
   const on = laneOf(a.name);
   for (const it of paneThreadItems(feed, a.name)) {
-    if (!seenKind(it) || !on.includes(it.lane)) continue;
+    if (!seenKind(it) || it._peerLine || !on.includes(it.lane)) continue;
     const th = it._thread || "", last = (it._asked || [it.ts]).at(-1), key = th + "\n" + it.ts;
     if (!last || last <= thSeen(a.name, th) || counted.has(key)) continue;
     counted.add(key);
