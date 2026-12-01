@@ -18,7 +18,7 @@ Later, what is Parked, and what is Done, with `work-queue.py` (its file `$AGENT_
 Doing and Done; Done splits at the stand-ups a stand-up log (`$AGENT_STANDUPS`) marks FINAL. An agent the owner has attached to
 a Terminal pane's tab reads what the terminal prints, and shows a command only the owner's Send puts there, with
 `agent-terminal` (`terminal.test.sh` tests it). The page adds the themes, panes and routes of the components `AGENT_WEB_COMPONENTS` names, a bare name being a folder of
-`components/` (`win98`, `xp`, `spectrum` and `tomb` ship there, four themes; `components.test.sh` tests them and the loader). A developer's handover and a tester's check name the same change by
+`components/` (`win98`, `xp`, `vista`, `win81`, `spectrum` and `tomb` ship there, six themes; `components.test.sh` tests them and the loader). A developer's handover and a tester's check name the same change by
 its fingerprint, `diff-fingerprint.sh <base> [<head>]` (`diff-fingerprint.test.sh` tests it). Requests for the code reviewer and the test reviewer wait in
 `review-queue.py` (`$AGENT_REVIEW_QUEUE`, else `review-queue.json` in the state directory; `review-queue.test.sh` tests it): a developer or
 tester adds one in a fixed short form, the reviewer takes the next and closes it with its verdict, a clean one goes
