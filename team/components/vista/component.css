@@ -1,0 +1,139 @@
+/* The Windows Vista theme: the team page drawn as Windows Vista's glass look - a teal desktop swept with green and
+   yellow light, light grey windows framed in pale teal glass, glossy grey buttons that glow pale blue while pointed at, a black glass taskbar with a
+   round blue Start orb that starts the team, and white fields in a thin grey frame. Every rule is scoped to
+   html[data-theme="vista"], which the page sets while this theme (theme.json) is the one picked, so the component
+   changes nothing under any other theme. The tokens' :not(#wvista) outranks the page's :root and :root.light, and
+   !important wins over colours a theme set inline on the root. Styling only: nothing here changes what a click does. */
+html[data-theme="vista"]:not(#wvista){
+  --v-face:#f0f0f0 !important; --v-frame:#86c3c8 !important; --v-edge:#707070 !important; --v-field:#abadb3 !important;
+  --v-glass:linear-gradient(rgba(255,255,255,.42),rgba(255,255,255,.12) 48%,rgba(255,255,255,0) 52%,rgba(255,255,255,.08)),linear-gradient(90deg,#74b9c0,#a6dadb 55%,#7dbfc5) !important;
+  --v-button:linear-gradient(#f2f2f2 0,#ebebeb 49%,#dddddd 50%,#cfcfcf 100%) !important;
+  --v-hot:linear-gradient(#eaf6fd 0,#d9f0fc 49%,#bee6fd 50%,#a7d9f5 100%) !important;
+  --v-pressed:linear-gradient(#e5f4fc 0,#c4e5f6 49%,#98d1ef 50%,#68b3db 100%) !important;
+  --v-task:linear-gradient(#6a7174 0,#454b4e 48%,#1d2123 50%,#121516 100%) !important;
+  --v-pick:linear-gradient(#f1f8fd,#d5effc) !important;
+  --v-sheen:linear-gradient(rgba(255,255,255,.45),rgba(255,255,255,.12) 40px,rgba(255,255,255,.06) 60%,rgba(255,255,255,.14)) !important;
+  --v-tint:linear-gradient(rgba(80,170,185,.42),rgba(80,170,185,.42)) !important; --v-tint-off:linear-gradient(rgba(190,205,208,.45),rgba(190,205,208,.45)) !important;
+  --bg:#13909b !important; --panel:var(--v-face) !important; --section:var(--v-face) !important; --card1:var(--v-face) !important; --card2:var(--v-face) !important; --box:var(--v-face) !important;
+  --soft:#f7f7f7 !important; --track:#ffffff !important; --hover:#3399ff !important; --on:#3399ff !important; --thumb:#cde6f7 !important; --codebg:#ffffff !important;
+  --line:#b5b5b5 !important; --line2:#a0a0a0 !important; --text:#000000 !important; --text2:#1e1e1e !important; --mute:#4d4d4d !important; --faint:#808080 !important;
+  --green:#2b8a3e !important; --amber:#c87800 !important; --red:#c42b1c !important; --cyan:#1e6fb5 !important; --glow1:transparent !important; --glow2:transparent !important;
+  --ownerbg:#1e6fb5 !important; --ownerfg:#ffffff !important; --chpanel:var(--v-face) !important; --chtile:#ffffff !important; --chmute:#4d4d4d !important; --chhigh:#3399ff !important;
+  --hl-k:#0000ff !important; --hl-s:#a31515 !important; --hl-c:#008000 !important; --hl-n:#800080 !important; --hl-t:#2b91af !important; --hl-a:#808000 !important; --hl-v:#a31515 !important;
+  --sans:"Segoe UI",Tahoma,Verdana,sans-serif !important; --mono:Consolas,"Lucida Console","Courier New",monospace !important;
+  --r-xs:3px !important; --r-s:3px !important; --r-m:6px !important; --r-l:6px !important;
+  color-scheme:light;
+}
+/* the desktop: deep teal at the top, swept down into green and yellow light, with pale streaks across it */
+html[data-theme="vista"] body{color:#000;font-family:var(--sans);
+  background:repeating-linear-gradient(105deg,transparent 0 50px,#ffffff1c 54px 62px,transparent 66px 150px),repeating-linear-gradient(80deg,transparent 0 90px,#ffffff14 96px 100px,transparent 106px 230px),
+    radial-gradient(ellipse 45% 35% at 70% 92%,#f4fff6d0,transparent 70%),radial-gradient(ellipse 50% 45% at 8% 70%,#3fe06a99,transparent 70%),
+    radial-gradient(ellipse 60% 40% at 30% 100%,#d6e45acc,transparent 70%),linear-gradient(175deg,#0c6676 0,#11899a 30%,#18a3a6 55%,#4dbb88 78%,#a7cf55 100%) fixed}
+html[data-theme="vista"] *{backdrop-filter:none !important;text-shadow:none}
+
+/* the top bar is the window's command strip; the bottom bar is the black glass taskbar */
+html[data-theme="vista"] body > header{background:linear-gradient(#fdfdfd,#e9ecef);border-bottom:1px solid #a0a0a0;box-shadow:inset 0 -1px #fff}
+html[data-theme="vista"] body > footer{background:var(--v-task);border-top:1px solid #000;box-shadow:inset 0 1px #ffffff40}
+html[data-theme="vista"] body > footer :is(span, small, b, label):not(button *, .fbtn *, .bench *){color:#fff}
+/* the agents along the taskbar: one glass button each, white on dark grey, with a strip of the agent's colour */
+html[data-theme="vista"] body .bench em{background:linear-gradient(rgba(255,255,255,.28),rgba(255,255,255,.08) 50%,rgba(255,255,255,.02) 51%),#1b232b !important;
+  color:#fff !important;border:1px solid #000 !important;border-radius:3px !important;box-shadow:inset 0 0 0 1px #ffffff40,inset 0 -3px var(--c) !important}
+
+/* windows: panes, tabs, cards, the agent view and the dialogs - light grey inside a pale teal glass frame */
+html[data-theme="vista"] :is(.pane, section.tab, .card, #detail .box, #menu, .spanel, #thsortmenu, #shmenu, #shpin, .doc, #wkcard){
+  background:var(--v-face) !important;border:3px solid var(--v-frame) !important;border-top-width:0 !important;
+  border-radius:7px 7px 0 0 !important;box-shadow:0 0 0 1px #2b5d66,inset 0 0 0 1px #ffffff60,0 4px 14px rgba(0,0,0,.45) !important}
+html[data-theme="vista"] :is(#menu, .spanel, #thsortmenu, #shmenu, #shpin){border:1px solid #979797 !important;border-radius:0 !important;box-shadow:2px 2px 4px rgba(0,0,0,.35) !important}
+html[data-theme="vista"] .card{background-image:none !important;transition:none}
+html[data-theme="vista"] .card:hover{transform:none}
+html[data-theme="vista"] .card:not(.busy){border-color:#b3cbcd !important}
+/* glass: a pane, a card and the agent view see through their frame and title bar to the desktop, blurred behind them;
+   below its title bar a card and the agent view are solid grey, and a pane is frosted so what is written on it reads */
+html[data-theme="vista"] body :is(section.tab, .pane, .card, #detail .box){--v-th:0px;border-color:transparent !important;box-shadow:0 0 0 1px #1f4f5780,0 4px 14px rgba(0,0,0,.4) !important;backdrop-filter:blur(3px) saturate(1.6) !important;
+  background:linear-gradient(transparent var(--v-th),var(--v-face) var(--v-th)) padding-box,var(--v-sheen) border-box,var(--v-tint) border-box !important}
+html[data-theme="vista"] body :is(section.tab, .pane):not(#wvista){border-width:0 6px 6px !important;background:var(--v-sheen) border-box,var(--v-tint) border-box !important}
+html[data-theme="vista"] body .card{--v-th:38px}
+html[data-theme="vista"] body #detail .box{--v-th:46px}
+html[data-theme="vista"] body .card:not(.busy){background:linear-gradient(transparent var(--v-th),var(--v-face) var(--v-th)) padding-box,var(--v-sheen) border-box,var(--v-tint-off) border-box !important}
+
+/* title bars: a pane's heading, a card's top line, the agent view's head, a document's head - pale teal glass with a
+   sheen across its top half, black type with a soft white glow; a pane's, a card's and the agent view's are their
+   window's own glass */
+html[data-theme="vista"] section.tab h2{margin:0 -3px 4px;padding:5px 8px;background:transparent;color:#000;border:0;
+  border-radius:6px 6px 0 0;letter-spacing:0;text-transform:none;font:400 13px var(--sans);text-shadow:0 0 6px #fff,0 0 2px #fff}
+html[data-theme="vista"] :is(.card .top, #detail .head){background:transparent !important;border:0 !important;border-radius:6px 6px 0 0 !important}
+html[data-theme="vista"] .dochead{background:var(--v-glass) !important;border:0 !important;
+  border-radius:6px 6px 0 0 !important}
+/* Segoe UI runs wider than the page's own type: the title bar stays one line, the role giving way, so a card keeps its height */
+html[data-theme="vista"] body .card .top{flex-wrap:nowrap !important}
+html[data-theme="vista"] :is(.card .top, #detail .head, .dochead) :is(.role, small){color:#000 !important;text-shadow:0 0 5px #fff,0 0 2px #fff}
+html[data-theme="vista"] #detail .head *:not(.name, .dot, button, .fbtn, button *, .fbtn *){color:#000 !important;opacity:1 !important;text-shadow:0 0 5px #fff}
+
+/* buttons: glossy grey, the lower half darker; a pale blue glow while pointed at, a deeper blue while held */
+html[data-theme="vista"] :is(button, .pill.btn, .fbtn, .seg b, .chip, .maxbtn, .wkpresent, .fyclear, .wkcopy, .thclr, .thmore){
+  background:var(--v-button) !important;color:#000 !important;border:1px solid var(--v-edge) !important;border-radius:3px !important;
+  box-shadow:inset 0 0 0 1px #ffffffb0 !important;font-family:var(--sans) !important;cursor:pointer}
+html[data-theme="vista"] :is(button, .pill.btn, .fbtn, .seg b, .chip, .maxbtn, .wkpresent, .fyclear, .wkcopy, .thclr, .thmore):hover{
+  background:var(--v-hot) !important;border-color:#3c7fb1 !important}
+html[data-theme="vista"] :is(button, .pill.btn, .fbtn, .seg b, .chip, .maxbtn, .wkpresent, .fyclear, .wkcopy, .thclr, .thmore):active{
+  background:var(--v-pressed) !important;border-color:#2c628b !important;box-shadow:inset 1px 1px 2px #0000004d !important}
+html[data-theme="vista"] :is(.seg b.on, .pill.on, .chip.on){background:var(--v-pressed) !important;border-color:#2c628b !important;box-shadow:inset 1px 1px 2px #0000004d !important}
+html[data-theme="vista"] body :is(button, .fbtn, .pill, .seg b, .chip) *:not(.unseen, .name, .dot){color:#000}
+
+/* one control size across the page: 22px high, its border inside it, so buttons, toggles and pills line up */
+html[data-theme="vista"] body :is(button, .fbtn, .pill, .seg b, .chip, .maxbtn, .wkpresent, .fyclear, .wkcopy, .thclr, .thmore):not(.tabbar button, .phthrow, .opt){
+  box-sizing:border-box;min-height:22px;height:22px !important;padding-top:0 !important;padding-bottom:0 !important;line-height:20px !important;align-items:center;justify-content:center;vertical-align:middle}
+html[data-theme="vista"] body .seg{border:0 !important;gap:2px;height:22px;align-items:center;background:transparent !important;box-shadow:none !important}
+
+/* fields: white in a thin grey frame, its top edge darker; blue while being typed in */
+html[data-theme="vista"] :is(textarea, input, select, .say){background:#fff !important;color:#000 !important;border:1px solid var(--v-field) !important;
+  border-top-color:#8e8f8f !important;border-radius:2px !important;box-shadow:none !important}
+html[data-theme="vista"] :is(textarea, input, select, .say):focus{border-color:#3d7bad !important;outline:0}
+html[data-theme="vista"] :is(.conv, .feed, .thlist, pre.code, .code){background:#fff !important;color:#000 !important}
+
+/* an open ask: a pale balloon tip with a soft shadow */
+html[data-theme="vista"] body .thask{background:linear-gradient(#ffffff,#e4e5f0) !important;color:#000 !important;border:1px solid #767676 !important;
+  border-radius:4px !important;box-shadow:2px 2px 4px #0000004d !important}
+html[data-theme="vista"] body .thask :is(b, small, span):not(.name){color:#000 !important}
+
+/* menus and selections: the pale blue highlight in a blue edge, the type staying black */
+html[data-theme="vista"] #menu :is(.mi, .item, a, b):hover, html[data-theme="vista"] .thitem:hover, html[data-theme="vista"] .thitem.on{
+  background:var(--v-pick) !important;color:#000 !important;box-shadow:inset 0 0 0 1px #7da2ce !important;border-radius:3px}
+html[data-theme="vista"] #menu :is(.mi, .item, a, b):hover *, html[data-theme="vista"] :is(.thitem:hover, .thitem.on) *:not(.unseen, .name){color:#000 !important}
+html[data-theme="vista"] ::selection{background:#3399ff;color:#fff}
+html[data-theme="vista"] .unseen{background:#c42b1c !important;color:#fff !important;border:0 !important}
+
+/* an agent waiting on you: its frame pulses orange, as a taskbar button does when a window wants you */
+@keyframes vistaflash{0%,100%{border-color:#f0a030}50%{border-color:var(--v-frame)}}
+@keyframes vistabutton{0%,100%{background:linear-gradient(#ffe2a8,#ffc55a 49%,#f8a830 50%,#f39a1f)}50%{background:var(--v-button)}}
+html[data-theme="vista"] body :is(.card, .face, .chr, .mini):is(.waiting, .wanted){animation:vistaflash 1.4s ease-in-out infinite !important;outline:0 !important}
+html[data-theme="vista"] body :is(.wbadge, .pill.tally .wait, .ph-waitbtn, .tabbar button.waiting, .tabbar button.wanted){animation:vistabutton 1.4s ease-in-out infinite !important}
+
+/* status dots: steady, without the ring the page pulses round them */
+html[data-theme="vista"] body :is(.dot, .chr .tl i){box-shadow:none !important}
+
+/* scroll bars: a glossy grey thumb on a pale track */
+html[data-theme="vista"] ::-webkit-scrollbar{width:17px;height:17px}
+html[data-theme="vista"] ::-webkit-scrollbar-track{background:linear-gradient(90deg,#e3e3e3,#f5f5f5)}
+html[data-theme="vista"] ::-webkit-scrollbar-thumb{background:linear-gradient(90deg,#f3f3f3,#e6e6e6 50%,#d6d6d6 51%,#c9c9c9);border:1px solid #9b9b9b;
+  border-radius:3px;box-shadow:inset 0 0 0 1px #ffffffb0}
+html[data-theme="vista"] ::-webkit-scrollbar-thumb:hover{background:linear-gradient(90deg,#e3f4fc,#d6eefb 50%,#a9dbf6 51%,#9cd4f3);border-color:#3c7fb1}
+html[data-theme="vista"] ::-webkit-scrollbar-corner{background:var(--v-face)}
+
+/* the overlays behind dialogs: no blur, a plain dim */
+html[data-theme="vista"] :is(#detail, #lightbox, #graphbox, #docbox):not(.docked){background:#00303860 !important}
+
+/* the taskbar's Start: the team's play button drawn as a round blue orb with a gloss across its top */
+html[data-theme="vista"] body #teamctl .tc-play{width:26px !important;height:26px !important;min-height:26px;padding:0 !important;border:1px solid #0b1a26 !important;border-radius:50% !important;
+  background:radial-gradient(circle at 50% 30%,#ffffffc0 0,#ffffff30 32%,transparent 34%),radial-gradient(circle at 50% 80%,#6fe0ff,#1f8ad0 45%,#0d3f78 80%) !important;
+  box-shadow:0 0 6px #4fb6ff80,inset 0 0 0 1px #ffffff50 !important}
+html[data-theme="vista"] body #teamctl .tc-play > svg{color:#fff !important;fill:#fff;filter:drop-shadow(0 0 2px #003)}
+html[data-theme="vista"] body #teamctl .tc-play:hover{filter:brightness(1.15);box-shadow:0 0 10px #7fd0ff,inset 0 0 0 1px #ffffff70 !important}
+
+/* a pane's own line of figures sits on its glass: black and a little heavier, so its thin type reads there */
+html[data-theme="vista"] body :is(section.tab, .pane) .thead .tsum{color:#000 !important;opacity:1 !important;font-weight:600 !important}
+/* what a pane shows lies on its glass: the pane's own grey and the rules round and across it are cleared, the feeds
+   and lists in it staying white, the day log and a thread with its reply box solid grey */
+html[data-theme="vista"] body .pane .teamlog{background:transparent !important}
+html[data-theme="vista"] body .pane .teamlog :is(.daylog, .thbody, .chat){background:var(--v-face) !important}
+html[data-theme="vista"] body .pane :is(.pbar, .teamlog, .thchips, .pown){border-color:transparent !important}

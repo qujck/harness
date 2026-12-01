@@ -1,0 +1,121 @@
+/* The Windows 8.1 theme: the team page drawn as Windows 8.1's flat look - the Start screen's deep purple behind square
+   white windows in a flat coloured frame, flat grey buttons that turn pale blue while pointed at, a dark taskbar with a
+   square Start button that starts the team, and white fields in a thin grey frame. Nothing is rounded and nothing
+   glows. Every rule is scoped to html[data-theme="win81"], which the page sets while this theme (theme.json) is the
+   one picked, so the component changes nothing under any other theme. The tokens' :not(#w81) outranks the page's
+   :root and :root.light, and !important wins over colours a theme set inline on the root. Styling only: nothing here
+   changes what a click does. */
+html[data-theme="win81"]:not(#w81){
+  --m-face:#ffffff !important; --m-frame:#5133ab !important; --m-frame-off:#8a7cc2 !important; --m-edge:#acacac !important; --m-field:#abadb3 !important;
+  --m-accent:#2672ec !important; --m-start:#180a3a !important;
+  --bg:#2d1166 !important; --panel:var(--m-face) !important; --section:var(--m-face) !important; --card1:var(--m-face) !important; --card2:var(--m-face) !important; --box:var(--m-face) !important;
+  --soft:#f4f4f4 !important; --track:#ffffff !important; --hover:var(--m-accent) !important; --on:var(--m-accent) !important; --thumb:#cde0fb !important; --codebg:#ffffff !important;
+  --line:#d0d0d0 !important; --line2:#bcbcbc !important; --text:#000000 !important; --text2:#1e1e1e !important; --mute:#555555 !important; --faint:#8a8a8a !important;
+  --green:#00a300 !important; --amber:#e3a21a !important; --red:#e51400 !important; --cyan:#1ba1e2 !important; --glow1:transparent !important; --glow2:transparent !important;
+  --ownerbg:var(--m-accent) !important; --ownerfg:#ffffff !important; --chpanel:var(--m-face) !important; --chtile:#ffffff !important; --chmute:#555555 !important; --chhigh:var(--m-accent) !important;
+  --hl-k:#0000ff !important; --hl-s:#a31515 !important; --hl-c:#008000 !important; --hl-n:#800080 !important; --hl-t:#2b91af !important; --hl-a:#808000 !important; --hl-v:#a31515 !important;
+  --sans:"Segoe UI","Segoe UI Light",Tahoma,Verdana,sans-serif !important; --mono:Consolas,"Lucida Console","Courier New",monospace !important;
+  --r-xs:0px !important; --r-s:0px !important; --r-m:0px !important; --r-l:0px !important;
+  color-scheme:light;
+}
+html[data-theme="win81"] body{background:#2d1166;color:#000;font-family:var(--sans)}
+html[data-theme="win81"] *{backdrop-filter:none !important;text-shadow:none}
+
+/* the top bar is a flat white command strip; the bottom bar is the dark taskbar */
+html[data-theme="win81"] body > header{background:#fff;border-bottom:1px solid #d0d0d0}
+html[data-theme="win81"] body > footer{background:var(--m-start);border-top:0}
+html[data-theme="win81"] body > footer :is(span, small, b, label):not(button *, .fbtn *, .bench *){color:#fff}
+/* the agents along the taskbar: one flat tile each, white on the agent's colour */
+html[data-theme="win81"] body .bench em{background:#ffffff1f !important;color:#fff !important;border:0 !important;border-radius:0 !important;box-shadow:inset 0 -3px var(--c) !important}
+
+/* windows: panes, tabs, cards, the agent view and the dialogs - white and square in a flat coloured frame */
+html[data-theme="win81"] :is(.pane, section.tab, .card, #detail .box, #menu, .spanel, #thsortmenu, #shmenu, #shpin, .doc, #wkcard){
+  background:var(--m-face) !important;border:2px solid var(--m-frame) !important;border-top-width:0 !important;
+  border-radius:0 !important;box-shadow:0 2px 10px rgba(0,0,0,.35) !important}
+html[data-theme="win81"] :is(#menu, .spanel, #thsortmenu, #shmenu, #shpin){border:1px solid #ccc !important;box-shadow:0 2px 6px rgba(0,0,0,.25) !important}
+html[data-theme="win81"] .card{background-image:none !important;transition:none}
+html[data-theme="win81"] .card:hover{transform:none}
+html[data-theme="win81"] .card:not(.busy){border-color:var(--m-frame-off) !important}
+
+/* title bars: a pane's heading, a card's top line, the agent view's head, a document's head - the frame's own flat
+   colour, white type */
+html[data-theme="win81"] section.tab h2{margin:0 -2px 4px;padding:5px 8px;background:var(--m-frame);color:#fff;border:0;
+  border-radius:0;letter-spacing:0;text-transform:none;font:400 14px var(--sans)}
+html[data-theme="win81"] :is(.card .top, #detail .head, .dochead){background:var(--m-frame) !important;border:0 !important;border-radius:0 !important}
+html[data-theme="win81"] .card:not(.busy) .top{background:var(--m-frame-off) !important}
+/* Segoe UI runs wider than the page's own type: the title bar stays one line, the role giving way, so a card keeps its height */
+html[data-theme="win81"] body .card .top{flex-wrap:nowrap !important}
+html[data-theme="win81"] :is(.card .top, #detail .head, .dochead) :is(.role, small){color:#fff !important}
+html[data-theme="win81"] #detail .head *:not(.name, .dot, button, .fbtn, button *, .fbtn *){color:#fff !important;opacity:1 !important}
+
+/* buttons: flat grey in a grey edge; pale blue in a blue edge while pointed at, a deeper blue while held */
+html[data-theme="win81"] :is(button, .pill.btn, .fbtn, .seg b, .chip, .maxbtn, .wkpresent, .fyclear, .wkcopy, .thclr, .thmore){
+  background:#e5e5e5 !important;color:#000 !important;border:1px solid var(--m-edge) !important;border-radius:0 !important;
+  box-shadow:none !important;font-family:var(--sans) !important;cursor:pointer}
+html[data-theme="win81"] :is(button, .pill.btn, .fbtn, .seg b, .chip, .maxbtn, .wkpresent, .fyclear, .wkcopy, .thclr, .thmore):hover{
+  background:#dcecfc !important;border-color:#7eb4ea !important}
+html[data-theme="win81"] :is(button, .pill.btn, .fbtn, .seg b, .chip, .maxbtn, .wkpresent, .fyclear, .wkcopy, .thclr, .thmore):active{
+  background:#c4e0fc !important;border-color:#569de5 !important}
+html[data-theme="win81"] :is(.seg b.on, .pill.on, .chip.on){background:#c4e0fc !important;border-color:#569de5 !important}
+html[data-theme="win81"] body :is(button, .fbtn, .pill, .seg b, .chip) *:not(.unseen, .name, .dot){color:#000}
+
+/* one control size across the page: 22px high, its border inside it, so buttons, toggles and pills line up */
+html[data-theme="win81"] body :is(button, .fbtn, .pill, .seg b, .chip, .maxbtn, .wkpresent, .fyclear, .wkcopy, .thclr, .thmore):not(.tabbar button, .phthrow, .opt){
+  box-sizing:border-box;min-height:22px;height:22px !important;padding-top:0 !important;padding-bottom:0 !important;line-height:20px !important;align-items:center;justify-content:center;vertical-align:middle}
+html[data-theme="win81"] body .seg{border:0 !important;gap:2px;height:22px;align-items:center;background:transparent !important;box-shadow:none !important}
+
+/* fields: white in a thin grey frame; blue while being typed in */
+html[data-theme="win81"] :is(textarea, input, select, .say){background:#fff !important;color:#000 !important;border:1px solid var(--m-field) !important;
+  border-radius:0 !important;box-shadow:none !important}
+html[data-theme="win81"] :is(textarea, input, select, .say):hover{border-color:#7eb4ea !important}
+html[data-theme="win81"] :is(textarea, input, select, .say):focus{border-color:#569de5 !important;outline:0}
+html[data-theme="win81"] :is(.conv, .feed, .thlist, pre.code, .code){background:#fff !important;color:#000 !important}
+
+/* an open ask: a flat notification toast in the frame's colour */
+html[data-theme="win81"] body .thask{background:var(--m-frame) !important;color:#fff !important;border:0 !important;border-radius:0 !important}
+html[data-theme="win81"] body .thask :is(b, small, span):not(.name){color:#fff !important}
+
+/* menus and selections: flat pale blue, the type staying black */
+html[data-theme="win81"] #menu :is(.mi, .item, a, b):hover, html[data-theme="win81"] .thitem:hover, html[data-theme="win81"] .thitem.on{
+  background:#dcecfc !important;color:#000 !important;box-shadow:inset 0 0 0 1px #7eb4ea !important;border-radius:0}
+html[data-theme="win81"] #menu :is(.mi, .item, a, b):hover *, html[data-theme="win81"] :is(.thitem:hover, .thitem.on) *:not(.unseen, .name){color:#000 !important}
+html[data-theme="win81"] ::selection{background:var(--m-accent);color:#fff}
+html[data-theme="win81"] .unseen{background:#e51400 !important;color:#fff !important;border:0 !important}
+
+/* an agent waiting on you: its frame flashes orange, as a taskbar button does when a window wants you */
+@keyframes w81flash{0%,100%{border-color:#f09609}50%{border-color:var(--m-frame)}}
+@keyframes w81button{0%,100%{background:#f09609;color:#fff}50%{background:#e5e5e5}}
+html[data-theme="win81"] body :is(.card, .face, .chr, .mini):is(.waiting, .wanted){animation:w81flash 1s steps(2, jump-none) infinite !important;outline:0 !important}
+html[data-theme="win81"] body :is(.wbadge, .pill.tally .wait, .ph-waitbtn, .tabbar button.waiting, .tabbar button.wanted){animation:w81button 1s steps(2, jump-none) infinite !important}
+
+/* status dots: steady, without the ring the page pulses round them */
+html[data-theme="win81"] body :is(.dot, .chr .tl i){box-shadow:none !important}
+
+/* scroll bars: a flat grey thumb on a pale track */
+html[data-theme="win81"] ::-webkit-scrollbar{width:17px;height:17px}
+html[data-theme="win81"] ::-webkit-scrollbar-track{background:#f0f0f0}
+html[data-theme="win81"] ::-webkit-scrollbar-thumb{background:#cdcdcd;border:3px solid #f0f0f0;border-radius:0}
+html[data-theme="win81"] ::-webkit-scrollbar-thumb:hover{background:#a6a6a6}
+html[data-theme="win81"] ::-webkit-scrollbar-corner{background:#f0f0f0}
+
+/* the overlays behind dialogs: no blur, a plain dim */
+html[data-theme="win81"] :is(#detail, #lightbox, #graphbox, #docbox):not(.docked){background:#00000066 !important}
+
+/* the taskbar's Start: the team's play button drawn as a flat square Start button, the accent colour while pointed at */
+html[data-theme="win81"] body #teamctl .tc-play{width:34px !important;height:24px !important;padding:0 !important;
+  background:transparent !important;border:0 !important;border-radius:0 !important;box-shadow:none !important}
+html[data-theme="win81"] body #teamctl .tc-play > svg{color:#fff !important;fill:#fff}
+html[data-theme="win81"] body #teamctl .tc-play:hover{background:var(--m-accent) !important}
+
+/* a pane in the panes layout is a window of the frame's own colour: its title strip and what lies round its content are
+   the frame, a thread with its reply box, the day log and the lists in it white, without the rules round and across it */
+html[data-theme="win81"] body .pane:not(#w81){background:var(--m-frame) !important;border-width:0 6px 6px !important}
+html[data-theme="win81"] body .pane .teamlog{background:transparent !important}
+html[data-theme="win81"] body .pane .teamlog :is(.daylog, .thbody, .chat){background:var(--m-face) !important}
+html[data-theme="win81"] body .pane :is(.pbar, .teamlog, .thchips, .pown){border-color:transparent !important}
+/* the pane's own line of figures and headings sit on the frame: white */
+html[data-theme="win81"] body .pane .thead :not(button, button *, .fbtn, .fbtn *, .maxbtn, .maxbtn *, .seg, .seg *, .pill, .pill *, .chip, .chip *, .name, .unseen, input, select){color:#fff !important;opacity:1 !important}
+
+/* nothing is rounded: every box, card, section and button is square, only the status dots and the unread counts
+   staying round */
+html[data-theme="win81"] body *:not(.dot, .unseen, .unface, .unface *, .chr .tl i){border-radius:0 !important}

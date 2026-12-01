@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Tests the team page's components (see "components" in lib/agents_web.py): none named, the page is the one it ships;
 # each named folder's routes, state, roster, feed, page values, css, js and themes join the page's, in order; a bare name
-# resolves in team/components unless AGENT_WEB_COMPONENTS_DIR says otherwise; and the shipped win98, spectrum, xp and tomb themes
+# resolves in team/components unless AGENT_WEB_COMPONENTS_DIR says otherwise; and the shipped win98, spectrum, xp, vista, win81 and tomb themes
 # load, their css scoped to their theme. Every other component is written here and served on a free port of 127.0.0.1;
 # nothing live is read.
 #
@@ -198,6 +198,20 @@ expect("the shipped tomb component loads its theme", (err, w.component_themes())
 css = open(os.path.join(here, "components", "tomb", "component.css"), encoding="utf-8").read()
 rules = [r.strip() for r in _re.findall(r"([^{}]+)\{", _re.sub(r"/\*.*?\*/", "", css, flags=_re.S)) if not r.strip().startswith("@") and not _re.fullmatch(r"[\d%,\s]+", r.strip())]
 loose = [p for r in rules for p in parts(r) if not p.strip().startswith('html[data-theme="tomb"]')]
+expect("  every rule of its css applies only under its theme", loose, [])
+# the repo's Windows Vista theme, the same way
+w, err = load("vista", os.path.join(here, "components"))
+expect("the shipped vista component loads its theme", (err, w.component_themes()), ("", [{"id": "vista", "name": "⊞ Windows Vista", "base": "light"}]))
+css = open(os.path.join(here, "components", "vista", "component.css"), encoding="utf-8").read()
+rules = [r.strip() for r in _re.findall(r"([^{}]+)\{", _re.sub(r"/\*.*?\*/", "", css, flags=_re.S)) if not r.strip().startswith("@") and not _re.fullmatch(r"[\d%,\s]+", r.strip())]
+loose = [p for r in rules for p in parts(r) if not p.strip().startswith('html[data-theme="vista"]')]
+expect("  every rule of its css applies only under its theme", loose, [])
+# the repo's Windows 8.1 theme, the same way
+w, err = load("win81", os.path.join(here, "components"))
+expect("the shipped win81 component loads its theme", (err, w.component_themes()), ("", [{"id": "win81", "name": "⊞ Windows 8.1", "base": "light"}]))
+css = open(os.path.join(here, "components", "win81", "component.css"), encoding="utf-8").read()
+rules = [r.strip() for r in _re.findall(r"([^{}]+)\{", _re.sub(r"/\*.*?\*/", "", css, flags=_re.S)) if not r.strip().startswith("@") and not _re.fullmatch(r"[\d%,\s]+", r.strip())]
+loose = [p for r in rules for p in parts(r) if not p.strip().startswith('html[data-theme="win81"]')]
 expect("  every rule of its css applies only under its theme", loose, [])
 sys.exit(1 if fails else 0)
 EOF
