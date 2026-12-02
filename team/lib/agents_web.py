@@ -9498,14 +9498,18 @@ function reMatch(text, names) {
   return m;
 }
 function threadItems(items, name) {
-  const open = {}, reply = {}, cur = {}, out = [], names = {};   // reply: the thread of an owner's message the agent has not yet answered; cur: the one its turn is in; names: each agent's tags
+  const open = {}, reply = {}, cur = {}, out = [], names = {}, gen = {};   // reply: the thread of an owner's message the agent has not yet answered; cur: the one its turn is in; names: each agent's tags; gen: the owner's message in General it has not yet answered
   items = items.flatMap(splitThreads);
   for (const it of items) { const m = it.kind === "said" && !it.summary && String(it.text || "").match(THREAD_TAG); if (m) (names[it._agent || name] ||= new Set()).add(m[1].trim()); }
   for (const it of items) {
     const ag = it._agent || name, a = ppAgent(ag), text = String(it.text || "");
     let th = "", ask = false, guess = false, shownText = text, m;
     if (it.kind === "said") {
-      if (!it.summary && (m = text.match(THREAD_TAG))) { th = cur[ag] = /^general$/i.test(m[1].trim()) ? "" : m[1].trim(); ask = !!m[2]; shownText = text.slice(m[0].length); }
+      if (!it.summary && (m = text.match(THREAD_TAG))) {
+        th = cur[ag] = /^general$/i.test(m[1].trim()) ? "" : m[1].trim(); ask = !!m[2]; shownText = text.slice(m[0].length);
+        // its answer to the owner's message in General opens a new thread: the message is in that thread too, above it
+        if (th && gen[ag] && !out.some(o => (o._agent || name) === ag && (o._thread || "") === th)) out.push({...gen[ag], _thread: th, _shadow: true, _opens: true});
+      }
       else if (["dev", "tester"].includes(a?.role)) {
         th = it.ticket != null ? idThread(it.ticket) : it.past ? "" : tk(a);   // its ticket's #N, so it joins the owner's [#N] thread
         const keys = keysIn(text), own = it.past ? earlier[ag]?.tickets : a.tickets;   // about another ticket of its own, and no other, it is that ticket's
@@ -9514,10 +9518,10 @@ function threadItems(items, name) {
       else if (reply[ag] != null) { th = reply[ag]; cur[ag] ??= th; }   // an untagged answer stays in the thread it answers
       else if (cur[ag] != null) { th = cur[ag]; guess = true; }
       else { const keys = keysIn(text); if (keys.length === 1) { th = keys[0]; guess = true; } }
-      if (!it.summary) reply[ag] = null;
+      if (!it.summary) reply[ag] = gen[ag] = null;
     } else if (["owner", "echo", "pending"].includes(it.kind)) {
       if ((m = reMatch(text, names[ag]))) { th = /^general$/i.test(m[1].trim()) ? "" : m[1].trim(); shownText = text.slice(m[0].length); }   // a message with no thread named is General
-      reply[ag] = th; cur[ag] = null;
+      reply[ag] = th; cur[ag] = null; gen[ag] = th ? null : {...it, text: shownText};
       open[ag + "\n" + th] = null;   // the owner has written in the thread: an ask after this is a new one
     } else if (["peer", "sent"].includes(it.kind)) {
       if ((m = text.match(THREAD_KEY))) th = m[1]; else { th = peerThread(it, ag); guess = true; }
@@ -10186,6 +10190,7 @@ function patchNode(a, b) {
 
 function draw() {
   requestAnimationFrame(shellMount);
+  requestAnimationFrame(thFollowed);
   requestAnimationFrame(shellAgents);
   requestAnimationFrame(() => { document.querySelectorAll(":is(.card.full, .teamlog.combined) .thlist").forEach(thEdges); document.querySelectorAll(":is(.card.full, .teamlog.combined).thon .feed").forEach(edges); });
   if (!S || resizing || holding($("#main")) || document.activeElement?.classList.contains("ctname")
@@ -14695,7 +14700,7 @@ async function refreshDetail(first, tick) {
 function showDetail(name, d, first) {
   const conv = $("#dconv"), seeking = lvSeeking(name);
   if (first) pinned = true;
-  convFeed = d.feed; renderConv();
+  convFeed = d.feed; renderConv(); thFollowed();
   // opened from a search: the hit in the middle of the view, and the view left there, not pinned to the newest turn
   if (first && seeking) {
     const el = conv.querySelector(".it.seek");
@@ -14887,6 +14892,37 @@ function echoItems(items, name) {
 const echoKey = name => (echoes[name] || []).map(m => m.at + m.state).join() + (stopping[name] ? "|stopping" : "");
 function echoed(name) { draw(); if (open === name) { renderConv(); const c = $("#dconv"); c.scrollTop = c.scrollHeight; } }
 const saying = new Set();   // agents a message is on its way to: a second Enter meanwhile sends nothing
+// A message sent from an agent's General or All (its view's, a pane's or the phone's), naming no thread: when the agent's first
+// answer to it opens a new thread, that thread is opened there, unless the owner has opened another thread or agent since.
+var thFollow = {};   // agent -> {text, at, key: the thread list it was sent from, ph: from the phone's thread, view: from the agent's view, from: General or All}
+const THFOLLOW_FOR = 30 * 60000, thFlat = s => (s || "").replace(/\s+/g, " ").trim();
+function thFollowFrom(name, input, view, th, text) {
+  delete thFollow[name];
+  if (th || !text || text.startsWith("/") || name.startsWith(COMB)) return;
+  const ph = view && phThOpen(name), key = ph ? name : thBox(input) ? thKey(input, name) : null;
+  const from = ph ? phTh[name] : thSel[key]?.name;   // General, or All (every thread) with no thread named
+  if (key == null || key.startsWith(COMB) || !["", EVERY].includes(from ?? "")) return;
+  thFollow[name] = {text, at: Date.now(), key, ph, view, from: from ?? ""};
+}
+function thFollowed() {
+  for (const [name, f] of Object.entries(thFollow || {})) {
+    const now = f.view && open !== name ? null : f.ph ? phThOpen(name) ? phTh[name] : null : thSel[f.key]?.name;
+    if ((now ?? "") !== f.from || Date.now() - f.at > THFOLLOW_FOR) { delete thFollow[name]; continue; }
+    const feed = name === open ? convFeed : paneConv[name] || S?.agents.find(a => a.name === name)?.feed || [];
+    const lines = threadItems(feed, name), mine = it => ["owner", "pending"].includes(it.kind) && !it._shadow && !it._thread && Date.parse(it.ts) >= f.at - 5000 && thFlat(it.text).includes(thFlat(f.text).slice(0, 80));
+    const i = lines.findIndex(mine);
+    if (i < 0 || !lines.slice(i + 1).some(it => it.kind === "said" && !it.summary)) continue;   // not answered yet
+    delete thFollow[name];
+    const to = lines.find(it => it._opens && it.ts === lines[i].ts)?._thread;
+    if (!to) continue;   // answered in General or a thread it already had
+    if (f.ph) {
+      phTh[name] = to; thSel[name] = {...thSel[name], name: to};
+      history.replaceState({...(history.state || {}), ph: 1, th: to}, "");
+      markSeen([name]); pinned = true; renderConv(); const c = $("#dconv"); c.scrollTop = c.scrollHeight;
+    } else if (f.view) { thOpen(name, to); pinned = true; renderConv(); const c = $("#dconv"); c.scrollTop = c.scrollHeight; }
+    else { thOpen(f.key, to); draw(); }
+  }
+}
 async function say(name, input) {
   if (name.startsWith(MEET)) return sayAll(name, input);
   if (name.startsWith(CARD)) return wkCardSay(name, input);
@@ -14897,6 +14933,7 @@ async function say(name, input) {
   const th = re != null ? re : view && phThOpen(name) && phTh[name] !== EVERY ? phTh[name] : view && reShown() ? reTarget(name) : !thBox(input) || thSel[thKey(input, name)]?.name === EVERY ? "" : thSel[thKey(input, name)]?.name || "";
   const typed = input.value.trim(), text = th && typed && !THREAD_RE.test(typed) ? `Re ${th}: ${typed}` : typed, sent = atts[name] || [];
   if (!text && !sent.length || input.disabled || saying.has(name)) return;
+  thFollowFrom(name, input, view, th, text);
   // The box empties before the echo redraws the page, so neither the redraw nor the kept draft can bring the text
   // back to be sent twice; a card's box may have been redrawn by the time the answer comes, so the answer goes to
   // whichever box is on the page then.
