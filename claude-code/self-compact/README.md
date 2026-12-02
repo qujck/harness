@@ -6,7 +6,7 @@ watches its own context; when it gets low it reaches a natural stopping point, s
 then asks to be compacted. Auto-compact at the window stays as the backstop.
 
 It loads in every session on the machine and acts only on the session it runs in. After every main-loop
-turn (a subagent's or fork's turns are passed through) it does one of three things:
+turn (a subagent's or fork's turns are passed through) it does one of two things:
 
 - **A request is waiting.** `<state>/self-compact/<this session's id>.json` exists and is newer than the last
   one acted on (`<state>` is `$XDG_STATE_HOME`, else `$HOME/.local/state`). Its content is `{}` or
@@ -31,19 +31,11 @@ turn (a subagent's or fork's turns are passed through) it does one of three thin
   figures and the one command to run: finish at a natural stopping point, bring the durable record up to
   date, then run `compact-me.sh "<what the summary must keep>"` and end the turn, with the instructions
   naming where the record is and the very next action standing in it, so the summary points back at the
-  record. One nudge per fill: it re-arms only once the count has
+  record. If `compact-me.sh` is refused or fails, the nudge says carry on working, waiting work included:
+  auto-compact fires only when a turn's input crosses the hard point, so an agent that stops to wait for it never
+  compacts (harness#512: the test reviewer, refused, sat ten hours 3,665 tokens short with a review held back;
+  owner, 2026-12-02: "a rule that leads one to stop is a poor rule"). One nudge per fill: it re-arms only once the count has
   dropped, that is, after a compaction.
-
-- **No request, and the turn ended under 10,000 tokens short of the hard point (`LAST_RESORT_ROOM`).** The
-  mod compacts the session itself, with instructions that point the summary back at the durable record, logs
-  `compacted by the mod: …`, and queues one prompt marked `[self-compact mod, not the owner]`: read your record
-  and carry on, including work you held back for want of room. Once per fill, like the nudge; a veto is logged
-  and the next turn falls back to the nudge. This is the backstop for a backstop that cannot fire: auto-compact
-  waits for a turn's input to cross the hard point, so an agent that stops just short of it to wait spends
-  nothing and never compacts. On 2026-12-01 the test reviewer ended a turn 3,665 tokens short, would not start a
-  review it could not finish in that room, had its own `compact-me.sh` refused by a permission check, and sat
-  ten hours with a red-main repair waiting on it (owner, 2026-12-02: "fix the harness"). The engine call is
-  not a command, so no permission check stands between the mod and it.
 
 **The soft point, `COMPACT_AFTER`.** One file per box, `$XDG_CONFIG_HOME/self-compact/compact-after.json`
 (`~/.config/...` when unset), read at every turn end, so a change needs no restart and no typing into any

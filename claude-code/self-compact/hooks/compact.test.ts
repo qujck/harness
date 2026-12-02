@@ -1,6 +1,6 @@
 import type { On } from 'claude-code'
 import { expect, mock, test } from 'claude-code/testing'
-import { COMPACTED_TEXT, compactedText, LAST_RESORT_INSTRUCTIONS, LAST_RESORT_ROOM, lastResortDue, lastResortText, compactWindowOf, configPath, effectiveWindow, guard, hardAtOf, nudgeDue, parseCompactAfter, parseRequest, peopleFileOf, pronounsLine, remainingFraction, requestPath, rosterPathOf, softPoint } from './compact.ts'
+import { COMPACTED_TEXT, compactedText, compactWindowOf, configPath, effectiveWindow, guard, hardAtOf, nudgeDue, parseCompactAfter, parseRequest, peopleFileOf, pronounsLine, remainingFraction, requestPath, rosterPathOf, softPoint } from './compact.ts'
 
 const v = (value: unknown) => ({ value }) as never
 const SID = 'sid-1'
@@ -101,7 +101,10 @@ test('with no COMPACT_AFTER, at 20% of the room ONE nudge goes out, naming the s
   expect(s.sent[0]).toContain('compact-me.sh "<what the summary must keep>"')
   expect(s.sent[0]).toContain('session entry')
   expect(s.sent[0]).toContain('the very next action standing in it')
-  w.tokens = 207_000                    // 10,000 left: not yet the last resort
+  // harness#512: a refused compact-me.sh must not leave the agent stopped, waiting for an auto-compact an idle session never reaches
+  expect(s.sent[0]).toContain('If compact-me.sh is refused or fails, do not stop: carry on with your work, waiting work included')
+  expect(s.sent[0]).toContain('Room left is never a reason to hold work back')
+  w.tokens = 215_000
   await turn($ as never)
   await turn($ as never)
   expect(s.sent.length).toBe(1)
@@ -258,76 +261,6 @@ test('a vetoed compaction is reported, not retried, and nothing is queued after 
   expect(s.compacted).toEqual([])
   expect(s.sent).toEqual([])
   expect(s.logged).toEqual(['a hook vetoed the compaction — off'])
-})
-
-// harness#512: the test reviewer, nudged at 200k on a live 300k window, ended a turn at 263,335 (3,665 short of
-// auto-compact), would not start a review in that room, and its own compact-me.sh was refused by a permission
-// check. Idle, it spent nothing, so auto-compact never fired: ten hours with a red-main repair waiting on it.
-test('the LAST RESORT: a turn ending under 10,000 short of auto-compact with no request is compacted by the mod, once, and carried on', async ($, on) => {
-  const s = seen(); const w: World = { tokens: 200_000, store: {}, breakdown: LIVE_300K, config: '{"default":200000}' }
-  stage(on, w, s)
-  await turn($ as never)
-  expect(s.sent.length).toBe(1)                          // the nudge, which the agent did not act on
-  expect(s.compacted).toEqual([])
-  w.tokens = 263_335
-  await turn($ as never)
-  expect(s.compacted).toEqual([{ instructions: LAST_RESORT_INSTRUCTIONS }])
-  expect(s.sent.length).toBe(2)
-  expect(s.sent[1]).toBe(lastResortText({ tokens: 263_335, compactWindow: 250_000, hardAt: 267_000 }))
-  expect(s.sent[1]).toContain('[self-compact mod, not the owner] Compacted by the mod: your turn ended at 263,335 tokens, under 10,000 short of auto-compact at 267,000')
-  expect(s.sent[1]).toContain('including work you held back for want of room')
-  expect(s.logged).toEqual(['compacted by the mod: the turn ended at 263335 tokens, under 10000 short of auto-compact, with no request'])
-  // the same fill is not compacted twice, even if the count has not moved (the engine answered late)
-  await turn($ as never)
-  expect(s.compacted.length).toBe(1)
-  // after the compaction the count drops, which re-arms both the nudge and the last resort
-  w.tokens = 40_000
-  await turn($ as never)
-  w.tokens = 260_000
-  await turn($ as never)
-  expect(s.compacted.length).toBe(2)
-})
-
-test('the last resort\'s edge: exactly 10,000 left compacts nothing, one token more does (NEGATIVE CONTROL)', async ($, on) => {
-  const s = seen(); const w: World = { tokens: 257_000, store: {}, breakdown: LIVE_300K, config: '{"default":200000}' }
-  stage(on, w, s)
-  await turn($ as never)
-  expect(s.compacted).toEqual([])
-  w.tokens = 257_001
-  await turn($ as never)
-  expect(s.compacted).toEqual([{ instructions: LAST_RESORT_INSTRUCTIONS }])
-})
-
-test('a request the agent wrote wins over the last resort: its instructions are used and its own follow-up goes out', async ($, on) => {
-  const s = seen(); const w: World = { tokens: 263_000, store: {}, breakdown: LIVE_300K, request: { text: '{"instructions":"keep zp437"}', mtimeMs: 3 } }
-  stage(on, w, s)
-  await turn($ as never)
-  expect(s.compacted).toEqual([{ instructions: 'keep zp437' }])
-  expect(s.sent).toEqual([COMPACTED_TEXT])
-})
-
-test('a vetoed last resort is reported once and not retried in the same fill; the next turn falls back to the one nudge', async ($, on) => {
-  const s = seen(); const w: World = { tokens: 263_000, store: {}, breakdown: LIVE_300K, config: '{"default":200000}' }
-  stage(on, w, s, { veto: 'off' })
-  await turn($ as never)
-  expect(s.sent).toEqual([])
-  await turn($ as never)
-  await turn($ as never)
-  expect(s.compacted).toEqual([])
-  expect(s.sent.length).toBe(1)
-  expect(s.sent[0]).toContain('263,000 tokens used; auto-compact fires at about 267,000, so about 4,000 remain')
-  expect(s.logged).toEqual(['a hook vetoed the last-resort compaction — off'])
-})
-
-test('the last resort\'s pure parts: due under the room, once per fill, re-armed by a drop; the pronouns ride along', () => {
-  const w = { tokens: 258_000, compactWindow: 300_000, hardAt: 267_000 }
-  expect(LAST_RESORT_ROOM).toBe(10_000)
-  expect(lastResortDue(w, undefined)).toBe(true)
-  expect(lastResortDue(w, 258_000)).toBe(false)
-  expect(lastResortDue(w, 259_000)).toBe(true)
-  expect(lastResortDue({ ...w, tokens: 257_000 }, undefined)).toBe(false)
-  expect(lastResortText(w, 'Ada she/her')).toContain("Your teammates' pronouns, from the owner (the roster): Ada she/her.")
-  expect(lastResortText(w)).not.toContain('pronouns')
 })
 
 test("a subagent's turn is passed through untouched", async ($, on) => {

@@ -17,14 +17,6 @@ export const MIN_FINISH_ROOM = 40_000
 // `hardAt` carries the session's own buffer, read live.
 export const AUTO_COMPACT_RESERVE = 33_000
 
-// The last resort: a turn that ends with less than this left before the hard point, and with no request
-// from the agent, is compacted by the mod itself. Auto-compact fires only when a turn's input crosses the
-// hard point, so an agent that stops short of it to wait (for work, a message, the owner) never reaches it
-// and never compacts, and an agent that will not start a review it cannot finish in the room left then
-// waits for ever. The test reviewer sat 10 hours on that with 4k left (owner, 2026-12-02, harness#512).
-// The mod's own compact call is the engine's, not a command, so no permission check can refuse it.
-export const LAST_RESORT_ROOM = 10_000
-
 export type Window = {
   /** Input tokens the last response was answered over. */
   tokens: number
@@ -149,33 +141,6 @@ export function nudgeDue(w: Window, nudgedAtTokens: number | undefined): boolean
 
 const n = (x: number) => Math.round(x).toLocaleString('en-GB')
 
-// Whether the last resort is due: under LAST_RESORT_ROOM left before the hard point, once per fill (a
-// compaction drops the count and re-arms it, as for the nudge).
-export function lastResortDue(w: Window, doneAtTokens: number | undefined): boolean {
-  if (hardPoint(w) - w.tokens >= LAST_RESORT_ROOM) return false
-  return doneAtTokens === undefined || w.tokens < doneAtTokens
-}
-
-// What the summary must keep when the mod compacts on its own: the agent wrote no instructions, so these
-// point the summary back at its durable record, as the nudge asks the agent's own instructions to.
-export const LAST_RESORT_INSTRUCTIONS = [
-  'Keep who this agent is and its role, the ticket or review it holds and where that stands, anything it was',
-  'waiting for and from whom, where its durable record is (the ticket\'s row notes, its latest session entry),',
-  'and the very next action standing in it.',
-].join(' ')
-
-// The prompt queued after the mod's own compaction. Like the one after a request, it starts the turn that
-// reads the record: a compaction is not a turn, and the agent's next action may be the work it was holding
-// back for want of room.
-export function lastResortText(w: Window, pronouns = ''): string {
-  const text = [
-    `[self-compact mod, not the owner] Compacted by the mod: your turn ended at ${n(w.tokens)} tokens, under ${n(LAST_RESORT_ROOM)} short of auto-compact at ${n(hardPoint(w))}, with no request from you.`,
-    'Read your durable record first (the ticket you hold, its row notes and your latest session entry), then carry on with its next action, including work you held back for want of room.',
-    'If that action is waiting on someone, say what you are waiting for and stop.',
-  ].join('\n')
-  return pronouns ? `${text}\nYour teammates' pronouns, from the owner (the roster): ${pronouns}. Use them; never guess one from a name.` : text
-}
-
 // The guard: the room between the soft point and the hard point, and a warning when it is under
 // MIN_FINISH_ROOM. That is the silent miss made loud: settings raised while a running session kept
 // its old window, or a COMPACT_AFTER set too close. `live` says whether the hard point is the
@@ -208,6 +173,7 @@ export function nudgeText(w: Window, script: string): string {
     `Then run: bash ${script} "<what the summary must keep>" and end your turn: this mod compacts the session between turns, with those instructions, and clears the request. Do not start new work first.`,
     `With nothing in hand (waiting for a ticket, a message or the owner), run it with --waiting before the text: no prompt follows the compaction, and your next wake starts your next turn.`,
     'What the summary must keep names where your record is (the ticket you hold, its row notes, your latest session entry) and the very next action standing in it, so the summary points back at the record.',
+    'If compact-me.sh is refused or fails, do not stop: carry on with your work, waiting work included, and auto-compact will compact the session when it reaches its limit. Room left is never a reason to hold work back: an idle session never reaches the limit, so it never compacts (harness#512).',
   ].join('\n')
 }
 
