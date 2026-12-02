@@ -8049,7 +8049,7 @@ html.phone #detail.phthread .box .rail{display:none !important}   /* a thread fu
 .teamlog .chead .cto{color:var(--mute);font-size:calc(var(--t-m)*var(--fs,1))}
 .thitem .thwho{display:flex;flex:none;flex-wrap:wrap;align-items:center;gap:3px;margin:2px 0;padding:0}
 .thitem .thwho > span{display:flex}
-#main .thitem .thwho :is(.ph-por.pp,.pp-ini){width:20px;height:20px;font-size:8px}
+:is(#main,#detail) .thitem .thwho :is(.ph-por.pp,.pp-ini){width:20px;height:20px;font-size:8px}
 .thitem .thwho i{font:normal calc(var(--t-s)*var(--fs,1)) var(--mono);color:var(--mute)}
 .teamlog .chead .x{margin-left:auto;display:flex;padding:3px;border-radius:var(--r-s);color:var(--mute);cursor:pointer}
 .teamlog .chead .x:hover{color:var(--text);background:var(--line2)}
