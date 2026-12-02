@@ -14932,7 +14932,7 @@ async function say(name, input) {
   const view = input.id === "dsay" && name === open;
   const comb = thPane(input)?.dataset.name, re = comb && combOpen(comb) == null ? combRe[comb]?.agent === name ? combRe[comb].th : "" : null;
   const th = re != null ? re : view && phThOpen(name) && phTh[name] !== EVERY ? phTh[name] : view && reShown() ? reTarget(name) : !thBox(input) || thSel[thKey(input, name)]?.name === EVERY ? "" : thSel[thKey(input, name)]?.name || "";
-  const typed = input.value.trim(), text = th && typed && !THREAD_RE.test(typed) ? `Re ${th}: ${typed}` : typed, sent = atts[name] || [];
+  const typed = input.value.trim(), sent = atts[name] || [], text = th && (typed || sent.length) && !THREAD_RE.test(typed) ? `Re ${th}: ${typed}` : typed;   // an image sent alone still names its thread
   if (!text && !sent.length || input.disabled || saying.has(name)) return;
   thFollowFrom(name, input, view, th, text);
   // The box empties before the echo redraws the page, so neither the redraw nor the kept draft can bring the text
