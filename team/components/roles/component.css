@@ -1,0 +1,36 @@
+
+/* the Roles pane (components/roles) */
+.roles .rlbar{flex:none;padding:0 12px 8px;overflow-x:auto}
+.roles .rltabs{flex-wrap:nowrap}
+.roles .rltabs b{white-space:nowrap}
+.roles .rltabs b i{font-style:normal;color:var(--green);margin-left:2px}
+.roles .rlbody{display:flex;flex-direction:column;gap:8px}
+.roles .rlunread{flex:none;display:flex;align-items:center;gap:8px;margin:0 12px 8px;padding:6px 10px;border:1px solid var(--amber);border-radius:var(--r-m);color:var(--text)}
+.roles .rlmore{cursor:pointer;color:var(--cyan);font-weight:600;white-space:nowrap}
+.roles .rlmore{display:inline-flex;align-items:center;justify-content:center;width:22px;height:22px;border-radius:6px}.roles .rlmore:hover{background:var(--track)}
+.roles .rltell{flex:none;display:inline-flex;align-items:center;justify-content:center;width:25px;height:25px;margin-left:auto;border-radius:var(--r-s);color:var(--mute);cursor:pointer}.roles .rltell:hover{color:var(--text)}.roles .rltell.busy{opacity:.5;pointer-events:none}   /* at the strip's end, as the message box's send is */
+.roles .rlrow{border:1px solid var(--line2);border-radius:var(--r-m);background:var(--card1);padding:8px 10px}
+.roles .rlrow.on{border-color:var(--green)}
+.roles .rltop{display:flex;align-items:center;gap:10px}
+.roles .rlline{flex:1;min-width:0}
+.roles .rlstale{font-size:calc(var(--t-xs)*var(--fs,1));color:var(--amber);border:1px solid var(--amber);border-radius:var(--r-s);padding:0 5px}
+.roles .rlid{flex:none;font:calc(var(--t-xs)*var(--fs,1)) var(--mono);color:var(--mute);border:1px solid var(--line2);border-radius:9px;padding:0 7px;white-space:nowrap}
+.roles .rlswitch{flex:none;position:relative;width:34px;height:18px;border-radius:9px;background:var(--track);cursor:pointer;transition:background .15s}
+.roles .rlswitch i{position:absolute;top:2px;left:2px;width:14px;height:14px;border-radius:50%;background:var(--mute);transition:left .15s,background .15s}
+.roles .rlswitch.on{background:var(--green)}
+.roles .rlswitch.on i{left:18px;background:var(--bg)}
+.roles .rlswitch.busy{opacity:.5;pointer-events:none}
+.roles .rltext{margin:6px 0 0 44px;padding-top:6px;border-top:1px solid var(--line);white-space:pre-wrap;word-break:break-word;line-height:1.45;font-size:calc(var(--t-m)*var(--fs,1))}
+.roles .rltext .h{display:inline;margin:0;padding:0;border:0;font-size:calc(var(--t-l)*var(--fs,1));font-weight:650}
+.roles .rlfoot{color:var(--mute);font-size:calc(var(--t-s)*var(--fs,1))}
+.roles .rlfoot span{color:var(--text)}
+.roles .rlcount{display:inline-block;margin-left:4px;vertical-align:1px}   /* the page's .unseen count, set beside its label */
+.roles .rlrow.unset{border-color:var(--amber)}
+.roles .rlnew{font-size:calc(var(--t-xs)*var(--fs,1));color:var(--amber);border:1px solid var(--amber);border-radius:var(--r-s);padding:0 5px;white-space:nowrap}
+.roles .rlpick{flex:none;display:inline-flex;border:1px solid var(--amber);border-radius:9px;overflow:hidden}
+.roles .rlpick b{padding:0 8px;line-height:18px;font-size:calc(var(--t-xs)*var(--fs,1));color:var(--amber);cursor:pointer}
+.roles .rlpick b + b{border-left:1px solid var(--amber)}
+.roles .rlpick b:hover{background:var(--amber);color:var(--bg)}
+.roles .rlpick.busy{opacity:.5;pointer-events:none}
+.rldot{display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--amber);margin-left:4px;vertical-align:middle}
+.roles .rlrec{flex:none;font-size:calc(var(--t-xs)*var(--fs,1));color:var(--cyan);border:1px solid var(--cyan);border-radius:9px;padding:0 7px;white-space:nowrap}

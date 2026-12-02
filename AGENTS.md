@@ -301,4 +301,9 @@ from one here, the local rule wins.
 Rules that are recommended but not on by default are in [CLAUDE.recommended.md](CLAUDE.recommended.md): copy one
 into `.claude/local/AGENTS.md` to use it.
 
+Optional rules, off unless the owner switches them on, are in `AGENTS.optional.md` (every role) and
+`docs/roles/<role>.optional.md` (one role). The owner switches each on or off on the team page's Roles pane, which copies
+it between the `optionals:start` and `optionals:end` lines of the local file; never edit between those lines by hand. To
+add an optional rule, append it to its optionals file with `team/role-optionals.py add`.
+
 @.claude/local/AGENTS.md
