@@ -1,5 +1,5 @@
 import type { EngineInterface, Register } from 'claude-code'
-import { compactedText, compactWindowOf, configPath, guard, hardAtOf, nudgeDue, nudgeText, parseCompactAfter, parseRequest, peopleFileOf, pronounsLine, requestPath, rosterPathOf, statusText, type Window } from './compact.ts'
+import { compactedText, compactWindowOf, configPath, guard, hardAtOf, LAST_RESORT_INSTRUCTIONS, LAST_RESORT_ROOM, lastResortDue, lastResortText, nudgeDue, nudgeText, parseCompactAfter, parseRequest, peopleFileOf, pronounsLine, requestPath, rosterPathOf, statusText, type Window } from './compact.ts'
 
 // Store keys, per session: the token count at the last nudge (re-armed when the count drops under it),
 // the mtime of the last request file acted on (a file is acted on once; the agent may write it again),
@@ -8,6 +8,7 @@ const NUDGED_AT = 'nudgedAtTokens'
 const HANDLED_MTIME = 'handledRequestMtimeMs'
 const WARNED = 'guardWarningLogged'
 const REFUSED = 'configRefusalLogged'
+const LAST_RESORT_AT = 'lastResortAtTokens'
 
 async function envOf($: EngineInterface) {
   return {
@@ -101,7 +102,8 @@ async function actOnRequest($: EngineInterface, path: string): Promise<boolean> 
 }
 
 // Every turn: the status line shows both points and the room; a guard warning is logged once per
-// distinct text. Once per fill: when the soft point is reached and nothing has been requested, the
+// distinct text. Once per fill, under LAST_RESORT_ROOM from the hard point with no request, the mod
+// compacts the session itself and queues the prompt that carries it on (see LAST_RESORT_ROOM). Once per fill: when the soft point is reached and nothing has been requested, the
 // agent is asked (as a prompt of its own, marked as the mod's) to find a stopping point and run
 // compact-me.sh.
 async function reportAndNudge($: EngineInterface): Promise<void> {
@@ -111,6 +113,18 @@ async function reportAndNudge($: EngineInterface): Promise<void> {
   const { warning } = guard(w)
   if (warning && (await $.store.get(WARNED)) !== warning) { await $.store.set(WARNED, warning); $.ui.log(warning) }
   if (!warning && (await $.store.get(WARNED)) !== undefined) await $.store.delete(WARNED)
+  const doneAt = await $.store.get(LAST_RESORT_AT)
+  const done = typeof doneAt === 'number' ? doneAt : undefined
+  if (done !== undefined && w.tokens < done) await $.store.delete(LAST_RESORT_AT)
+  if (lastResortDue(w, done)) {
+    // Once per fill, whatever happens: a veto is reported, not retried every turn.
+    await $.store.set(LAST_RESORT_AT, w.tokens)
+    const result = await $.session.compact({ instructions: LAST_RESORT_INSTRUCTIONS })
+    if ('skip' in result && result.skip) { $.ui.log(`a hook vetoed the last-resort compaction — ${result.skip}`); return }
+    $.ui.log(`compacted by the mod: the turn ended at ${w.tokens} tokens, under ${LAST_RESORT_ROOM} short of auto-compact, with no request`)
+    await $.prompt.submit({ text: lastResortText(w, await pronounsOf($)) })
+    return
+  }
   const nudgedAt = await $.store.get(NUDGED_AT)
   const prior = typeof nudgedAt === 'number' ? nudgedAt : undefined
   if (prior !== undefined && w.tokens < prior) await $.store.delete(NUDGED_AT)
