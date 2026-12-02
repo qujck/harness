@@ -78,5 +78,13 @@ expect("any other event ends the turn's thread",
 expect("  one after a compaction too",
        threads(owner("Re Budget: go"), said("on it"), summary(PLAIN), owner(COMMAND), said("carrying on")),
        START + [("compacted", ""), ("command", ""), ("said", "")])
+expect("an answer to a message in General that opens a new thread puts the message in that thread too",
+       threads(owner("can the view switch?"), said("[Thread switch] yes")), [("owner", ""), ("owner", "Thread switch"), ("said", "Thread switch")])
+expect("  not when it answers in a thread it already had",
+       threads(said("[Budget] started"), owner("anything else?"), said("[Budget] no")), [("said", "Budget"), ("owner", ""), ("said", "Budget")])
+expect("  nor when its first answer is in General",
+       threads(owner("hello"), said("hi"), said("[New] by the way")), [("owner", ""), ("said", ""), ("said", "New")])
+expect("  nor for a message that names its thread",
+       threads(owner("Re Budget: go"), said("[Other] done")), [("owner", "Budget"), ("said", "Other")])
 sys.exit(1 if fails else 0)
 EOP
