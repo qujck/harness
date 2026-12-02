@@ -9,7 +9,8 @@ before. The team page's Work pane draws it.
                                        (developer or tester, for the code reviewer: a pull request at its head)
   team/review-queue.py add test KEY --head SHA --files "plan, specs, worktree" --changed "words" --read-for "words"
                        [--pr URL] [--owner "words"]   (tester, for the test reviewer: the plan and tests at that head)
-                                       (a new request goes at the end; a new head is a new request)
+                                       (a new request goes at the end; a new head is a new request; work the
+                                        work queue has only in Done goes back to Now, work-queue.py reopen)
   team/review-queue.py take code|test          (the reviewer: the request it has in hand, else the first waiting, not held)
   team/review-queue.py close ID --clean "words"      (the reviewer: approved or cleared, nothing to decide)
   team/review-queue.py close ID --findings "words"   (the reviewer: a finding, a cut or a question, for the delivery lead)
@@ -433,6 +434,22 @@ def main(argv):
         print(out)
     else:
         show(q)
+    if cmd == "add":
+        reopen(args[1])
+
+
+def reopen(key):
+    """A request for work the work queue has in Done, and nowhere else, puts it back in Now (work-queue.py reopen):
+    more work is being done on it. A queue that cannot be written is warned of; the request stands."""
+    try:
+        r = subprocess.run([sys.executable, os.path.join(os.path.dirname(os.path.realpath(__file__)), "work-queue.py"), "reopen", key],
+                           capture_output=True, text=True, timeout=30)
+    except (OSError, subprocess.TimeoutExpired):
+        r = None
+    if r is None or r.returncode != 0:
+        print(f"review-queue: the work queue was not updated; if {key} is in Done, put it back in Now", file=sys.stderr)
+    elif r.stdout.strip():
+        print(f"work queue: {r.stdout.strip()}")
 
 
 if __name__ == "__main__":

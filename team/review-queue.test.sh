@@ -205,5 +205,13 @@ loader.exec_module(aw)
 got = aw.review_queue()
 expect("agents_web serves the queue", len(got.get("items", [])), len(q()["items"]))
 
+WQ = os.path.join(T, "wq.json")
+json.dump({"now": [], "next": [], "later": [], "parked": [], "done": [{"key": "AB-9", "title": "t", "who": "Dev", "note": "", "done": int(__import__("time").time())}]}, open(WQ, "w"))
+ENV["AGENT_WORK_QUEUE"] = WQ
+r = add("code", "AB-9", "abc9090")
+expect("a request for work the work queue has only in Done puts it back in Now, its Done entry kept",
+       ("work queue: AB-9: back in Now" in r.stdout, [i["key"] for i in json.load(open(WQ))["now"]], len(json.load(open(WQ))["done"])), (True, ["AB-9"], 1))
+del ENV["AGENT_WORK_QUEUE"]
+
 sys.exit(1 if fails else 0)
 EOF

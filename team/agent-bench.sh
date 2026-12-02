@@ -102,6 +102,7 @@ bench_self_test() {
            else printf '  FAIL %s\n       no %q in:\n%s\n' "$1" "$3" "$2"; fails=$((fails+1)); fi; }
   T="$(mktemp -d)" || return 2
   trap '[[ -n "$child" ]] && kill "$child" 2>/dev/null; rm -rf "$T"' RETURN
+  export AGENT_WORK_QUEUE="$T/work-queue.json"   # the queue the runs below write, never the real one
 
   _t "board: the claimant's ids" "$(printf 'feat_a|ci|Ada\nfeat_b|ci|Adam\nfeat_c|ci|ada  <= DEPARTED, NOBODY IS COMING BACK\n' | bench_claims_of Ada)" \
      $'feat_a\nfeat_c'
@@ -230,8 +231,10 @@ EOF
   _t "  and stops nothing" "$(grep -c '^kill-session' "$T/tmux.log")" 0
   _t "  and removes nothing" "$(cat "$T/rm.log" 2>/dev/null)" ""
 
+  printf '{"now": [{"key": "feat_a", "title": "t", "who": "Ada", "note": ""}], "next": [], "later": [], "parked": [], "done": []}\n' > "$AGENT_WORK_QUEUE"
   reset; out="$(run Ada)"; rc=$?
   _t "a bench exits 0" "$rc" 0
+  _has "  and takes its name off what it holds in the work queue's Now" "$out" "queue   Ada taken off feat_a in Now"
   _has "  and stops the agent's tmux session, exactly" "$(cat "$T/tmux.log")" "kill-session -t =Ada"
   _has "  and says what stays" "$out" "benched Ada"
   _has "  and removes its containers" "$out" "removed ada-feat_a-mysql"
@@ -448,5 +451,8 @@ else
   kill -TERM "$PID" 2>/dev/null || refuse "could not stop pid $PID"
 fi
 [[ -z "$CONTS" ]] || bash "$_here/agent-containers.sh" "$NAME" --remove
+# Its name comes off any work queue item in Now it still holds, so the work shows nobody on it.
+_wq="$(python3 "$_here/work-queue.py" unwho "$NAME" 2>&1)" || echo "agent-bench: the work queue was not updated; take $NAME off its Now items by hand" >&2
+[[ -z "$_wq" ]] || printf 'queue   %s\n' "$_wq"
 printf 'benched %s (%s): %s. Roster row, name, identity and worktree%s stay; agent-spawn.sh starts it again for its next ticket.\n' \
   "$NAME" "$ROLE" "$WHAT" "${WTS:+ ($(paste -sd' ' - <<<"$WTS"))}"

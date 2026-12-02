@@ -370,6 +370,7 @@ spawn_self_test() {
            else printf '  FAIL %s\n       found %q in:\n%s\n' "$1" "$3" "$2"; fails=$((fails+1)); fi; }
   T="$(mktemp -d)" || return 2
   trap '[[ -n "$child" ]] && kill "$child" 2>/dev/null; rm -rf "$T"' RETURN
+  export AGENT_WORK_QUEUE="$T/work-queue.json"   # the queue the runs below write, never the real one
 
   # PURE arms
   spawn_ticket_ok feat_some_ticket && _t "a ledger id is a ticket" 0 0 || _t "a ledger id is a ticket" 1 0
@@ -607,6 +608,7 @@ EOF
   _has "  and the start line quotes the OK" "$out" 'owner OK: "yes, start her, Peter"'
   _t "  and the record holds who was started, on which verdict, on whose words" "$(awk -F'\t' '$2=="Ada"{print $3"|"$4"|"$5"|"$6"|"$7}' "$T/spawns.tsv")" 'developer|HAR-12|sonnet|over|yes, start her, Peter'
   _has "  and the budget line itself" "$(tail -1 "$T/spawns.tsv")" "budget  over: week 61%"
+  _has "  and its ticket goes to the work queue's Now with its name" "$out" "queue   HAR-12: added to Now, Ada's"
 
   # ── VERIFICATION SUPPORT LIFTS THE BUDGET GATE, NOT THE CAP (owner, 2026-10-31) ──
   : > "$T/tmux.log"; printf 'Ben\n' > "$T/tmux.sessions"
@@ -1430,6 +1432,11 @@ printf '  %s\n' "$BUDGET_LINE"
 printf '  %s\n' "$CAP_LINE"
 printf '  watch it: tmux attach -t =%s · recorded in %s\n' "$TSESSION" "$SPAWN_LOG"
 [[ -z "$TICKET_LINE" ]] || printf '  %s\n' "$TICKET_LINE"
+# A developer's ticket goes to the work queue's Now with its name (work-queue.py start); the queue failing stops nothing.
+if [[ "$ROLE" == developer && -n "$TICKET" ]]; then
+  _wq="$(python3 "$_here/work-queue.py" start "$TICKET" --who "$NAME" 2>&1)" && printf '  queue   %s\n' "$_wq" \
+    || echo "agent-spawn: the work queue was not updated for $TICKET (the agent is running)" >&2
+fi
 
 # The claim: the developer's own, watched here until it is on the row. An unclaimed ticket is work the board
 # cannot see, so a claim that never appears is said loudly, and the exit says it too; the agent keeps running.

@@ -19,7 +19,9 @@ You own the **ledger, the routing and the pipeline's health**, and you write no 
   resource you cannot get, another agent's subject, genuinely separate work).
 - **Now, Next and Later, and Parked.** The work the team means to start, soonest first, each list in order,
   and Parked for work set aside, not planned for now; kept with `team/work-queue.py` and drawn by the page's Work queue pane (the owner, 2026-11-10: "a now and next list -
-  agent maintained, not derived"). Keep it current as plans change. An item stays in Now while it is worked; when
+  agent maintained, not derived"). Keep it current as plans change. The scripts put work in Now: `agent-spawn.sh`
+  puts a developer's ticket there with its name, `review-queue.py add` puts work back from Done (its Done entry
+  stays), and `agent-bench.sh` takes the benched agent's name off. An item stays in Now while it is worked; when
   it is delivered, move it to Done with `team/work-queue.py done ID --note "..."` (the owner, 2026-11-10: "items
   should be moved from work queue to done, not just dropped"), and add delivered work that was never queued with
   `--done`. Done, on the pane's Done tab beside Doing, is split at the stand-ups when a stand-up log
