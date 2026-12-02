@@ -7077,6 +7077,7 @@ html.phone #dhead .role .rwith .ricon{width:20px;height:20px}
 .workq .tx{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 /* under a Done ticket: in a few words what the fix did, so the stand-up can say it */
 .workq .fix{padding:0 6px 3px calc(5.5em + 22px);color:var(--fg);opacity:.85;font-size:.92em}
+.workq .fix.missing{color:var(--amber);font-style:italic}
 .workq .note{margin-left:10px;color:var(--mute)}
 .workq .day{margin:8px 0 2px;padding:0 6px;background:none;color:var(--mute);font-size:.82em;font-weight:650;letter-spacing:.06em;text-transform:uppercase}
 .workq .sect{margin-top:8px;padding:4px 0;border:1px solid var(--line2);border-radius:var(--r-m);background:linear-gradient(180deg,var(--card1),var(--card2))}   /* shaded as the Tabs view's agent cards */
@@ -11336,7 +11337,7 @@ function workQueueHtml(big, n) {
   return pane(head, wqLists(shownLists, done ? "done:" : "work:", done, owner));
 }
 // One work queue item's row: its ticket, title and note, its owner's badge (a click narrows the pane to them) and, Done,
-// when it was done, with what the fix did under it. `refs` are the pull requests merged for it, where known.
+// when it was done, with what the fix did under it, or that the line is missing. `refs` are the pull requests merged for it, where known.
 function wqRow(i, done, owner, faces) {
   const hhmm = t => new Date(t * 1000).toLocaleTimeString("en-GB", {hour: "2-digit", minute: "2-digit"});
   const t = (i.title || "").replace(WQ_NUM, "");
@@ -11346,7 +11347,7 @@ function wqRow(i, done, owner, faces) {
     `${i.refs?.length ? `<span class="note">merged ${i.refs.map(r => r.href ? `<a href="${esc(r.href)}" target="_blank" rel="noopener">${esc(r.ref)}</a>` : esc(r.ref)).join(", ")}</span>` : ""}</span>` +
     (i.who ? `<span class="wqwho" data-owner="${esc(i.who)}" title="${owner ? "Show everyone's" : `Only ${esc(shown(i.who))}'s`}">${faces ? wkFace(i.who) : dayLogWho(i.who)}</span>` : `<span class="wh"><span class="who off unset">unassigned</span></span>`) +
     (done ? `<span class="at">${i.done ? (new Date(i.done * 1000).toDateString() === new Date().toDateString() ? hhmm(i.done) : dayLogAt(i.done)) : ""}</span>` : "") + `</div>` +
-    (i.fix ? `<div class="fix">↳ ${inline(i.fix)}</div>` : "");
+    (i.fix ? `<div class="fix">↳ ${inline(i.fix)}</div>` : done ? `<div class="fix missing" title="The lead adds it: team/work-queue.py edit ${esc(i.key)} --fix &quot;...&quot;">↳ fix line missing</div>` : "");
 }
 // Named lists of work queue items, each folding under its heading (kept under `fold` + its name), with every row's owner
 // badge the same width.

@@ -14,6 +14,16 @@ the ledger: it holds what the lead has put in it.
   team/work-queue.py drop ID                                                                (no longer planned)
   team/work-queue.py list
 
+The scripts a ticket passes through keep Now and who with these, so the lead keeps Next, Later, their order, Parked
+and Done. Each prints one line, and the scripts that call them warn and carry on if they fail:
+
+  team/work-queue.py start ID --who NAME [--title "title"]   (agent-spawn.sh, for a developer's ticket: to Now with
+                                                             NAME, from wherever it is; one only in Done goes back to
+                                                             Now and keeps its Done entry; one not queued is added)
+  team/work-queue.py reopen ID                               (review-queue.py add: one only in Done back to Now, as
+                                                             start does, keeping who; anything else is left alone)
+  team/work-queue.py unwho NAME                              (agent-bench.sh: NAME taken off every Now item it holds)
+
 ID is the work's id, as the ledger names it (a ticket's slug, or a key such as ABC-123). The queue is
 $AGENT_WORK_QUEUE (the environment, else HARNESS_ENV_FILE, else harness.env, as the page reads it), else
 ~/.local/state/<project>/work-queue.json:
@@ -21,7 +31,8 @@ $AGENT_WORK_QUEUE (the environment, else HARNESS_ENV_FILE, else harness.env, as 
    "at": epoch seconds of the last change, "by": who made it}
 where an item is {"key": ID, "title": "...", "who": "Name" or "", "note": "..." or "", "url": an http(s) link or ""},
 the title and note in Markdown (`code`, **bold**, web addresses; the page draws them so), and one in Done also has
-"done": epoch seconds of when it got there.
+"done": epoch seconds of when it got there; one in Now has "since", when it went there. Work back in Now after more
+work keeps its Done entry, so the id is in both.
 A change is made under a lock and written whole, so two agents changing it at once both land. Who made it is
 AGENT_NAME, else the name of the Claude session running the command, else the user."""
 import fcntl
@@ -115,9 +126,10 @@ def find(q, key):
 
 
 def stamped(item, to):
-    """The item as it goes into list `to`: Done stamps when it got there; any other list takes the stamp off."""
-    item = {k: v for k, v in item.items() if k != "done"}
-    return {**item, "done": int(time.time())} if to == "done" else item
+    """The item as it goes into list `to`: Done stamps when it got there, Now when it went there ("since"); any other
+    list takes the stamps off."""
+    item = {k: v for k, v in item.items() if k not in ("done", "since")}
+    return {**item, "done": int(time.time())} if to == "done" else {**item, "since": int(time.time())} if to == "now" else item
 
 
 def options(args, allowed):
@@ -137,6 +149,72 @@ def options(args, allowed):
     return out
 
 
+def into_done(q, item):
+    """The item into Done, stamped now. Its Done entry from earlier the same day gives way to it, lending its fix line
+    if the new one has none; earlier days' stay, so a ticket reopened and finished again shows on each day."""
+    item, today = stamped(item, "done"), time.strftime("%Y-%m-%d")
+    same = [i for i in q["done"] if i.get("key") == item.get("key") and isinstance(i.get("done"), int)
+            and time.strftime("%Y-%m-%d", time.localtime(i["done"])) == today]
+    fix = item.get("fix") or next((i["fix"] for i in same if i.get("fix")), "")
+    q["done"] = [i for i in q["done"] if not any(i is x for x in same)]
+    q["done"].append({**item, **({"fix": fix} if fix else {})})
+
+
+def where(q, key):
+    """The lists holding the id, in order."""
+    return [name for name in LISTS if any(i.get("key") == key for i in q[name])]
+
+
+def to_now(q, key, who=None, title=None):
+    """The id to Now, held by `who` (None keeps who it had), stamped `since`: moved from Next, Later or Parked, copied
+    back from Done keeping the Done entry, or added. Returns what happened, in words."""
+    lists = where(q, key)
+    if "now" in lists:
+        if who is not None:
+            next(i for i in q["now"] if i.get("key") == key)["who"] = who
+        return "already in Now"
+    for name in ("next", "later", "parked"):
+        if name in lists:
+            i = next(n for n, it in enumerate(q[name]) if it.get("key") == key)
+            q["now"].append(stamped({**q[name].pop(i), **({"who": who} if who is not None else {})}, "now"))
+            return f"moved from {name.capitalize()} to Now"
+    if "done" in lists:
+        last = max((i for i in q["done"] if i.get("key") == key), key=lambda i: i.get("done") or 0)
+        q["now"].append(stamped({**{k: v for k, v in last.items() if k != "fix"}, **({"who": who} if who is not None else {})}, "now"))
+        return "back in Now (its Done entry kept)"
+    q["now"].append(stamped({"key": key, "title": title or key, "who": who or "", "note": "", "url": ""}, "now"))
+    return "added to Now"
+
+
+def scripted(cmd, args):
+    """start, reopen and unwho: the commands the scripts run. Returns the line to print, or None for nothing changed."""
+    os.makedirs(os.path.dirname(QUEUE), exist_ok=True)
+    with open(QUEUE + ".lock", "w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        q = read()
+        if cmd == "unwho":
+            if len(args) != 1 or not args[0].strip():
+                die("unwho needs a name: work-queue.py unwho NAME")
+            held = [i for i in q["now"] if i.get("who") == args[0]]
+            for i in held:
+                i["who"] = ""
+            line = f"{args[0]} taken off {', '.join(i['key'] for i in held)} in Now" if held else None
+        else:
+            if not args or not KEY.match(args[0]):
+                die(f"{cmd} needs the work's id, as the ledger names it")
+            key = args[0]
+            if cmd == "start":
+                o = options(args[1:], ("who", "title"))
+                if not o.get("who"):
+                    die("start needs --who NAME")
+                line = f"{key}: {to_now(q, key, o['who'], o.get('title'))}, {o['who']}'s"
+            else:
+                line = f"{key}: {to_now(q, key)}" if where(q, key) == ["done"] else None
+        if line:
+            write(q)
+        return line
+
+
 def show(q):
     for name in LISTS:
         print(name.capitalize())
@@ -154,6 +232,11 @@ def main(argv):
         print(__doc__)
         return
     cmd, args = argv[0], argv[1:]
+    if cmd in ("start", "reopen", "unwho"):
+        line = scripted(cmd, args)
+        if line:
+            print(line)
+        return
     if cmd == "list":
         show(read())
         return
@@ -179,10 +262,13 @@ def main(argv):
             if len(args) != 2 or args[1] not in LISTS:
                 die("move needs now, next, later, parked or done: work-queue.py move ID now")
             name, i = find(q, key)
-            q[args[1]].append(stamped(q[name].pop(i), args[1]))
+            if args[1] == "done":
+                into_done(q, q[name].pop(i))
+            else:
+                q[args[1]].append(stamped(q[name].pop(i), args[1]))
         elif cmd == "done":
             name, i = find(q, key)
-            q["done"].append(stamped({**q[name].pop(i), **options(args[1:], ("note", "fix"))}, "done"))
+            into_done(q, {**q[name].pop(i), **options(args[1:], ("note", "fix"))})
         elif cmd in ("up", "down"):
             name, i = find(q, key)
             j = i - 1 if cmd == "up" else i + 1
