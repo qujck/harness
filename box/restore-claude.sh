@@ -76,17 +76,22 @@ effort_of() { # effort_of <claude-name> -> " --effort <level>", or nothing
   case "$e" in low|medium|high|xhigh|max) printf ' --effort %s' "$e" ;; esac
 }
 
-# The named login an agent was last spawned on: column 12 of the same record, "-" for the box's own. An agent on one
-# resumes through harness team/claude-as.sh on it; a login whose token file is gone is reported, and the agent resumes
-# on the box's own.
+# The named login an agent resumes on: its roster row's "login", the login the name always starts on (a standing
+# agent, a reviewer, has no spawn record: qujck/streak#65), else column 12 of the same record, the one it was last
+# spawned on, "-" for the box's own. An agent on one resumes through harness team/claude-as.sh on it; a login whose
+# token file is gone is reported, and the agent resumes on the box's own.
 LOGINS=${AGENT_LOGINS:-/home/peter/.claude/logins}
 CLAUDE_AS=/home/peter/dev/harness/team/claude-as.sh
 claude_of() { # claude_of <claude-name> -> "bash <claude-as.sh> <label>", or "claude"
   local l
-  l=$(awk -F'\t' -v n="$1" '$2 == n { l = $12 } END { print l }' "$SPAWN_LOG" 2>/dev/null)
+  l=$(jq -r --arg n "$1" '[.agents[]? | select(.name == $n and .status == "active") | .login // empty] | first // empty' <<<"$ROSTER" 2>/dev/null)
+  [ -n "$l" ] || l=$(awk -F'\t' -v n="$1" '$2 == n { l = $12 } END { print l }' "$SPAWN_LOG" 2>/dev/null)
+  if [ -n "$l" ] && [ "$l" != - ] && ! [[ $l =~ ^[a-z0-9][a-z0-9-]*$ ]]; then
+    echo "WARNING $1's login '$l' is not a login's label: resuming it on this box's own" >&2; l=
+  fi
   if [ -n "$l" ] && [ "$l" != - ]; then
     if [ -r "$LOGINS/$l.token" ]; then echo "bash $CLAUDE_AS $l"; return; fi
-    echo "WARNING $1 was spawned on the $l login, which $LOGINS no longer holds: resuming it on this box's own" >&2
+    echo "WARNING $1 is on the $l login, which $LOGINS no longer holds: resuming it on this box's own" >&2
   fi
   echo claude
 }
