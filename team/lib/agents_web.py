@@ -255,7 +255,7 @@ def roster():
         data = load_roster(ROSTER)
     except (OSError, json.JSONDecodeError):
         return []
-    rows = [{"name": a["name"], "role": a.get("role", ""), "email": (a.get("email") or "").lower()}
+    rows = [{"name": a["name"], "role": a.get("role") or "", "email": (a.get("email") or "").lower()}
             for a in data.get("agents") or [] if a.get("status") == "active" and a.get("name")]
     rows += [{"name": a["name"], "role": "assistant", "email": (a.get("email") or "").lower()}
              for a in data.get("assistants") or [] if a.get("name")]
