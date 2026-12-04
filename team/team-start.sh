@@ -10,7 +10,8 @@
 # Each named agent (the whole team: every active standing agent) starts from its own launch line, which the
 # project prints (scripts/agent-onboard.sh --launch-line <Name>: its tree and its roster identity), in a detached tmux
 # session <project>-<name>, resuming its newest conversation there, named and with Remote Control on as agent-spawn.sh
-# starts one. An agent already running is left alone. A developer or tester is not started here: the delivery lead
+# starts one; a row with a "login" starts on that login through team/claude-as.sh, without Remote Control (#65).
+# An agent already running is left alone. A developer or tester is not started here: the delivery lead
 # spawns one per ticket (team/agent-spawn.sh). Exit 0 when each asked for is running, 1 when one could not start.
 #
 # An assistant (the roster's .assistants, not on the team), or the project office (an agent row with role
@@ -86,14 +87,14 @@ resume_flag() {
 
 # launch <name> <session> <command> <how to see why>: starts the command in a detached tmux session, or prints it
 launch() {
-  local name="$1" session="$2" cmd="$3" hint="$4"
+  local name="$1" session="$2" cmd="$3" hint="$4" reach="${5:-with Remote Control on}"
   if [ -n "${TEAM_START_DRY:-}" ]; then printf 'would start %s in tmux session %s:\n%s\n' "$name" "$session" "$cmd"; return 0; fi
   tmux has-session -t "=$session" 2>/dev/null && { echo "team-start: tmux session $session exists but $name is not running in it; close it first" >&2; return 1; }
   tmux new-session -d -s "$session" -x 200 -y 50 bash -lc "$cmd" || { echo "team-start: tmux could not start $session" >&2; return 1; }
   sleep 2
   tmux has-session -t "=$session" 2>/dev/null || { echo "team-start: $session ended at once; start it by hand to see why: $hint" >&2; return 1; }
   case "$cmd" in *" --continue "*) hint=", resuming its newest conversation" ;; *) hint="" ;; esac
-  echo "team-start: started $name in tmux session $session$hint, with Remote Control on"
+  echo "team-start: started $name in tmux session $session$hint, $reach"
 }
 
 start_assistant() {
@@ -107,13 +108,14 @@ start_assistant() {
 
 start_one() {
   local name="$1" row role email session line tree cont=""
-  row="$(jq -r --arg n "${name,,}" '.agents[]? | select((.name|ascii_downcase) == $n and .status == "active") | "\(.name)\t\(.role)\t\(.email)"' "$roster" 2>/dev/null | head -1)"
+  row="$(jq -r --arg n "${name,,}" '.agents[]? | select((.name|ascii_downcase) == $n and .status == "active" and ((.role // "") != "") and ((.subscription // "enabled") != "disabled")) | "\(.name)\t\(.role)\t\(.email)\t\(.login // "")"' "$roster" 2>/dev/null | head -1)"
   if [ -z "$row" ]; then
     row="$(jq -r --arg n "${name,,}" '.assistants[]? | select((.name|ascii_downcase) == $n) | .name' "$roster" 2>/dev/null | head -1)"
     [ -n "$row" ] && { start_assistant "$row"; return; }
-    echo "team-start: $name is not an active agent on $roster" >&2; return 1
+    # an inactive row (qujck/streak#3: no role, or its subscription disabled) is never started
+    echo "team-start: $name is not an active agent on $roster (a spare with no role, or a disabled subscription, is inactive)" >&2; return 1
   fi
-  IFS=$'\t' read -r name role email <<<"$row"
+  IFS=$'\t' read -r name role email login <<<"$row"
   # the project office is the assistant rostered as an agent: started only when named, in its own folder, like one
   [ "$role" = project-office ] && { start_assistant "$name"; return; }
   case "$role" in developer|tester) echo "team-start: $name ($role) is started per ticket by the delivery lead (team/agent-spawn.sh), not here"; return 0 ;; esac
@@ -124,6 +126,16 @@ start_one() {
   # resume its newest conversation in that tree, when it has one
   cont="$(resume_flag "$tree")"
   session="${HARNESS_PROJECT:-$(basename "$project")}-${name,,}"
+  # qujck/streak#65: a row's "login" is the login it always starts on, through claude-as.sh as agent-spawn.sh starts
+  # one, and a session on a login has no Remote Control. The launch line's last word, claude, is swapped for it.
+  if [ -n "$login" ]; then
+    local LC_ALL=C
+    [[ $login =~ ^[a-z0-9][a-z0-9-]*$ ]] || { echo "team-start: $name's login '$login' is not a login's label" >&2; return 1; }
+    [[ $line == *claude ]] || { echo "team-start: $name's launch line does not end in claude, so its login cannot be put in: $line" >&2; return 1; }
+    line="${line%claude}bash $(printf %q "$_here/claude-as.sh") $login"
+    launch "$name" "$session" "$line$(role_model "$role") --name $name$cont" "$line" "on the $login login, without Remote Control"
+    return
+  fi
   launch "$name" "$session" "$line$(role_model "$role") --name $name$cont --remote-control $session" "$line"
 }
 
@@ -138,7 +150,10 @@ selftest() {
  {"name":"Vi","role":"head-of-testing","email":"vi@p.test","status":"active"},
  {"name":"Ada","role":"developer","email":"ada@p.test","status":"active"},
  {"name":"Old","role":"delivery-lead","email":"old@p.test","status":"retired"},
- {"name":"Bo","role":"project-office","email":"bo@p.test","status":"active"}],
+ {"name":"Bo","role":"project-office","email":"bo@p.test","status":"active"},
+ {"name":"Gus","email":"gus@p.test","status":"active"},
+ {"name":"Dot","role":"head-of-testing","email":"dot@p.test","status":"active","subscription":"disabled"},
+ {"name":"Rev","role":"code-reviewer","email":"rev@p.test","status":"active","login":"other"}],
  "assistants":[{"name":"Max","role":"house-assistant","email":"max@p.test"},{"name":"Noa","role":"house-assistant"}]}
 J
   local env=(TEAM_START_DRY=1 ROSTER_FILE="$T/proj/agents/roster.json" HARNESS_PROJECT=proj CLAUDE_CONFIG_DIR="$T/cfg"
@@ -164,7 +179,12 @@ J
   check "an assistant with no folder is refused, and says where it looked" "$rc:$(grep -cF "$T/noa" <<<"$out")" "1:1"
   env "${env[@]}" bash "$_here/team-start.sh" --only Nobody >/dev/null 2>&1; check "a name off the roster is refused" "$?" 1
   out=$(env "${env[@]}" bash "$_here/team-start.sh" 2>&1); rc=$?
-  check "the whole team is every active standing agent, and no assistant or project office" "$rc:$(grep -c 'would start' <<<"$out"):$(grep -c 'Ada\|Old\|Max\|Bo' <<<"$out")" "0:2:0"
+  check "the whole team is every active standing agent, and no assistant, project office or inactive agent" "$rc:$(grep -c 'would start' <<<"$out"):$(grep -c 'Ada\|Old\|Max\|Bo\|Gus\|Dot' <<<"$out")" "0:3:0"
+  # qujck/streak#3: inactive (a spare with no role, or a disabled subscription) is never started, even by name
+  out=$(env "${env[@]}" bash "$_here/team-start.sh" --only Gus 2>&1); rc=$?
+  check "a spare with no role is refused, saying it is inactive" "$rc:$(grep -c 'inactive' <<<"$out"):$(grep -c 'would start' <<<"$out")" "1:1:0"
+  out=$(env "${env[@]}" bash "$_here/team-start.sh" --only Dot 2>&1); rc=$?
+  check "a lead whose subscription is disabled is refused too" "$rc:$(grep -c 'would start' <<<"$out")" "1:0"
   out=$(env "${env[@]}" bash "$_here/team-start.sh" --only Bo 2>&1); rc=$?
   check "the project office starts like an assistant: in its folder, no launch line" "$rc:$(grep -cF -- "cd $T/bo && claude --name Bo --remote-control bo" <<<"$out"):$(grep -c 'proj-bo\|GIT_AUTHOR' <<<"$out")" "0:1:0"
   out=$(env "${env[@]}" bash "$_here/team-start.sh" --only Vi 2>&1)
@@ -177,6 +197,13 @@ J
   printf 'AGENTS_MODEL_DELIVERY_LEAD=opus;touch %s/pwned\n' "$T" > "$T/agents.env"
   out=$(env "${env[@]}" TEAM_START_MODELS="$T/agents.env" bash "$_here/team-start.sh" --only Lea 2>&1); rc=$?
   check "  a value that is not a model name is refused, and the agent starts on the default" "$rc:$(grep -c 'not a model name' <<<"$out"):$(grep -c -- '--model' <<<"$out")" "0:1:0"
+  # qujck/streak#65: a row with a login starts on it, as agent-spawn.sh starts one
+  out=$(env "${env[@]}" bash "$_here/team-start.sh" --only Rev 2>&1); rc=$?
+  check "a standing agent with a login starts through claude-as.sh on it, named, without Remote Control" "$rc:$(grep -cF -- "bash $_here/claude-as.sh other --name Rev" <<<"$out"):$(grep -c -- '--remote-control' <<<"$out")" "0:1:0"
+  check "  keeping its launch line's identity" "$(grep -c 'GIT_AUTHOR_EMAIL=rev@p.test' <<<"$out")" 1
+  mkdir -p "$T/bad/agents"; printf '{"agents":[{"name":"Bad","role":"code-reviewer","email":"bad@p.test","status":"active","login":"x;rm"}]}' > "$T/bad/agents/roster.json"
+  out=$(env "${env[@]}" ROSTER_FILE="$T/bad/agents/roster.json" bash "$_here/team-start.sh" --only Bad 2>&1); rc=$?
+  check "  a login that is not a label is refused" "$rc:$(grep -c 'not a login' <<<"$out"):$(grep -c 'would start' <<<"$out")" "1:1:0"
   bash "$_here/team-start.sh" --only >/dev/null 2>&1; check "--only needs a name" "$?" 2
   bash "$_here/team-start.sh" --sole Ada >/dev/null 2>&1; check "an unknown argument is refused" "$?" 2
   [ "$fails" -eq 0 ] && echo "all passed" || { echo "$fails failed"; return 1; }
@@ -194,7 +221,7 @@ done
 
 [ -r "$roster" ] || { echo "team-start: no roster at '$roster' (set ROSTER_FILE or TEAM_START_PROJECT)" >&2; exit 2; }
 if [ ${#only[@]} -eq 0 ]; then
-  mapfile -t only < <(jq -r '.agents[]? | select(.status == "active" and .role != "developer" and .role != "tester" and .role != "project-office") | .name' "$roster")
+  mapfile -t only < <(jq -r '.agents[]? | select(.status == "active" and ((.role // "") != "") and ((.subscription // "enabled") != "disabled") and .role != "developer" and .role != "tester" and .role != "project-office") | .name' "$roster")
 fi
 rc=0
 for n in "${only[@]}"; do start_one "$n" || rc=1; done
