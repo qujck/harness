@@ -26,7 +26,7 @@ Four optional roles join them where a project wants them: [Code reviewer](docs/r
 (reviews every PR, on the PR, and talks only to the delivery lead), [Tester](docs/roles/tester.md)
 (started by the delivery lead for one ticket, and owns what is true about it),
 [Test reviewer](docs/roles/test-reviewer.md) (reads every tester's plan and tests before their first run on
-a shared environment, runs nothing, and talks only to the delivery lead) and
+a shared environment, runs nothing, and talks only to the lead on shift) and
 [Head of Operations](docs/roles/head-of-operations.md) (the released product, P1s, alerts, backups and
 the dev/test box; a standing chief beside the delivery lead and the head of testing). Who holds which is the project's roster (its runbook for onboarding and retiring an agent: [docs/runbooks/roster.md](docs/runbooks/roster.md)). Every role reads [the core](docs/roles/core.md) first, then its role description, then the project's page for the role. Each document says what you own and — the
 load-bearing half — what you must not touch. The rules below bind all four roles.
