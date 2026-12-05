@@ -1,6 +1,6 @@
 # Roster — which name holds which role
 
-If `.claude/local/roster.md` exists, read it straight after this document; where the two differ, it wins.
+A runbook, read when onboarding or retiring an agent, not at start. If `.claude/local/roster.md` exists, read it straight after this document; where the two differ, it wins.
 
 The register is `agents/roster.json`, written by `bash scripts/agent-onboard.sh <Name> <role>`
 (which also prints the launch line that gives the session its identity). One row per agent that has ever
@@ -16,14 +16,15 @@ is on:
 
 | role | document | owns |
 |---|---|---|
-| `delivery-lead` | [delivery-lead.md](delivery-lead.md) | the ledger, the pipeline's routing, who works on what |
-| `developer` | [developer.md](developer.md) | the code and everything they start, to a terminal state |
-| `head-of-testing` | [head-of-testing.md](head-of-testing.md) | what is TRUE about the system under load, and pre-prod; a red `main` until it is fixed; runs the verification day; runs no tests, directs no testers on a development day, fixes nothing it finds |
-| `head-of-operations` *(optional)* | [head-of-operations.md](head-of-operations.md) | the released product and what it runs on: production reports, P1s, alerts, backups, the dev/test box; a standing chief with a release sign-off |
-| `process-improvement` | [process-improvement.md](process-improvement.md) | the path to `main` (CI, lanes, runners, gates) and the scheduled jobs; not recovery from a red `main` |
-| `code-reviewer` *(optional)* | [code-reviewer.md](code-reviewer.md) | a review of every PR, posted on the PR; talks only to the delivery lead |
-| `test-reviewer` *(optional)* | [test-reviewer.md](test-reviewer.md) | a read of every tester's plan and tests before their first run on a shared environment; runs nothing; talks only to the delivery lead |
-| `tester` *(optional)* | [tester.md](tester.md) | what is true about the one ticket it is started for; fixes nothing it finds |
+| `delivery-lead` | [delivery-lead.md](../roles/delivery-lead.md) | the ledger, the pipeline's routing, who works on what |
+| `developer` | [developer.md](../roles/developer.md) | the code and everything they start, to a terminal state |
+| `head-of-testing` | [head-of-testing.md](../roles/head-of-testing.md) | what is TRUE about the system under load, and pre-prod; a red `main` until it is fixed; runs the verification day; runs no tests, directs no testers on a development day, fixes nothing it finds |
+| `head-of-operations` *(optional)* | [head-of-operations.md](../roles/head-of-operations.md) | the released product and what it runs on: production reports, P1s, alerts, backups, the dev/test box; a standing chief with a release sign-off |
+| `process-improvement` | [process-improvement.md](../roles/process-improvement.md) | the path to `main` (CI, lanes, runners, gates) and the scheduled jobs; not recovery from a red `main` |
+| `code-reviewer` *(optional)* | [code-reviewer.md](../roles/code-reviewer.md) | a review of every PR, posted on the PR; talks only to the delivery lead |
+| `test-reviewer` *(optional)* | [test-reviewer.md](../roles/test-reviewer.md) | a read of every tester's plan and tests before their first run on a shared environment; runs nothing; talks only to the delivery lead |
+| `tester` *(optional)* | [tester.md](../roles/tester.md) | what is true about the one ticket it is started for; fixes nothing it finds |
+| `project-office` *(optional)* | [project-office.md](../roles/project-office.md) | the machinery the team runs on: its scripts, gates, scheduled jobs and the roster; not routing, the product or a red `main` |
 
 ## What a name IS comes from the session, not from a directory
 
@@ -67,8 +68,8 @@ writes no code (a house assistant) is recorded in a separate array so its absenc
 stops reading as an oversight — and **nothing enumerates that array for work**. The same for
 machine identities (timers, runners): recorded for address-to-name lookup only. The moment a reader
 assigns work from either array it has become a second rota, and that is an owner question.
-An assistant's terms of reference are [personal-assistant.md](personal-assistant.md) — a template:
-the holder is not a team member, and that document says what it does instead.
+An assistant has no role document: the holder is not a team member, and its terms are the
+owner's to set.
 
 ## Onboard, spawn, bench, retire
 

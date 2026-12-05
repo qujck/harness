@@ -114,7 +114,7 @@ echo "   Code reviewer (opt.) : docs/roles/code-reviewer.md        — reviews e
 echo "   Tester (opt.)        : docs/roles/tester.md               — one ticket: what is true about it; fixes nothing"
 echo "   Test reviewer (opt.) : docs/roles/test-reviewer.md        — reads every test plan and spec before its first run; runs nothing"
 echo "   Head of Ops (opt.)   : docs/roles/head-of-operations.md   — production, P1s, alerts, backups, the box; standing"
-echo "   Who holds which      : docs/roles/roster.md"
+echo "   Every role first     : docs/roles/core.md                 — who decides, the lead on shift, what no role does"
 
 # 2. .env present (if the project ships a .env.example template).
 if [[ -f .env.example ]]; then
