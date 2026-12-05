@@ -23,8 +23,8 @@ Four roles exist in every project that uses this harness, whatever the team size
 [Delivery Lead / team lead](docs/roles/delivery-lead.md) · [Developer](docs/roles/developer.md) ·
 [Head of Testing](docs/roles/head-of-testing.md) · [Process improvement](docs/roles/process-improvement.md).
 Four optional roles join them where a project wants them: [Code reviewer](docs/roles/code-reviewer.md)
-(reviews every PR, on the PR, and talks only to the delivery lead), [Tester](docs/roles/tester.md)
-(started by the delivery lead for one ticket, and owns what is true about it),
+(reviews every PR, on the PR, and talks only to the lead on shift), [Tester](docs/roles/tester.md)
+(started by the lead on shift for one ticket, and owns what is true about it),
 [Test reviewer](docs/roles/test-reviewer.md) (reads every tester's plan and tests before their first run on
 a shared environment, runs nothing, and talks only to the lead on shift) and
 [Head of Operations](docs/roles/head-of-operations.md) (the released product, P1s, alerts, backups and
