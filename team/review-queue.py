@@ -6,7 +6,8 @@ approval); a verdict with a finding, a cut or a question goes to the delivery le
 before. The team page's Work pane draws it.
 
   team/review-queue.py add code KEY --pr URL --head SHA --changed "words" --read-for "words" [--owner "words"]
-                                       (developer or tester, for the code reviewer: a pull request at its head)
+                                       (developer or tester, or any active agent holding KEY's claim in the
+                                        ledger, for the code reviewer: a pull request at its head)
   team/review-queue.py add test KEY --head SHA --files "plan, specs, worktree" --changed "words" --read-for "words"
                        [--pr URL] [--owner "words"]   (tester, for the test reviewer: the plan and tests at that head)
                                        (a new request goes at the end; a new head is a new request; work the
@@ -291,7 +292,19 @@ def waiting(q, kind):
     return [i for i in q["items"] if i["kind"] == kind and i["state"] == "waiting"]
 
 
-def need(who, *roles):
+def claim_holder(key):
+    """Who holds ticket `key`'s claim, from `ledger-db.sh ticket-owner KEY` ("owner:NAME<TAB>..."), else "" (no owner,
+    or a ledger that cannot say)."""
+    out = ledger("ticket-owner", key) or ""
+    first = out.split("\t", 1)[0].strip()
+    return first[len("owner:"):] if first.startswith("owner:") else ""
+
+
+def need(who, *roles, key=None):
+    """Refuse `who` unless it holds one of `roles`; with `key`, an active agent holding that ticket's claim passes too
+    (harness#532: the project office queues the review of its own PR)."""
+    if key and role_of(who) and claim_holder(key) == who:
+        return
     if role_of(who) not in roles:
         die(f"{who or 'this session'} is not the {' or '.join(said(r) for r in roles)} (agents/roster.json)")
 
@@ -318,7 +331,7 @@ def main(argv):
         if cmd == "add":
             if len(args) < 2 or args[0] not in KINDS or not KEY.match(args[1]):
                 die("add needs code or test and a ticket id: team/review-queue.py add code ABC-123 --pr URL --head SHA ...")
-            need(who, "developer", *TESTERS)
+            need(who, "developer", *TESTERS, key=args[1] if args[0] == "code" else None)
             o = options(args[2:], ("pr", "head", "changed", "read_for", "files", "owner"))
             needed = ("pr", "head", "changed", "read_for") if args[0] == "code" else ("head", "files", "changed", "read_for")
             missing = [f"--{k.replace('_', '-')}" for k in needed if not o.get(k)]

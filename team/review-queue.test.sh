@@ -17,6 +17,7 @@ cat > "$T/roster.json" <<'JSON'
  {"name": "Tam", "role": "tester", "status": "active"},
  {"name": "Rev", "role": "code-reviewer", "status": "active"},
  {"name": "Tre", "role": "test-reviewer", "status": "active"},
+ {"name": "Po", "role": "project-office", "status": "active"},
  {"name": "Gone", "role": "tester", "status": "retired"}]}
 JSON
 # the ledger stand-in: `agent-tickets` prints the rows in $T/held, holder|id|status|park_kind; `verdicts KEY` prints
@@ -193,6 +194,25 @@ expect("from a worktree, by the harness's own path: the same", resolved(wt, os.p
 expect("from the main checkout: the same", resolved(proj, os.path.join(here, "review-queue.py")), want)
 open(os.path.join(proj, "harness.env"), "w").write('HARNESS_PROJECT="named"\n')
 expect("harness.env names the project", resolved(wt, os.path.join(here, "review-queue.py"))[0], os.path.join(T, ".local/state/named/review-queue.json"))
+
+# harness#532: an active agent holding a ticket's claim queues the code review of its own PR, whatever its role
+# (`ledger-db.sh ticket-owner KEY` prints "owner:NAME<TAB>stood-down-by:"); nobody else gains anything.
+open(os.path.join(T, "ledger-db.sh"), "w").write(
+    "#!/usr/bin/env bash\n[ \"$1\" = ticket-owner ] && [ -f %s/owner-$2 ] && exec cat %s/owner-$2\nexit 1\n" % (T, T))
+for k, o in (("PO-1", "Po"), ("PO-2", "Dev"), ("PO-3", "Gone"), ("PO-5", "Pox")):
+    open(os.path.join(T, f"owner-{k}"), "w").write(f"owner:{o}\tstood-down-by:\n")
+r = add("code", "PO-1", "a1b2c3d", who="Po")
+expect("the project office holding the claim adds its code review", (r.returncode, "added for the code reviewer" in r.stdout), (0, True))
+r = add("code", "PO-2", "a1b2c3d", who="Po")
+expect("…but not for a ticket somebody else holds", (r.returncode, "is not the developer or tester" in r.stderr), (1, True))
+r = rq("add", "test", "PO-1", "--head", "a1b2c3d", "--files", "f", "--changed", "c", "--read-for", "r", who="Po")
+expect("…and not a test review, which stays the tester's", r.returncode, 1)
+r = add("code", "PO-3", "a1b2c3d", who="Gone")
+expect("a retired agent left holding a claim is refused", r.returncode, 1)
+r = add("code", "PO-4", "a1b2c3d", who="Po")
+expect("a ledger that cannot say who holds it refuses", r.returncode, 1)
+r = add("code", "PO-5", "a1b2c3d", who="Po")
+expect("an owner whose name only starts with the caller's is not the caller", r.returncode, 1)
 
 # agents_web serves the file to the Work pane.
 import importlib.machinery, importlib.util
