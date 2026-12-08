@@ -18491,7 +18491,8 @@ backlog) echo '{"counts":{"selected":3}}'; case "$*" in *--status*) for i in 3 2
           [0, 0, 0, (["feat_one"], ["AB-2", "AB-3"], [])])
         with open(wqf) as f:
             q = json.load(f)
-        t("  with its title, who, note and link, and who changed it last", (q["now"][0], q["next"][1]["url"], q["by"]),
+        t("  stamped with when it went to Now", isinstance(q["now"][0].get("since"), int), True)
+        t("  with its title, who, note and link, and who changed it last", ({k: v for k, v in q["now"][0].items() if k != "since"}, q["next"][1]["url"], q["by"]),
           ({"key": "feat_one", "title": "One", "who": "Lea", "note": "", "url": ""}, "https://x/3", "Lead"))
         t("  an item already there is refused", wq("add", "AB-2", "again").returncode, 1)
         t("  an id with a space or a leading dash is refused", (wq("add", "not an id", "x").returncode, wq("add", "-x", "x").returncode), (1, 1))
@@ -18517,7 +18518,7 @@ backlog) echo '{"counts":{"selected":3}}'; case "$*" in *--status*) for i in 3 2
         wq("move", "AB-4", "next")
         wq("edit", "feat_one", "--who", "", "--title", "One again")
         with open(wqf) as f:
-            t("  edit changes its words, and an empty value clears who", json.load(f)["now"][0],
+            t("  edit changes its words, and an empty value clears who", {k: v for k, v in json.load(f)["now"][0].items() if k != "since"},
               {"key": "feat_one", "title": "One again", "who": "", "note": "", "url": ""})
         os.makedirs(T + "/wqconf/sessions")
         with open(T + "/wqconf/sessions/9.json", "w") as f:
