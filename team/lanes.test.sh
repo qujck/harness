@@ -123,6 +123,11 @@ expect("start of an id in no lane is refused with exit 2", wq("start", "ml-1", "
 r = wq("start", "ml-1", "--who", "Tim", "--lane", "Mail")
 expect("  --lane puts it in that lane first", (r.returncode, [i["key"] for i in lanes()["Mail"]["items"]]), (0, ["ml-1"]))
 expect("lane of names its lane", (wq("lane", "of", "ml-1").stdout.strip(), wq("lane", "of", "ml-2").returncode), ("Mail", 2))
+q = json.load(open(Q))
+q["now"].append({"key": "nw-1", "title": "Started before lanes", "who": "Ann"})
+json.dump(q, open(Q, "w"))
+expect("  a ticket in Now in no lane is placed: lane of passes, and start again (a respawn) needs no --lane",
+       (wq("lane", "of", "nw-1").returncode, wq("start", "nw-1", "--who", "Ann").returncode), (0, 0))
 wq("done", "ml-1", "--fix", "the fix")
 expect("done marks a lane ticket delivered", bool(lanes()["Mail"]["items"][0].get("delivered")), True)
 wq("start", "ml-1", "--who", "Tim")
@@ -151,6 +156,18 @@ wq("lane", "after", "ml-2", "ml-1")
 expect("a ticket after one not delivered is skipped", picked("Tim"), ("ml-3", "Mail"))
 wq("done", "ml-1")
 expect("  and is ready once that one is delivered", picked("Tim"), ("ml-2", "Mail"))
+expect("after a ticket the queue does not have is refused", wq("lane", "after", "ml-3", "zz-9").returncode, 1)
+q = json.load(open(Q))
+q["next"].append({"key": "gone-1", "title": "G"})
+json.dump(q, open(Q, "w"))
+wq("lane", "after", "ml-3", "gone-1")
+q = json.load(open(Q))
+q["next"] = [i for i in q["next"] if i["key"] != "gone-1"]   # as a Done entry is after DONE_DAYS
+json.dump(q, open(Q, "w"))
+L = {l["name"]: l for l in json.loads(wq("lane", "list", "--json").stdout)}
+expect("  and one after a ticket the queue no longer has is not held for ever",
+       next(i["state"] for i in L["Mail"]["items"] if i["key"] == "ml-3"), "ready")
+wq("lane", "after", "ml-3", "--none")
 wq("lane", "wait-owner", "ml-2", "a yes on the design")
 r = json.loads(wq("lane", "pick", "Tim", "--json").stdout)
 expect("a ticket waiting on the owner is skipped, and reported for the lead to chase",
@@ -208,6 +225,17 @@ wq("drop", "pk-2")
 L = lanes()
 expect("  and move, up and drop work on the lanes", ([i["key"] for i in L["Next"]["items"]], [i["key"] for i in L["Later"]["items"]]),
        (["pk-1", "nx-1"], ["lt-1", "nx-2"]))
+wq("lane", "new", "Mail")
+wq("start", "mv-1", "--who", "Tim", "--lane", "Mail")
+r = wq("move", "mv-1", "next")
+q = json.load(open(Q))
+expect("  move of a lane ticket in Now puts it in the lane and takes it out of Now",
+       (r.returncode, "mv-1" in [i["key"] for i in lanes()["Next"]["items"]], [i["key"] for i in q["now"]]), (0, True, []))
+q["now"].append({"key": "mv-2", "title": "Old", "who": "Tim"})
+json.dump(q, open(Q, "w"))
+r = wq("move", "mv-2", "later")
+expect("  and one in Now in no lane (started before lanes) goes into the lane, out of Now",
+       (r.returncode, "mv-2" in [i["key"] for i in lanes()["Later"]["items"]], json.load(open(Q))["now"]), (0, True, []))
 
 # --- lane-next: a benched developer started on its lanes' next ticket
 RQ = os.path.join(T, "rq.json")

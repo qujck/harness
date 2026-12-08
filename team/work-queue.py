@@ -36,8 +36,9 @@ developer whose ticket is done takes the next ticket its lanes give it (`lane pi
 so nobody hands it out. Only the lane command and the team page's Lanes pane (team/components/lanes) change them:
 
   team/work-queue.py lane list [--json]
-  team/work-queue.py lane of ID                        (the lane ID is in; exit 2 when it is in none. Lanes off: nothing,
-                                                       exit 0. agent-spawn.sh asks it before a developer's ticket starts)
+  team/work-queue.py lane of ID                        (the lane ID is in; exit 2 when it is in none and not in Now. In Now
+                                                       with no lane, or lanes off: nothing, exit 0. agent-spawn.sh asks
+                                                       it before a developer's ticket starts)
   team/work-queue.py lane new NAME [--icon ICON] [--priority high|medium|low] [--min N] [--max N] [--model M] [--effort E]
   team/work-queue.py lane edit NAME [--name NEW] [--icon ICON] [--priority P] [--min N] [--max N] [--model M] [--effort E]
                        [--lead ROLE|NAME] [--colour C] [--line L]   (an empty --min, --max, --model, --effort or --lead
@@ -329,7 +330,7 @@ def scripted(cmd, args):
                 o = options(args[1:], ("who", "title", "lane"))
                 if not o.get("who"):
                     die("start needs --who NAME")
-                if lanes_on() and not laned(q, key):
+                if lanes_on() and not laned(q, key) and (o.get("lane") or not in_now(q, key)):   # in Now: already started
                     if not o.get("lane"):
                         no_lane(key)
                     lane_change(q, "add", [o["lane"], key, *([o["title"]] if o.get("title") else [])])
@@ -404,6 +405,11 @@ def delivered(q, key):
         any(i.get("key") == key for i in q["done"]) and not any(i.get("key") == key for i in q["now"]))
 
 
+def known(q, key):
+    """Whether the queue still has the id: in a list (Done for DONE_DAYS days) or a lane (released ones kept)."""
+    return bool(where(q, key) or lane_items(q, key))
+
+
 def in_now(q, key):
     return any(i.get("key") == key for i in q["now"])
 
@@ -417,7 +423,7 @@ def ticket_state(q, it):
         return "doing"
     if it.get("hold"):
         return f"held: {it['hold']}"
-    if it.get("after") and not delivered(q, it["after"]):
+    if it.get("after") and not delivered(q, it["after"]) and known(q, it["after"]):   # one the queue no longer has was delivered
         return f"after {it['after']}"
     if it.get("wait"):
         return f"waiting on the owner: {it['wait']}"
@@ -606,10 +612,12 @@ def lane_cmd(args):
             die("of needs the work's id: work-queue.py lane of ID")
         if not lanes_on():
             return
-        l = laned(read(), args[0])
-        if not l:
+        q = read()
+        l = laned(q, args[0])
+        if l:
+            print(l["name"])
+        elif not in_now(q, args[0]):   # a ticket already in Now, laned or not, is started again where it was
             no_lane(args[0])
-        print(l["name"])
         return
     if sub not in ("list", "pick") and not lanes_on():
         die(LANES_OFF)
@@ -785,6 +793,8 @@ def lane_change(q, sub, args):
             return f"{args[0]} waits on no other ticket"
         if len(args) != 2 or not KEY.match(args[1]) or args[1] == args[0]:
             die(f"after needs the other ticket's id: work-queue.py lane after {args[0]} OTHER, or --none")
+        if not known(q, args[1]):
+            die(f"{args[1]} is in no list and no lane, so nothing would say when it is delivered: put it in a lane first")
         it["after"] = args[1]
         return f"{args[0]} in {l['name']}: after {args[1]}"
     die(f"no lane command {sub!r}; see work-queue.py --help")
@@ -845,6 +855,10 @@ def as_lanes(q, cmd, args):
         out = [["add", fb["later" if to == "later" else "next"], key, args[1]]]
         return out + ([["hold", key, o.get("note") or "parked"]] if to == "parked" else [])
     if cmd == "move" and len(args) == 2 and args[1] in ("next", "later", "parked"):
+        now = next((i for i in q["now"] if i.get("key") == key), None)
+        if not lane and now:   # in Now with no lane (started before lanes): into the fallback lane, as it once went to the list
+            return [["add", fb["later" if args[1] == "later" else "next"], key, now.get("title") or key]] + (
+                [["hold", key, "parked"]] if args[1] == "parked" else [])
         if not lane:
             die(f"{key} is in no lane; Next, Later and Parked are lanes: work-queue.py lane add {fb['next' if args[1] != 'later' else 'later']!r} {key}")
         if args[1] == "parked":
@@ -896,6 +910,14 @@ def main(argv):
     if subs is not None:
         for sub in subs:
             lane_cmd(sub)
+        if cmd == "move":   # as before lanes: moved back to Next, Later or Parked, it is no longer being worked on
+            with open(QUEUE + ".lock", "w") as lock:
+                fcntl.flock(lock, fcntl.LOCK_EX)
+                q = read()
+                if in_now(q, args[0]):
+                    q["now"] = [i for i in q["now"] if i.get("key") != args[0]]
+                    write(q)
+                    print(f"{args[0]} out of Now")
         return
     key = args[0]
     os.makedirs(os.path.dirname(QUEUE), exist_ok=True)

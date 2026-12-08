@@ -9639,7 +9639,7 @@ const THREAD_TAG = /^\s*\[([^\]\n]{1,60}?)(\s*·\s*ask)?\]\s*/, THREAD_RE = /^Re
 const THREAD_PARA = /(?:^|\n)\s*\[[^\]\n]{1,60}?(?:\s*·\s*ask)?\]/g;
 const splitThreads = it => {
   if (it.kind !== "said") return [it];
-  const text = String(it.text || ""), fences = [...text.matchAll(/^\s*```[^\n]*\n[\s\S]*?(?:\n\s*```|$)/gm)].map(m => [m.index, m.index + m[0].length]);
+  const text = String(it.text || ""), fences = [...text.matchAll(/^[ \t]*```[^\n]*\n[\s\S]*?(?:\n[ \t]*```|(?![\s\S]))/gm)].map(m => [m.index, m.index + m[0].length]);
   const at = [...text.matchAll(THREAD_PARA)].map(m => m.index + (m[0].startsWith("\n") ? 1 : 0)).filter(i => !fences.some(([a, b]) => i > a && i < b));   // never a line inside a code block
   if (at.length < 2 && !(at.length === 1 && at[0] > 0)) return [it];
   const cuts = at[0] > 0 && text.slice(0, at[0]).trim() ? [0, ...at] : at;
