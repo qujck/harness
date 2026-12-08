@@ -90,5 +90,11 @@ expect("a message's paragraphs each in the thread its tag names",
        threads(said("[AB-1] first\n\n[AB-2] second")), [("said", "AB-1"), ("said", "AB-2")])
 expect("  but never one inside a code block",
        threads(said("[AB-1] first\n```\n[AB-2] in the block\n```")), [("said", "AB-1")])
+expect("  nor one lines down a code block",
+       threads(said("[AB-1] first\n```\nline one\n[AB-2] in the block\n```")), [("said", "AB-1")])
+expect("  nor one in a code block never closed",
+       threads(said("[AB-1] first\n```\nline one\n[AB-2] in the block")), [("said", "AB-1")])
+expect("  and a tag after the block still opens its thread",
+       threads(said("[AB-1] first\n```\nline one\n```\n\n[AB-2] after")), [("said", "AB-1"), ("said", "AB-2")])
 sys.exit(1 if fails else 0)
 EOP
