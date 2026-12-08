@@ -209,6 +209,60 @@ L = lanes()
 expect("  and move, up and drop work on the lanes", ([i["key"] for i in L["Next"]["items"]], [i["key"] for i in L["Later"]["items"]]),
        (["pk-1", "nx-1"], ["lt-1", "nx-2"]))
 
+# --- lane-next: a benched developer started on its lanes' next ticket
+RQ = os.path.join(T, "rq.json")
+ROSTER = os.path.join(T, "roster.json")
+json.dump({"agents": [{"name": "Lea", "role": "delivery-lead", "status": "active"}, {"name": "Otto", "role": "head-of-operations", "status": "active"},
+                      {"name": "Tim", "role": "developer", "status": "active"}, {"name": "Tess", "role": "tester", "status": "active"}]}, open(ROSTER, "w"))
+SPAWN = os.path.join(T, "spawn")
+open(SPAWN, "w").write(f"#!/bin/sh\necho \"$*\" >> {T}/spawn.log\n[ -e {T}/spawn.refuse ] && {{ echo 'over budget: ask the owner, then --owner-ok \"<their words>\"'; exit 1; }}\nexit 0\n")
+os.chmod(SPAWN, 0o755)
+
+
+def ln(*args, lanes="1"):
+    e = {**env(lanes), "AGENT_REVIEW_QUEUE": RQ, "ROSTER_FILE": ROSTER, "AGENT_LANE_SPAWN": SPAWN,
+         "AGENT_LANE_NEXT_STATE": os.path.join(T, "ln.json")}
+    return subprocess.run([sys.executable, os.path.join(here, "lane-next.py"), *args], capture_output=True, text=True, env=e, cwd=T)
+
+
+def notices():
+    try:
+        return [(n["to"], n["text"]) for n in json.load(open(RQ))["notices"]]
+    except (OSError, ValueError):
+        return []
+
+
+fresh()
+wq("lane", "new", "Mail", "--model", "opus", "--effort", "high")
+wq("lane", "add", "Mail", "ml-1", "the first")
+wq("lane", "assign", "Mail", "Tim")
+expect("off, lane-next does nothing", (ln("Tim", lanes="0").returncode, os.path.exists(os.path.join(T, "spawn.log"))), (0, False))
+expect("a tester is not started from a lane", "developers only" in ln("Tess").stdout, True)
+r = ln("Tim", "--dry-run")
+expect("a dry run says what it would start, on the lane's model and effort, and starts nothing",
+       (r.stdout.startswith("would start Tim on ml-1 (the first) from Mail"), "--model opus --effort high" in r.stdout, os.path.exists(os.path.join(T, "spawn.log"))), (True, True, False))
+r = ln("Tim")
+expect("it starts the developer on that ticket with agent-spawn.sh",
+       (r.returncode, open(os.path.join(T, "spawn.log")).read().split(" --why")[0]), (0, "developer --name Tim --ticket ml-1 --model opus --effort high"))
+wq("start", "ml-1", "--who", "Tim")
+r = ln("Tim")
+expect("nothing ready: it stays benched and the lead is told once", ("stays benched" in r.stdout, [t for t, _ in notices()]), (True, ["Lea"]))
+ln("Tim")
+expect("  not twice for the same reason", len(notices()), 1)
+fresh()
+wq("lane", "add", "Ops", "op-1")
+wq("lane", "add", "Ops", "op-2")
+wq("lane", "wait-owner", "op-1", "a yes")
+open(os.path.join(T, "spawn.refuse"), "w").close()
+r = ln("Tim")
+n = notices()
+expect("a ticket waiting on the owner that is passed goes to its lane's lead (Ops: the head of operations) to chase",
+       any(t == "Otto" and "op-1" in x and "chase" in x for t, x in n), True)
+expect("a refused start tells the lead the command to run with the owner's words",
+       any(t == "Lea" and "--owner-ok" in x and "--ticket op-2" in x for t, x in n), True)
+r = ln("--added", "op-2")
+expect("--added tells the lane's lead the owner put a ticket in it", any(t == "Otto" and "put op-2" in x for t, x in notices()), True)
+
 sys.exit(1 if fails else 0)
 EOF
 rc=$?
