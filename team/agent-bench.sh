@@ -306,6 +306,10 @@ EOF
   : > "$T/lane.log"; out="$(lrun Ben --lane)"; rc=$?
   _has "  a developer already on the bench is handed over too" "$rc|$out" "0|Ben has no running session"
   _t "  (lane-next asked for it)" "$(cat "$T/lane.log")" "Ben"
+  : > "$T/lane.log"; out="$(lrun Ben --lane --dry-run)"; rc=$?
+  _has "  and a dry run for one says what lane-next would start" "$rc|$out" "0|Ben has no running session"
+  _has "  (said)" "$out" "lane    would start Ben on feat_next"
+  _t "  (asked only as a dry run)" "$(cat "$T/lane.log")" "Ben --dry-run"
   reset; out="$(lrun Ada --stay "waiting on the release")"; rc=$?
   _t "--stay benches a developer and starts nothing" "$rc|$(grep -c '^Ada$' "$T/lane.log")" "0|0"
   _has "  naming the ticket left waiting" "$out" "feat_next is ready in Ada's lanes and will wait"
@@ -453,7 +457,15 @@ PID="" STATUS="" STARTED=""
 [[ -n "$REC" ]] && IFS=$'\t' read -r PID STATUS STARTED <<<"$REC"
 if (( ! TMUX_UP )) && [[ -z "$PID" ]]; then
   printf '%s has no running session: already on the bench. Nothing was stopped.\n' "$NAME"
-  (( DRY )) || bench_after
+  if (( ! DRY )); then
+    bench_after
+  elif [[ "$ROLE" == developer ]]; then   # say what the real run would do after, as the dry run of a running session does
+    if (( LANE )); then
+      $LANE_NEXT "$NAME" --dry-run 2>&1 | sed 's/^/lane    /'
+    elif (( GAVE_STAY )); then
+      echo "would stay on the bench: $STAY"
+    fi
+  fi
   exit 0
 fi
 

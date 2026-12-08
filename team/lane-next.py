@@ -102,7 +102,7 @@ def tell(texts):
         fcntl.flock(lock, fcntl.LOCK_EX)
         q = RQ.read()
         for to, t in sent:
-            q["notices"].append({"id": f"{len(q['notices'])}-{to}-{os.getpid()}", "to": to, "text": f"{TAG} {t}",
+            q["notices"].append({"id": f"{int(time.time())}-{len(q['notices'])}-{to}-{os.getpid()}", "to": to, "text": f"{TAG} {t}",
                                  "at": int(time.time())})
         RQ.write(q, "lane-next")
 

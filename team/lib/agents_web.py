@@ -617,7 +617,7 @@ def context_rows():
         try:
             with open(f) as fh:
                 r = json.load(fh)
-            r["_ts"] = time.mktime(time.strptime(r.get("ts", ""), "%Y-%m-%dT%H:%M:%SZ")) - time.timezone
+            r["_ts"] = calendar.timegm(time.strptime(r.get("ts", ""), "%Y-%m-%dT%H:%M:%SZ"))
         except (OSError, ValueError, json.JSONDecodeError):
             continue
         if r.get("session_id"):
