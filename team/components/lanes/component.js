@@ -380,6 +380,7 @@ function wlByAgent(lanes) {
   const skip = a => ["pa", "process"].includes(a.role) || (typeof ppIsOwner === "function" && ppIsOwner(a.name));
   const live = S.agents.filter(a => !skip(a)), all = new Map([...S.agents, ...S.bench || []].filter(a => !skip(a)).map(a => [a.name, a]));
   const info = new Map(), at = new Map();   // each ticket the lanes know: its lane, its item, finished or not; and its place
+  const midnight = new Date().setHours(0, 0, 0, 0) / 1000;
   lanes.forEach((l, i) => {
     (l.items || []).forEach((it, j) => { info.set(it.key, {l, it, fin: it.state === "done"}); at.set(it.key, [i, j]); });
     (l.released || []).forEach((it, j) => { if (!info.has(it.key)) { info.set(it.key, {l, it, fin: true, gone: true}); at.set(it.key, [i, 1e4 + j]); } }); });
@@ -392,7 +393,10 @@ function wlByAgent(lanes) {
   const people = (typeof ppData === "function" && ppData()?.people) || {};
   marks.forEach((m, k) => (people[k] || []).forEach(x => mark(k, x.name, "past")));   // who else worked on a ticket in view
   info.forEach(({gone}, k) => { if (!gone) (people[k] || []).forEach(x => mark(k, x.name, "past")); });
-  const keys = [...marks.keys()].filter(k => [...marks.get(k).values()].some(v => v !== "past") || !info.get(k)?.gone)
+  wlDaysLoad();   // and every ticket worked on today, finished or not, with whoever worked on it (By day's events)
+  const worked = new Set();
+  (WL_DAYS.events || []).forEach(e => { if (e.at >= midnight && e.key) { worked.add(e.key); mark(e.key, e.who, "past"); } });
+  const keys = [...marks.keys()].filter(k => [...marks.get(k).values()].some(v => v !== "past") || !info.get(k)?.gone || worked.has(k))
     .sort((x, y) => { const [a1, b1] = at.get(x) || [1e4, 0], [a2, b2] = at.get(y) || [1e4, 0]; return a1 - a2 || b1 - b2 || x.localeCompare(y); });
   const order = typeof ROLE_ORDER !== "undefined" ? ROLE_ORDER : [];
   const cols = [...all.values()].filter(a => keys.some(k => marks.get(k).has(a.name)))
@@ -427,7 +431,7 @@ async function wlDaysLoad() {
     WL_DAYS.events = (await r.json()).events || []; WL_DAYS.error = "";
   } catch (e) { WL_DAYS.error = String(e.message || e).trim() || "the days did not load"; }
   WL_DAYS.at = Date.now(); WL_DAYS.busy = false;
-  if (wlView === "day") draw();
+  if (wlView === "day" || wlView === "agent") draw();
 }
 // Where a ticket is now, for its By day card: Released or Done when finished, else the lane cards' stage drawings, the
 // stage it is at lit (the Work pane's pipeline, else its lane's step) and those to come left out, or nothing for a

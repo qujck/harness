@@ -352,4 +352,4 @@
 .worklanes .wldst{flex:none;width:132px;margin-left:12px;display:flex;align-items:center}
 .worklanes .wldst .wlsd{justify-content:flex-start} .worklanes .wldst .wlsd i{flex:0 0 20px}
 .worklanes .wldst .wlarst{margin-left:0}
-.worklanes .wlagrid .wlar .wldst{margin-left:auto;padding-left:12px}   /* By agent: at the end of the ticket's cell */
+.worklanes .wlagrid .wlar .wldst{margin-left:auto;padding-left:12px;width:144px;box-sizing:border-box}   /* By agent: at the end of the ticket's cell */
