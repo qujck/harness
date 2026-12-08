@@ -88,7 +88,7 @@ LANE_NEXT="${AGENT_LANE_NEXT:-python3 $_here/lane-next.py}"
 # Is the delivery lead's optional rule <id> switched on (between the optionals lines of its local file)? $1 -> 0 | 1
 bench_rule_on() { # <id>
   awk -v want="<!-- optional: $1 -->" '/^<!-- optionals:start/ { b = 1; next } /^<!-- optionals:end -->/ { b = 0 }
-    b && $0 == want { f = 1 } END { exit !f }' "$HARNESS_ROOT/.claude/local/delivery-lead.md" 2>/dev/null
+    b && $0 == want { f = 1 } END { exit !f }' "${ROLE_LOCAL_DIR:-$HARNESS_ROOT/.claude/local}/delivery-lead.md" 2>/dev/null
 }
 # Lanes are on: AGENT_LANES from the environment, else the delivery lead's `lanes` rule (as work-queue.py reads them).
 bench_lanes_on() { if [[ -n "${AGENT_LANES+x}" ]]; then [[ "$AGENT_LANES" == 1 ]]; else bench_rule_on lanes; fi; }

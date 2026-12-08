@@ -17,6 +17,7 @@ by id only: `recommend` switches them on, and the pane marks them; any other lin
 repository (HARNESS_ROOT, else the one holding this script):
   shared: optionals in AGENTS.optional.md, switched on in .claude/local/AGENTS.md (AGENTS.md reads it)
   ROLE:   optionals in docs/roles/ROLE.optional.md, switched on in .claude/local/ROLE.md (each role document reads it)
+  (.claude/local is ROLE_LOCAL_DIR when it is set: the environment, else harness.env)
 No agent reads an optionals file. Each rule in it is
 
   <!-- optional: ID
@@ -45,7 +46,26 @@ ROOT = os.environ.get("HARNESS_ROOT") or os.path.dirname(os.path.dirname(os.path
 PROJECT = os.environ.get("HARNESS_PROJECT") or os.path.basename(ROOT)
 ROSTER = os.environ.get("ROSTER_FILE") or os.path.join(ROOT, "agents", "roster.json")
 ROLE_DOCS = os.path.join(ROOT, "docs", "roles")
-LOCAL = os.path.join(ROOT, ".claude", "local")
+
+
+def setting(name):
+    """A setting: the environment, else HARNESS_ENV_FILE, else the project's harness.env (as work-queue.py reads them)."""
+    if os.environ.get(name):
+        return os.environ[name]
+    for path in (os.environ.get("HARNESS_ENV_FILE"), os.path.join(ROOT, "harness.env")):
+        try:
+            for line in open(path) if path else ():
+                m = re.match(r"\s*(?:export\s+)?" + name + r"=(.*)$", line)
+                if m and m.group(1).strip().strip("\"'"):
+                    return m.group(1).strip().strip("\"'")
+        except OSError:
+            pass
+    return ""
+
+
+# Where the rules switched on are written: ROLE_LOCAL_DIR (a project whose agents read their local files somewhere
+# else than the checkout's .claude/local), else .claude/local.
+LOCAL = os.path.expanduser(setting("ROLE_LOCAL_DIR") or os.path.join(ROOT, ".claude", "local"))
 STATE = os.path.join(HOME, ".local", "state", PROJECT, "role-optionals.json")
 ID = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
 HEAD = re.compile(r"^<!-- optional: ([a-z0-9-]+)\s*(-->)?\s*$")
