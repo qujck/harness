@@ -13,6 +13,7 @@ requests: building until one is open, then the code review or the test review, a
 
 work-queue.py is AGENT_WORK_QUEUE_CMD, else this repository's team/work-queue.py; lane-next is AGENT_LANE_NEXT_CMD,
 else team/lane-next.py. Name the component in AGENT_WEB_COMPONENTS (`lanes`) to have the pane."""
+import calendar
 import json
 import os
 import re
@@ -185,7 +186,7 @@ def day_events(since):
                 c = line.rstrip("\n").split("\t")
                 if len(c) > 3 and c[2] in ("developer", "tester") and c[3] not in ("", "-", "none"):
                     try:
-                        at = time.mktime(time.strptime(c[0], "%Y-%m-%dT%H:%M:%SZ")) - time.timezone
+                        at = calendar.timegm(time.strptime(c[0], "%Y-%m-%dT%H:%M:%SZ"))
                     except ValueError:
                         continue
                     add(at, c[3], "started", c[1], f"Started as {c[2]}")

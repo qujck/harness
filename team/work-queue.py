@@ -46,7 +46,7 @@ so nobody hands it out. Only the lane command and the team page's Lanes pane (te
                                                        solid, dashed, dotted or double, how its colour is drawn)
   team/work-queue.py lane drop NAME                    (its open tickets go to the end of Next; Ops, Next and Later stay)
   team/work-queue.py lane assign NAME DEV | unassign NAME DEV   (a developer, by name, on or off the lane)
-  team/work-queue.py lane add NAME ID ["title"] [--at N]       (into the lane's order, at the end unless --at says; 1 is first)
+  team/work-queue.py lane add NAME ID ["title"] [--at N] [--note N]  (into the lane's order, at the end unless --at says; 1 is first)
   team/work-queue.py lane move ID --to NAME [--at N | --before K | --after K]   (to another lane; at the end unless said)
   team/work-queue.py lane reorder ID --at N | --before K | --after K            (its place within its lane)
   team/work-queue.py lane remove ID                    (out of its lane)
@@ -344,6 +344,7 @@ def scripted(cmd, args):
 
 PRIORITIES = ("high", "medium", "low")
 OPS = "Ops"   # the operations lane: always there, high, led by the head of operations
+RESERVED = ("ops", "next", "later")   # the queue's own lanes' names: Next and Later stand in before lanes-migrate makes them
 ICON = re.compile(r"^[a-z][a-z0-9-]*$")
 LEAD_ROLE = re.compile(r"^[a-z][a-z-]*[a-z]$")
 LEAD_NAME = re.compile(r"^[A-Z][A-Za-z0-9_-]*$")   # an agent, as the roster names it
@@ -513,7 +514,7 @@ def takes_anyone(l):
 
 
 def lane_summary(q, l):
-    states = [ticket_state(q, it) for it in l.get("items") or []]
+    states = [ticket_state(q, it) for it in l.get("items") or [] if not it.get("released")]   # released: live, shown apart
     st = staff(q, l)
     if l.get("min") is not None and len(st) < l["min"]:
         state = "below its minimum"
@@ -665,6 +666,8 @@ def lane_change(q, sub, args):
         name = args[0].strip()
         if not name or any(l["name"].lower() == name.lower() for l in q["lanes"]):
             die(f"there is already a lane {name!r}; give another name or use work-queue.py lane edit {name!r}")
+        if name.lower() in RESERVED:
+            die(f"{name} is kept for the queue's own lane; give another name")
         o = options([a for a in args[1:] if a != "--list"], ("icon", "priority", "min", "max", "model", "effort"))
         l = new_lane(name)
         lane_set(l, o)
@@ -681,8 +684,8 @@ def lane_change(q, sub, args):
         if "name" in o:
             if l.get("fixed") or l.get("fallback"):
                 die(f"the {l['name']} lane keeps its name; change its other settings")
-            if not o["name"] or any(x is not l and x["name"].lower() == o["name"].lower() for x in q["lanes"]):
-                die(f"give a new name no other lane has, not {o['name']!r}")
+            if not o["name"] or o["name"].lower() in RESERVED or any(x is not l and x["name"].lower() == o["name"].lower() for x in q["lanes"]):
+                die(f"give a new name no other lane has, not {o['name']!r} (Ops, Next and Later are the queue's own)")
             l["name"] = o.pop("name")
         lane_set(l, o)
         return f"lane {l['name']}: {l['priority']}, min {l['min'] if l['min'] is not None else '-'}, max {l['max'] if l['max'] is not None else '-'}"
@@ -718,7 +721,7 @@ def lane_change(q, sub, args):
         l["agents"].remove(dev)
         return f"{dev} off {l['name']}"
     if sub == "add":
-        need(2, 'add NAME ID ["title"] [--at N]')
+        need(2, 'add NAME ID ["title"] [--at N] [--note N]')
         l, key = lane_named(q, args[0]), args[1]
         if not KEY.match(key):
             die(f"add needs the work's id, as the ledger names it, not {key!r}")
@@ -727,14 +730,14 @@ def lane_change(q, sub, args):
             die(f"{key} is already in the {other['name']} lane; a ticket is in one lane: work-queue.py lane move {key} --to {l['name']!r}")
         rest = args[2:]
         title = rest.pop(0) if rest and not rest[0].startswith("--") else None
-        o = options(rest, ("at",))
+        o = options(rest, ("at", "note"))
         legacy = next((i for name in ("next", "later", "parked") for i in q[name] if i.get("key") == key), None)
         if legacy:
             for name in ("next", "later", "parked"):
                 q[name] = [i for i in q[name] if i.get("key") != key]
         lane_place(l, {"key": key, "title": (title or (legacy or {}).get("title")
                                              or next((i.get("title") for i in q["now"] + q["done"] if i.get("key") == key), None) or key),
-                       "added": int(time.time())}, o.get("at"))
+                       "added": int(time.time()), **({"note": o["note"]} if o.get("note") else {})}, o.get("at"))
         return f"{key} into {l['name']}" + (" (taken out of the queue's own lists)" if legacy else "")
     if sub == "move":
         need(1, "move ID --to NAME [--at N | --before K | --after K]")
@@ -852,8 +855,12 @@ def as_lanes(q, cmd, args):
         to = o.get("list", "next")
         if to not in ("next", "later", "parked"):
             return None
-        out = [["add", fb["later" if to == "later" else "next"], key, args[1]]]
-        return out + ([["hold", key, o.get("note") or "parked"]] if to == "parked" else [])
+        kept = [f"--{k}" for k in ("who", "url", "fix") if o.get(k)]
+        if kept:   # a lane ticket keeps its title and note only: refused, not dropped
+            die(f"Next, Later and Parked are lanes now, and a lane ticket keeps no {', '.join(kept)}; add it without them")
+        if to == "parked":   # the note is why it is parked
+            return [["add", fb["next"], key, args[1]], ["hold", key, o.get("note") or "parked"]]
+        return [["add", fb["later" if to == "later" else "next"], key, args[1], *(["--note", o["note"]] if o.get("note") else [])]]
     if cmd == "move" and len(args) == 2 and args[1] in ("next", "later", "parked"):
         now = next((i for i in q["now"] if i.get("key") == key), None)
         if not lane and now:   # in Now with no lane (started before lanes): into the fallback lane, as it once went to the list

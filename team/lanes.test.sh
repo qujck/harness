@@ -9,7 +9,7 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 T=$(mktemp -d)
 trap 'rm -rf "$T"' EXIT
 HOME="$T" python3 - "$HERE" "$T" <<'EOF'
-import json, os, subprocess, sys
+import json, os, subprocess, sys, time
 here, T = sys.argv[1], sys.argv[2]
 Q = os.path.join(T, "q", "work-queue.json")
 os.makedirs(os.path.dirname(Q))
@@ -138,6 +138,8 @@ expect("live takes a delivered ticket out of its lane, kept as released",
         [i["key"] for i in json.loads(wq("lane", "list", "--json").stdout)[1]["released"]]), (0, [], ["ml-1"]))
 wq("lane", "add", "Mail", "ml-2")
 expect("live of a ticket not delivered is refused", wq("lane", "live", "ml-2").returncode, 1)
+M = next(l for l in json.loads(wq("lane", "list", "--json").stdout) if l["name"] == "Mail")
+expect("  a lane's progress leaves out its released tickets", (M["done"], M["total"]), (0, 1))
 
 # --- the pick
 fresh({"next": [{"key": "nx-1", "title": "N"}], "later": [{"key": "lt-1", "title": "L"}]})
@@ -197,6 +199,9 @@ expect("  a lane's lead is set by role or by name, anything else refused",
        (wq("lane", "edit", "Mail", "--lead", "head-of-operations").returncode, wq("lane", "edit", "Mail", "--lead", "Bruce").returncode,
         wq("lane", "edit", "Mail", "--lead", "not a role!").returncode), (0, 0, 1))
 expect("pick without a name says what to give", wq("lane", "pick").returncode, 1)
+expect("the queue's own lanes' names are kept, before lanes-migrate too",
+       (wq("lane", "new", "Next").returncode, wq("lane", "new", "later").returncode, wq("lane", "new", "OPS").returncode,
+        wq("lane", "edit", "Camp", "--name", "Later").returncode, "Next" in [l["name"] for l in json.load(open(Q))["lanes"]]), (1, 1, 1, 1, False))
 expect("off, pick still reads", wq("lane", "pick", "Kate", "--json", lanes="0").returncode, 0)
 
 # --- lanes-migrate
@@ -225,6 +230,11 @@ wq("drop", "pk-2")
 L = lanes()
 expect("  and move, up and drop work on the lanes", ([i["key"] for i in L["Next"]["items"]], [i["key"] for i in L["Later"]["items"]]),
        (["pk-1", "nx-1"], ["lt-1", "nx-2"]))
+wq("add", "nt-1", "Noted", "--note", "needs design first")
+expect("  add keeps its note on the lane ticket", next(i.get("note") for i in lanes()["Next"]["items"] if i["key"] == "nt-1"), "needs design first")
+r = wq("add", "nt-2", "Linked", "--url", "https://example.com/x")
+expect("  and refuses what a lane ticket cannot keep, rather than drop it",
+       (r.returncode, "--url" in r.stderr, any(i["key"] == "nt-2" for l in lanes().values() for i in l["items"])), (1, True, False))
 wq("lane", "new", "Mail")
 wq("start", "mv-1", "--who", "Tim", "--lane", "Mail")
 r = wq("move", "mv-1", "next")
@@ -277,6 +287,8 @@ r = ln("Tim")
 expect("nothing ready: it stays benched and the lead is told once", ("stays benched" in r.stdout, [t for t, _ in notices()]), (True, ["Lea"]))
 ln("Tim")
 expect("  not twice for the same reason", len(notices()), 1)
+expect("  its notice id starts with the time, so it is not used again once old notices go",
+       abs(int(json.load(open(RQ))["notices"][0]["id"].split("-")[0]) - time.time()) < 120, True)
 fresh()
 wq("lane", "add", "Ops", "op-1")
 wq("lane", "add", "Ops", "op-2")

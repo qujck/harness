@@ -12,7 +12,7 @@ HERE=$(cd "$(dirname "$0")" && pwd)
 T=$(mktemp -d)
 trap 'rm -rf "$T"' EXIT
 HOME="$T" AGENT_WEB_PORT=8999 PYTHONDONTWRITEBYTECODE=1 python3 - "$HERE" "$T" <<'EOF'
-import contextlib, importlib.machinery, importlib.util, io, json, os, sys, threading, urllib.error, urllib.request
+import contextlib, importlib.machinery, importlib.util, io, json, os, sys, threading, time, urllib.error, urllib.request
 here, T = sys.argv[1], sys.argv[2]
 
 fails = 0
@@ -240,6 +240,16 @@ code, said = call(w, "/api/worklanes", "POST", json.dumps({"do": "add", "args": 
 expect("  and a refusal is said back", (code, "no lane 'Nope'" in said), (400, True))
 code, body = call(w, "/api/worklanes/days?days=2")
 expect("  By day reads the queue", (code, json.loads(body)), (200, {"events": []}))
+# a spawn's UTC stamp read as UTC, whatever the box's zone and its summer time (Sydney is on summer time in December)
+at = int(time.time()) - 7200
+open(os.path.join(T, "spawns.tsv"), "w").write(time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(at)) + "\tTim\tdeveloper\tfeat_one\n")
+os.environ.update(AGENT_SPAWN_LOG=os.path.join(T, "spawns.tsv"), TZ="Australia/Sydney")
+time.tzset()
+code, body = call(w, "/api/worklanes/days?days=2")
+os.environ.pop("TZ"); os.environ.pop("AGENT_SPAWN_LOG")
+time.tzset()
+expect("  and a start from the spawn log at its UTC time, in summer time too",
+       [e["at"] for e in json.loads(body)["events"] if e["kind"] == "started"], [at])
 s.shutdown()
 os.environ.pop("AGENT_LANES", None)
 sys.exit(1 if fails else 0)
