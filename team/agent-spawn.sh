@@ -1188,6 +1188,13 @@ if [[ -n "$TICKET" && -n "$RESOLVE_CMD" ]]; then
   esac
 fi
 
+# With lanes on (work-queue.py --help), a developer's ticket is in a lane before it starts: the delivery lead places it
+# first (`work-queue.py lane of` exits 2 for a ticket in none, and says nothing with lanes off).
+if [[ "$ROLE" == developer && -n "$TICKET" ]]; then
+  _lane="$(python3 "$_here/work-queue.py" lane of "$TICKET" 2>&1 >/dev/null)"
+  [[ $? -ne 2 ]] || { printf 'agent-spawn: %s; nothing started.\n' "${_lane#work-queue: }" >&2; exit 1; }
+fi
+
 mapfile -t FREE < <(spawn_free_names "$ROLE")
 if [[ -n "$WANT" ]]; then
   NAME=""; for n in "${FREE[@]}"; do [[ "${n,,}" == "${WANT,,}" ]] && NAME=$n; done

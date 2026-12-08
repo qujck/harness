@@ -2,7 +2,7 @@
 # team/agent-bench.sh — stop a developer's or tester's session once its ticket has merged, or a lead's once it has
 # handed over: onto the bench.
 #
-#   bash team/agent-bench.sh [bench] <Name> [--ticket <id>] [--dry-run] [--by-hand]
+#   bash team/agent-bench.sh [bench] <Name> [--lane | --stay "<reason>"] [--ticket <id>] [--dry-run] [--by-hand]
 #   bash team/agent-bench.sh --self-test
 #
 # The delivery lead's way to shrink the team (docs/roles/delivery-lead.md, "The size of the team"); the
@@ -32,6 +32,16 @@
 # session started by hand from the launch line, its process, and removes its Docker containers with their volumes
 # (team/agent-containers.sh: those labelled agents.owner=<Name>). An agent with no running session is already on
 # the bench, and that is said and exits 0. --dry-run runs every check and stops nothing.
+#
+# THE NEXT TICKET. With --lane, a developer benched (or already on the bench) is then handed to team/lane-next.py, which
+# starts it again under the same name on its lanes' next ticket while lanes are on (the delivery lead's `lanes` rule;
+# work-queue.py --help). --stay "<reason>" benches a developer and starts nothing: the reason, words on one line, is
+# logged with the time, the name and the ticket its lanes had ready (else -) in ~/.local/state/<project>/bench-stays.tsv
+# (AGENT_BENCH_STAYS), and a ready ticket is named first, so the caller sees what is left waiting. --stay is refused for
+# anyone but a developer. With the delivery lead's optional rule `bench-needs-reason` switched on (its
+# `<!-- optional: bench-needs-reason -->` line between the optionals lines of .claude/local/delivery-lead.md), a
+# developer is never benched without one or the other: with lanes on it is handed to lane-next, --lane or not, and
+# with lanes off it is refused without --stay.
 #
 # A leading `bench` is accepted and changes nothing (`agent-spawn.sh bench <Name>` runs this with it dropped).
 #
@@ -71,7 +81,17 @@ LDB="${LDB:-${AGENT_SPAWN_LEDGER:-$(bench_default_ldb)}}"
 SPAWNED_ONLY="${AGENT_BENCH_SPAWNED_ONLY:-0}"
 PRECHECK_CMD="${AGENT_BENCH_PRECHECK_CMD:-}"
 
-USAGE="usage: agent-bench.sh [bench] <Name> [--ticket <id>] [--dry-run] [--by-hand]"
+USAGE='usage: agent-bench.sh [bench] <Name> [--lane | --stay "<reason>"] [--ticket <id>] [--dry-run] [--by-hand]'
+STAYS="${AGENT_BENCH_STAYS:-$HOME/.local/state/${HARNESS_PROJECT}/bench-stays.tsv}"
+LANE_NEXT="${AGENT_LANE_NEXT:-python3 $_here/lane-next.py}"
+
+# Is the delivery lead's optional rule <id> switched on (between the optionals lines of its local file)? $1 -> 0 | 1
+bench_rule_on() { # <id>
+  awk -v want="<!-- optional: $1 -->" '/^<!-- optionals:start/ { b = 1; next } /^<!-- optionals:end -->/ { b = 0 }
+    b && $0 == want { f = 1 } END { exit !f }' "$HARNESS_ROOT/.claude/local/delivery-lead.md" 2>/dev/null
+}
+# Lanes are on: AGENT_LANES from the environment, else the delivery lead's `lanes` rule (as work-queue.py reads them).
+bench_lanes_on() { if [[ -n "${AGENT_LANES+x}" ]]; then [[ "$AGENT_LANES" == 1 ]]; else bench_rule_on lanes; fi; }
 
 # A tmux session's own environment value (agent-spawn.sh's tmux set-environment), or nothing.
 bench_tmux_env() { # <session> <key>
@@ -274,6 +294,40 @@ EOF
   kill -0 "$child" 2>/dev/null && _t "  and the process is gone" alive gone || _t "  and the process is gone" gone gone
   child=""
 
+  # ── THE NEXT TICKET: --lane hands a developer to lane-next, --stay keeps it with a reason, bench-needs-reason ──
+  printf '#!/usr/bin/env bash\nprintf "%%s\\n" "$*" >> "%s/lane.log"; [[ "${2:-}" == --dry-run ]] && echo "would start $1 on feat_next (N) from Mail, its own medium lane"; [[ "${2:-}" == --dry-run ]] || echo "started $1"\n' "$T" > "$T/bin/lane-next"
+  chmod +x "$T/bin/lane-next"
+  lrun() { AGENT_LANE_NEXT="$T/bin/lane-next" AGENT_BENCH_STAYS="$T/stays.tsv" run "$@"; }
+  reset; : > "$T/lane.log"; out="$(lrun Ada --lane)"; rc=$?
+  _t "--lane benches a developer" "$rc" 0
+  _has "  then hands it to lane-next" "$out" "lane    started Ada"
+  reset; : > "$T/lane.log"; out="$(lrun Ada --lane --dry-run)"; rc=$?
+  _has "  a dry run says it would, and runs nothing" "$out|$(cat "$T/lane.log")" "worktree stay.|"
+  : > "$T/lane.log"; out="$(lrun Ben --lane)"; rc=$?
+  _has "  a developer already on the bench is handed over too" "$rc|$out" "0|Ben has no running session"
+  _t "  (lane-next asked for it)" "$(cat "$T/lane.log")" "Ben"
+  reset; out="$(lrun Ada --stay "waiting on the release")"; rc=$?
+  _t "--stay benches a developer and starts nothing" "$rc|$(grep -c '^Ada$' "$T/lane.log")" "0|0"
+  _has "  naming the ticket left waiting" "$out" "feat_next is ready in Ada's lanes and will wait"
+  _has "  and logs the reason" "$(cat "$T/stays.tsv")" $'\tAda\tfeat_next\twaiting on the release'
+  out="$(lrun Ada --stay)"; rc=$?; _t "--stay with no reason is a usage error" "$rc" 2
+  out="$(lrun Ada --stay "")"; rc=$?; _t "  nor empty words" "$rc" 2
+  out="$(lrun Ada --lane --stay "x")"; rc=$?; _t "--lane and --stay together is a usage error" "$rc" 2
+  printf 'Ada\nLea\nVi\n' > "$T/tmux.sessions"
+  out="$(lrun Vi --stay "x" --dry-run)"; rc=$?; _t "--stay is refused for anyone but a developer" "$rc" 1
+  mkdir -p "$T/repo/.claude/local"
+  printf '<!-- optionals:start: x -->\n<!-- optional: bench-needs-reason -->\nrule\n<!-- optionals:end -->\n' > "$T/repo/.claude/local/delivery-lead.md"
+  reset; out="$(AGENT_LANES=0 lrun Ada --dry-run)"; rc=$?
+  _t "bench-needs-reason on, lanes off: a developer with no --stay is refused" "$rc" 1
+  _has "  saying what to give" "$out" "--stay"
+  reset; out="$(AGENT_LANES=0 lrun Ada --stay "no work" --dry-run)"; rc=$?; _t "  and benched with one" "$rc" 0
+  reset; out="$(AGENT_LANES=1 lrun Ada --dry-run)"; rc=$?
+  _has "bench-needs-reason on, lanes on: a developer is handed to lane-next without --lane" "$rc|$out" "0|would bench Ada"
+  _has "  (said)" "$out" ", then lane-next.py Ada"
+  printf 'Ada\nLea\nVi\n' > "$T/tmux.sessions"
+  out="$(AGENT_LANES=0 lrun Vi --dry-run)"; rc=$?; _t "  a lead is benched as before" "$rc" 0
+  rm -rf "$T/repo/.claude"
+
   # ── PROJECT SETTINGS: unset, each is the behaviour above; set, each is shown to bite ──
   _t "the default ledger is a script that exists (it named a team/ledger-db.sh there never was)" \
      "$([[ -r "$(bench_default_ldb | sed 's/^bash //')" ]] && echo exists || echo "missing: $(bench_default_ldb)")" exists
@@ -339,11 +393,15 @@ if selftest_is_flag "${1:-}"; then
 fi
 
 [[ "${1:-}" == bench ]] && shift   # a leading verb (header)
-NAME="" DRY=0 BYHAND=0 TICKET_GIVEN=0 TICKET=""
+NAME="" DRY=0 BYHAND=0 TICKET_GIVEN=0 TICKET="" LANE=0 STAY="" GAVE_STAY=0
 while (( $# )); do
   a=$1; shift
   case "$a" in
     --dry-run) DRY=1 ;;
+    --lane) LANE=1 ;;
+    --stay) (( $# )) && [[ "$1" =~ [[:alnum:]] && "$1" != *$'\n'* && "$1" != -* ]] && (( ! GAVE_STAY )) \
+              || { printf 'agent-bench: --stay needs the reason it stays on the bench, in words on one line\n%s\n' "$USAGE" >&2; exit 2; }
+            GAVE_STAY=1; STAY=$1; shift ;;
     --by-hand) BYHAND=1 ;;
     --ticket) (( $# )) && [[ "$1" =~ ^[A-Za-z0-9_][A-Za-z0-9_.-]*$ ]] && (( ! TICKET_GIVEN )) \
                 || { printf 'agent-bench: --ticket takes one ticket id\n%s\n' "$USAGE" >&2; exit 2; }
@@ -353,6 +411,7 @@ while (( $# )); do
   esac
 done
 [[ -n "$NAME" ]] || { echo "$USAGE" >&2; exit 2; }
+(( LANE && GAVE_STAY )) && { printf 'agent-bench: --lane or --stay, not both\n%s\n' "$USAGE" >&2; exit 2; }
 refuse() { printf 'agent-bench: %s\n' "$*" >&2; exit 1; }
 
 # ── who it is ─────────────────────────────────────────────────────────────────────────────────────────
@@ -362,6 +421,30 @@ ROLE="$(roster_lookup_role "$NAME")"
 [[ "$(roster_lookup_status "$NAME")" == active ]] || refuse "$NAME is retired; a retired name is never started, so there is nothing to bench"
 case "$ROLE" in developer|tester|delivery-lead|head-of-testing) ;;
   *) refuse "$NAME is the $ROLE; only a developer, a tester or a lead is benched" ;; esac
+# --stay is a developer's; with bench-needs-reason on, a developer goes on to its next ticket or says why it stays.
+if (( GAVE_STAY )); then
+  [[ "$ROLE" == developer ]] || refuse "--stay is for a developer; $NAME is the $ROLE, benched without it"
+elif [[ "$ROLE" == developer ]] && bench_rule_on bench-needs-reason; then
+  bench_lanes_on || refuse "$NAME is a developer, and the rule bench-needs-reason is on: start it on its next ticket, or say why it stays with agent-bench.sh $NAME --stay \"<reason>\""
+  LANE=1
+fi
+
+# After the bench (or with nobody to stop): a developer on --lane starts its lanes' next ticket; one on --stay stays,
+# with the reason logged and the ticket its lanes had ready named.
+bench_after() {
+  local ready=""
+  [[ "$ROLE" == developer ]] || return 0
+  if (( LANE )); then
+    $LANE_NEXT "$NAME" 2>&1 | sed 's/^/lane    /'
+  elif (( GAVE_STAY )); then
+    ready="$($LANE_NEXT "$NAME" --dry-run 2>/dev/null | sed -nE "s/^would start $NAME on ([^ ]+) .*/\1/p" | head -1)"
+    [[ -z "$ready" ]] || echo "agent-bench: $ready is ready in $NAME's lanes and will wait; without --stay, $NAME would start on it" >&2
+    mkdir -p "$(dirname "$STAYS")" 2>/dev/null
+    printf '%s\t%s\t%s\t%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$NAME" "${ready:--}" "$STAY" >> "$STAYS" \
+      || echo "agent-bench: could not log the reason in $STAYS" >&2
+    echo "stays   $NAME stays on the bench: $STAY${ready:+ ($ready left waiting)}"
+  fi
+}
 
 SESSION="$(agent_tmux_session "$NAME")"
 TMUX_UP=0; agent_session_tmux_up "$NAME" && TMUX_UP=1
@@ -370,6 +453,7 @@ PID="" STATUS="" STARTED=""
 [[ -n "$REC" ]] && IFS=$'\t' read -r PID STATUS STARTED <<<"$REC"
 if (( ! TMUX_UP )) && [[ -z "$PID" ]]; then
   printf '%s has no running session: already on the bench. Nothing was stopped.\n' "$NAME"
+  (( DRY )) || bench_after
   exit 0
 fi
 
@@ -442,7 +526,8 @@ if (( TMUX_UP )); then WHAT="stop tmux session $SESSION"; else WHAT="stop its se
 CONTS="$(bash "$_here/agent-containers.sh" "$NAME" | cut -f1 | paste -sd' ' -)"
 [[ -z "$CONTS" ]] || WHAT+=", remove its containers ($CONTS)"
 if (( DRY )); then
-  printf 'would bench %s (%s): %s. Roster row, name, identity and worktree stay.\n' "$NAME" "$ROLE" "$WHAT"
+  printf 'would bench %s (%s): %s%s. Roster row, name, identity and worktree stay.\n' "$NAME" "$ROLE" "$WHAT" \
+    "$( [[ "$ROLE" == developer ]] && { (( LANE )) && echo ", then lane-next.py $NAME"; (( GAVE_STAY )) && echo ", then it stays on the bench: $STAY"; } )"
   exit 0
 fi
 if (( TMUX_UP )); then
@@ -456,3 +541,4 @@ _wq="$(python3 "$_here/work-queue.py" unwho "$NAME" 2>&1)" || echo "agent-bench:
 [[ -z "$_wq" ]] || printf 'queue   %s\n' "$_wq"
 printf 'benched %s (%s): %s. Roster row, name, identity and worktree%s stay; agent-spawn.sh starts it again for its next ticket.\n' \
   "$NAME" "$ROLE" "$WHAT" "${WTS:+ ($(paste -sd' ' - <<<"$WTS"))}"
+bench_after

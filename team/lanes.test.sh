@@ -1,0 +1,216 @@
+#!/usr/bin/env bash
+# Tests the work queue's lanes: `team/work-queue.py lane` keeps them, and `lane pick` gives a free developer its next
+# ticket by the lanes' order and priority. Every input is written here; nothing live is read.
+#
+#   bash team/lanes.test.sh
+set -uo pipefail
+
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+T=$(mktemp -d)
+trap 'rm -rf "$T"' EXIT
+HOME="$T" python3 - "$HERE" "$T" <<'EOF'
+import json, os, subprocess, sys
+here, T = sys.argv[1], sys.argv[2]
+Q = os.path.join(T, "q", "work-queue.json")
+os.makedirs(os.path.dirname(Q))
+ROOT = os.path.join(T, "root")
+os.makedirs(os.path.join(ROOT, ".claude", "local"))
+fails = 0
+
+
+def expect(what, got, want):
+    global fails
+    if got == want:
+        print("ok  ", what)
+    else:
+        print("FAIL", what, f"\n     got {got!r}, want {want!r}")
+        fails += 1
+
+
+def env(lanes="1"):
+    e = {k: v for k, v in os.environ.items() if k not in ("AGENT_LANES", "HARNESS_ENV_FILE")}
+    e.update(AGENT_WORK_QUEUE=Q, AGENT_NAME="Lead", HARNESS_ROOT=ROOT)
+    if lanes is not None:
+        e["AGENT_LANES"] = lanes
+    return e
+
+
+def wq(*args, lanes="1"):
+    return subprocess.run([sys.executable, os.path.join(here, "work-queue.py"), *args], capture_output=True, text=True, env=env(lanes))
+
+
+def fresh(q=None):
+    json.dump({"now": [], "next": [], "later": [], "parked": [], "done": [], **(q or {})}, open(Q, "w"))
+
+
+def lanes():
+    return {l["name"]: l for l in json.load(open(Q))["lanes"]}
+
+
+def picked(dev):
+    r = wq("lane", "pick", dev, "--json")
+    p = json.loads(r.stdout) if r.returncode == 0 else r.stderr
+    return (p["key"], p["lane"]) if isinstance(p, dict) else p
+
+
+def err(r):
+    return (r.returncode, r.stderr.strip())
+
+
+# --- on and off
+fresh()
+expect("off: a lane change is refused, naming the rule", (wq("lane", "new", "Mail", lanes=None).returncode,
+       "lanes rule" in wq("lane", "new", "Mail", lanes=None).stderr), (1, True))
+expect("off: lane of says nothing and passes", (wq("lane", "of", "ab-1", lanes=None).returncode, wq("lane", "of", "ab-1", lanes=None).stdout), (0, ""))
+local = os.path.join(ROOT, ".claude", "local", "delivery-lead.md")
+open(local, "w").write("mine\n<!-- optionals:start: ... -->\n<!-- optional: lanes -->\nthe rule\n<!-- optionals:end -->\n")
+expect("the delivery lead's lanes rule switched on turns them on", wq("lane", "new", "Mail", lanes=None).returncode, 0)
+open(local, "w").write("<!-- optionals:start: ... -->\n<!-- optional-off: lanes -->\n<!-- optionals:end -->\n")
+expect("  switched off, they are off", wq("lane", "new", "Other", lanes=None).returncode, 1)
+expect("AGENT_LANES=1 turns them on whatever the rule says", wq("lane", "new", "Other").returncode, 0)
+
+# --- the lanes kept by the command
+fresh()
+wq("lane", "new", "Mail", "--min", "1", "--max", "1")
+L = lanes()
+expect("the Ops lane is always there, high, with an icon", (L["Ops"]["priority"], bool(L["Ops"]["icon"])), ("high", True))
+expect("a new lane is medium unless said, with its limits", (L["Mail"]["priority"], L["Mail"]["min"], L["Mail"]["max"]), ("medium", 1, 1))
+expect("  and a colour of its own; the Ops lane amber", (L["Ops"]["colour"], L["Mail"]["colour"]), ("amber", "teal"))
+expect("a second lane of the same name is refused", wq("lane", "new", "mail").returncode, 1)
+expect("a priority that is not high, medium or low is refused", err(wq("lane", "new", "X", "--priority", "urgent")),
+       (1, "work-queue: --priority takes high, medium or low"))
+expect("a minimum over the maximum is refused", wq("lane", "new", "Y", "--min", "3", "--max", "2").returncode, 1)
+expect("the Ops lane cannot be dropped or renamed",
+       (wq("lane", "drop", "Ops").returncode, wq("lane", "edit", "Ops", "--name", "X").returncode), (1, 1))
+wq("lane", "edit", "Mail", "--icon", "mail", "--model", "opus", "--line", "dashed", "--colour", "rose")
+wq("lane", "edit", "Mail", "--model", "")
+L = lanes()
+expect("edit sets the icon, line and colour, and an empty value clears", (L["Mail"]["icon"], L["Mail"]["line"], L["Mail"]["colour"], L["Mail"]["model"]),
+       ("mail", "dashed", "rose", None))
+expect("assign puts a developer on the lane", (wq("lane", "assign", "Mail", "Tim").returncode, lanes()["Mail"]["agents"]), (0, ["Tim"]))
+expect("  and past its maximum is refused", wq("lane", "assign", "Mail", "Dick").returncode, 1)
+expect("unassign of someone not on it is refused", wq("lane", "unassign", "Mail", "Dick").returncode, 1)
+
+fresh({"next": [{"key": "ab-9", "title": "Nine", "who": "", "note": "", "url": ""}]})
+wq("lane", "new", "Mail")
+wq("lane", "new", "Other")
+expect("add takes an id out of Next into the lane, keeping its title",
+       (wq("lane", "add", "Mail", "ab-9").returncode, lanes()["Mail"]["items"][0]["title"], json.load(open(Q))["next"]), (0, "Nine", []))
+expect("  one not queued is titled with its id", (wq("lane", "add", "Mail", "ab-10").returncode, lanes()["Mail"]["items"][-1]["title"]), (0, "ab-10"))
+expect("an id is in one lane: a second add is refused, naming move", "lane move ab-9" in wq("lane", "add", "Other", "ab-9").stderr, True)
+expect("work-queue add of a lane ticket to Next is refused", wq("add", "ab-9", "Nine", "--next").returncode, 1)
+wq("lane", "add", "Mail", "ab-11", "Eleven", "--at", "1")
+expect("--at puts it in its place", [i["key"] for i in lanes()["Mail"]["items"]], ["ab-11", "ab-9", "ab-10"])
+wq("lane", "reorder", "ab-10", "--before", "ab-11")
+expect("reorder moves it within its lane", [i["key"] for i in lanes()["Mail"]["items"]], ["ab-10", "ab-11", "ab-9"])
+wq("lane", "move", "ab-9", "--to", "Other")
+expect("move takes it to another lane", ([i["key"] for i in lanes()["Mail"]["items"]], [i["key"] for i in lanes()["Other"]["items"]]),
+       (["ab-10", "ab-11"], ["ab-9"]))
+r = wq("lane", "drop", "Other")
+expect("a dropped lane's open tickets go to Next", (r.returncode, "Other" in lanes(), [i["key"] for i in json.load(open(Q))["next"]]), (0, False, ["ab-9"]))
+expect("hold needs a reason", wq("lane", "hold", "ab-10", "").returncode, 1)
+wq("lane", "park", "ab-10", "waits for a decision")
+expect("park is hold", lanes()["Mail"]["items"][0].get("hold"), "waits for a decision")
+wq("lane", "unpark", "ab-10")
+expect("  and unpark release", "hold" in lanes()["Mail"]["items"][0], False)
+wq("lane", "remove", "ab-11")
+expect("remove takes it out of its lane", [i["key"] for i in lanes()["Mail"]["items"]], ["ab-10"])
+
+# --- start and done with lanes
+fresh()
+wq("lane", "new", "Mail")
+expect("start of an id in no lane is refused with exit 2", wq("start", "ml-1", "--who", "Tim").returncode, 2)
+r = wq("start", "ml-1", "--who", "Tim", "--lane", "Mail")
+expect("  --lane puts it in that lane first", (r.returncode, [i["key"] for i in lanes()["Mail"]["items"]]), (0, ["ml-1"]))
+expect("lane of names its lane", (wq("lane", "of", "ml-1").stdout.strip(), wq("lane", "of", "ml-2").returncode), ("Mail", 2))
+wq("done", "ml-1", "--fix", "the fix")
+expect("done marks a lane ticket delivered", bool(lanes()["Mail"]["items"][0].get("delivered")), True)
+wq("start", "ml-1", "--who", "Tim")
+expect("  and starting it again (more work) clears that", lanes()["Mail"]["items"][0].get("delivered"), None)
+wq("done", "ml-1")
+expect("live takes a delivered ticket out of its lane, kept as released",
+       (wq("lane", "live", "ml-1").returncode, json.loads(wq("lane", "list", "--json").stdout)[1]["items"],
+        [i["key"] for i in json.loads(wq("lane", "list", "--json").stdout)[1]["released"]]), (0, [], ["ml-1"]))
+wq("lane", "add", "Mail", "ml-2")
+expect("live of a ticket not delivered is refused", wq("lane", "live", "ml-2").returncode, 1)
+
+# --- the pick
+fresh({"next": [{"key": "nx-1", "title": "N"}], "later": [{"key": "lt-1", "title": "L"}]})
+wq("lane", "new", "Mail")
+for k in ("ml-1", "ml-2", "ml-3"):
+    wq("lane", "add", "Mail", k)
+wq("lane", "assign", "Mail", "Tim")
+expect("a free developer takes its own lane's first ticket", picked("Tim"), ("ml-1", "Mail"))
+expect("one with no lane takes from Next", picked("Dick"), ("nx-1", "Next"))
+wq("start", "ml-1", "--who", "Tim")
+expect("  one in Now is skipped", picked("Tim"), ("ml-2", "Mail"))
+wq("lane", "hold", "ml-2", "not yet")
+expect("a held ticket is skipped", picked("Tim"), ("ml-3", "Mail"))
+wq("lane", "release", "ml-2")
+wq("lane", "after", "ml-2", "ml-1")
+expect("a ticket after one not delivered is skipped", picked("Tim"), ("ml-3", "Mail"))
+wq("done", "ml-1")
+expect("  and is ready once that one is delivered", picked("Tim"), ("ml-2", "Mail"))
+wq("lane", "wait-owner", "ml-2", "a yes on the design")
+r = json.loads(wq("lane", "pick", "Tim", "--json").stdout)
+expect("a ticket waiting on the owner is skipped, and reported for the lead to chase",
+       (r["key"], [c["key"] for c in r["chase"]]), ("ml-3", ["ml-2"]))
+wq("lane", "unwait", "ml-2")
+wq("lane", "new", "Hot", "--priority", "high", "--max", "1")
+wq("lane", "add", "Hot", "hi-1")
+expect("a ready ticket in a high lane comes before its own medium lane", picked("Tim"), ("hi-1", "Hot"))
+wq("lane", "assign", "Hot", "Kate")
+expect("  unless the high lane is at its maximum", picked("Tim"), ("ml-2", "Mail"))
+expect("  but its own developer still takes it", picked("Kate"), ("hi-1", "Hot"))
+wq("lane", "new", "Camp", "--min", "1")
+wq("lane", "add", "Camp", "ca-1")
+expect("a developer with no lane takes from a lane below its minimum", picked("Dick"), ("ca-1", "Camp"))
+wq("lane", "new", "Mail2")
+wq("lane", "add", "Mail2", "m2-1")
+wq("lane", "assign", "Mail2", "Tim")
+expect("several of its own at the same priority with a ticket ready: it asks the lead",
+       "ask the lead" in json.loads(wq("lane", "pick", "Tim", "--json").stdout)["why"], True)
+L = {l["name"]: l for l in json.loads(wq("lane", "list", "--json").stdout)}
+expect("list: before lanes-migrate, Next and Later stand in", (L["Next"].get("standin"), L["Later"]["priority"]), (True, "low"))
+expect("  the high lane first, the fallbacks last", [l["name"] for l in json.loads(wq("lane", "list", "--json").stdout)][:2], ["Ops", "Hot"])
+expect("  Camp is below its minimum", L["Camp"]["state"], "below its minimum")
+expect("the Ops lane's lead is the head of operations, every other lane's the delivery lead", (L["Ops"]["lead"], L["Mail"]["lead"]),
+       ("head-of-operations", "delivery-lead"))
+expect("  a lane's lead is set by role or by name, anything else refused",
+       (wq("lane", "edit", "Mail", "--lead", "head-of-operations").returncode, wq("lane", "edit", "Mail", "--lead", "Bruce").returncode,
+        wq("lane", "edit", "Mail", "--lead", "not a role!").returncode), (0, 0, 1))
+expect("pick without a name says what to give", wq("lane", "pick").returncode, 1)
+expect("off, pick still reads", wq("lane", "pick", "Kate", "--json", lanes="0").returncode, 0)
+
+# --- lanes-migrate
+fresh({"next": [{"key": "nx-1", "title": "N", "note": "kept"}], "later": [{"key": "lt-1", "title": "L"}],
+       "parked": [{"key": "pk-1", "title": "P", "note": "on ice"}]})
+before = open(Q).read()
+r = wq("lanes-migrate", "--dry-run")
+expect("lanes-migrate --dry-run says what would move and writes nothing", ("nx-1" in r.stdout, open(Q).read() == before), (True, True))
+wq("lanes-migrate")
+L = lanes()
+expect("lanes-migrate makes the Next and Later lanes from the lists, notes kept",
+       ([i["key"] for i in L["Next"]["items"]], L["Next"]["items"][0].get("note"), [i["key"] for i in L["Later"]["items"]]),
+       (["nx-1", "pk-1"], "kept", ["lt-1"]))
+expect("  a Parked one held in Next with its note", L["Next"]["items"][1].get("hold"), "on ice")
+expect("  as fallbacks that cannot be renamed or take developers",
+       (wq("lane", "edit", "Next", "--name", "X").returncode, wq("lane", "assign", "Next", "Tim").returncode), (1, 1))
+expect("a second run moves nothing", wq("lanes-migrate").stdout.strip(), "nothing to move")
+wq("add", "nx-2", "Two")
+wq("add", "pk-2", "Parked", "--parked", "--note", "later on")
+L = lanes()
+expect("after lanes-migrate, add puts it in the Next lane, --parked held with its note",
+       ([i["key"] for i in L["Next"]["items"]], L["Next"]["items"][-1].get("hold")), (["nx-1", "pk-1", "nx-2", "pk-2"], "later on"))
+wq("move", "nx-2", "later")
+wq("up", "pk-1")
+wq("drop", "pk-2")
+L = lanes()
+expect("  and move, up and drop work on the lanes", ([i["key"] for i in L["Next"]["items"]], [i["key"] for i in L["Later"]["items"]]),
+       (["pk-1", "nx-1"], ["lt-1", "nx-2"]))
+
+sys.exit(1 if fails else 0)
+EOF
+rc=$?
+[ "$rc" -eq 0 ] && echo "all passed" || echo "FAILED"
+exit "$rc"

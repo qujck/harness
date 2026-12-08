@@ -14,7 +14,9 @@
 # ~/.local/state/<project>/bench-due), so a later pass benches the same people even after their sessions change.
 #
 # A PASS does nothing until `ledger-db.sh ticket-row <id>` reads archived, wont_do or passing (what
-# feature-ticket.sh release accepts), then runs team/agent-bench.sh on each one still due. agent-bench.sh's own checks
+# feature-ticket.sh release accepts), then runs team/agent-bench.sh on each one still due: a developer with --lane while
+# lanes are on (the delivery lead's `lanes` rule, or AGENT_LANES=1), so it starts again at once on its lanes' next
+# ticket (team/lane-next.py), and with lanes off with --stay, the ticket's finish its reason. agent-bench.sh's own checks
 # (no claim held, not mid-turn, a clean worktree, a session entry written) decide when each goes, so a pass that
 # benches nobody is tried again: an agent finishing its last turn is benched on a later pass. One pass runs at a time
 # (<state>/<id>.lock).
@@ -63,6 +65,13 @@ due_holders() { # <id>
   return 0
 }
 
+# Lanes are on: AGENT_LANES from the environment, else the delivery lead's `lanes` rule switched on in its local file.
+due_lanes_on() {
+  if [[ -n "${AGENT_LANES+x}" ]]; then [[ "$AGENT_LANES" == 1 ]]; return; fi
+  awk '/^<!-- optionals:start/ { b = 1; next } /^<!-- optionals:end -->/ { b = 0 } b && $0 == "<!-- optional: lanes -->" { f = 1 }
+    END { exit !f }' "$HARNESS_ROOT/.claude/local/delivery-lead.md" 2>/dev/null
+}
+
 # One pass: bench whoever is still due once the ledger says the ticket is done.
 due_pass() { # <id>
   local id="$1" due="$STATE/$1" st left="" n
@@ -74,7 +83,11 @@ due_pass() { # <id>
   fi
   while IFS= read -r n; do
     [[ -n "$n" ]] || continue
-    if $BENCH "$n" >/dev/null 2>&1; then echo "agent-bench-due: benched $n ($id is $st)"
+    next=()
+    if [[ "$(roster_lookup_role "$n")" == developer ]]; then
+      if due_lanes_on; then next=(--lane); else next=(--stay "$id is $st; lanes are off, so no next ticket was started"); fi
+    fi
+    if out="$($BENCH "$n" "${next[@]}" 2>&1)"; then echo "agent-bench-due: benched $n ($id is $st)"; grep '^lane ' <<<"$out"
     else left+="$n"$'\n'; fi
   done < "$due"
   printf '%s' "$left" > "$due"
@@ -118,6 +131,7 @@ EOF
   cat > "$T/bin/bench" <<EOF
 #!/usr/bin/env bash
 printf '%s\n' "\$1" >> "$T/benched"
+printf '%s\n' "\$*" >> "$T/bench.args"
 ! grep -qxF -- "\$1" "$T/refuse" 2>/dev/null
 EOF
   chmod +x "$T/bin/tmux" "$T/bin/ledger" "$T/bin/bench"
@@ -141,6 +155,11 @@ EOF
   out="$(run feat_x --check)"; rc=$?
   _t "the next pass benches the rest" "$rc" 0
   _t "  and asks only for the one left" "$(cat "$T/benched")" "Tess"
+  _t "lanes off: a developer is benched with --stay, a tester with nothing more" "$(grep -E '^(Ada|Tess)' "$T/bench.args" | sort -u)" \
+     $'Ada --stay feat_x is archived; lanes are off, so no next ticket was started\nTess'
+  : > "$T/bench.args"; printf 'Ada\n' > "$T/state/feat_x"
+  out="$(AGENT_LANES=1 run feat_x --check)"; rc=$?
+  _t "lanes on: a developer is benched with --lane" "$rc|$(cat "$T/bench.args")" "0|Ada --lane"
   touch "$T/ledger.down"; printf 'Ada\n' > "$T/state/feat_x"
   out="$(run feat_x --check)"; rc=$?
   _t "a ledger it cannot read is an error, not done" "$rc" 1
