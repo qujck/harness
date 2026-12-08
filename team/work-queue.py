@@ -88,6 +88,15 @@ between the optionals lines of .claude/local/delivery-lead.md, which the Roles p
 the environment (AGENT_LANES=0 turns them off whatever the rule says). Off, `lane list`, `lane of` and `lane pick`
 still read, and every other lane command and lanes-migrate refuse.
 
+THE LEDGER drives the lanes while AGENT_TICKET_LOOKUP_CMD is set (the environment, else HARNESS_ENV_FILE, else
+harness.env): a command run under bash with ids as its arguments, printing one line per id, in order,
+ID<tab>LEDGER ID<tab>NUMBER<tab>STATUS<tab>TITLE (the ledger id empty for no such ticket), exit 2 when it cannot tell.
+Read live on every list and pick: each ticket shows its number and the ledger's title; one whose status is in
+AGENT_TICKET_FINISHED (default archived,wont_do), unless the lane delivered it, is gone from its lane and never picked;
+one with no row is "not in the ledger" and never picked. `lane add` refuses a ticket the ledger has not got, or has
+finished, and takes its number (lane add Next 7693); the lane commands take the number too. A ledger that cannot be read
+leaves the lanes as the queue holds them, and says so on stderr. Unset: the queue's own keys and titles, as before.
+
 ID is the work's id, as the ledger names it (a ticket's slug, or a key such as ABC-123). The queue is
 $AGENT_WORK_QUEUE (the environment, else HARNESS_ENV_FILE, else harness.env, as the page reads it), else
 ~/.local/state/<project>/work-queue.json:
@@ -106,6 +115,7 @@ import getpass
 import json
 import os
 import re
+import subprocess
 import sys
 import tempfile
 import time
@@ -134,6 +144,50 @@ def setting(name):
 PROJECT = setting("HARNESS_PROJECT") or os.path.basename(ROOT)
 QUEUE = os.path.expanduser(setting("AGENT_WORK_QUEUE") or os.path.join(HOME, ".local/state", PROJECT, "work-queue.json"))
 KEY = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.#/-]{0,254}$")
+LOOKUP = setting("AGENT_TICKET_LOOKUP_CMD")
+FINISHED = {s.strip() for s in (setting("AGENT_TICKET_FINISHED") or "archived,wont_do").split(",") if s.strip()}
+_ledger = {}
+_unread = []
+
+
+def ledger(keys):
+    """What the ledger says of each key, read live: {key: {"id", "ref", "status", "title"}}, {} for a key with no row.
+    None while AGENT_TICKET_LOOKUP_CMD is unset, False when the ledger cannot be read (said once, on stderr). The command
+    runs under bash with the keys as its arguments and HARNESS_ROOT set, printing one line per key, in order:
+    KEY<tab>ID<tab>NUMBER<tab>STATUS<tab>TITLE, the ID empty when there is no such ticket; exit 2 when it cannot tell.
+    Read once per run, for every key asked."""
+    if not LOOKUP:
+        return None
+    if _unread:
+        return False
+    want = [k for k in dict.fromkeys(keys) if k and k not in _ledger]
+    if want:
+        why = None
+        try:
+            r = subprocess.run(["bash", "-c", LOOKUP + ' "$@"', "ticket-lookup", *want], capture_output=True, text=True,
+                               timeout=20, env={**os.environ, "HARNESS_ROOT": ROOT})
+            rows = [line.split("\t", 4) for line in r.stdout.splitlines() if line]
+            if r.returncode not in (0, 1):
+                why = (r.stderr.strip().splitlines() or [f"exit {r.returncode}"])[-1]
+            elif len(rows) != len(want) or any(len(c) < 5 or c[0] != k for c, k in zip(rows, want)):
+                why = "its answer did not match the keys asked"
+        except (OSError, subprocess.TimeoutExpired) as e:
+            why = str(e)
+        if why:
+            _unread.append(why)
+            print(f"work-queue: the ledger could not be read, so the lanes are as the queue holds them: {why}", file=sys.stderr)
+            return False
+        for c in rows:
+            _ledger[c[0]] = {"id": c[1], "ref": c[2], "status": c[3], "title": c[4]} if c[1] else {}
+    return _ledger
+
+
+def row(key):
+    """The ledger's row for one key (as ledger()); None when the ledger is not asked or cannot tell."""
+    got = ledger([key])
+    return got.get(key) if got else None
+
+
 LISTS = ("now", "next", "later", "parked", "done")
 DONE_DAYS = 14
 
@@ -423,6 +477,11 @@ def ticket_state(q, it):
         return "done"
     if in_now(q, key):
         return "doing"
+    r = row(key)
+    if r == {}:
+        return "not in the ledger"
+    if r and r["status"] in FINISHED:
+        return "finished"
     if it.get("hold"):
         return f"held: {it['hold']}"
     if it.get("after") and not delivered(q, it["after"]) and known(q, it["after"]):   # one the queue no longer has was delivered
@@ -480,9 +539,11 @@ def pick(q, dev):
     chase = []
     lanes = [l for l in q["lanes"] if not l.get("fallback")]
     own = [l for l in lanes if dev in (l.get("agents") or [])]
+    ledger([it.get("key") for l in q["lanes"] + fallback_lanes(q) for it in l.get("items") or []])   # one read for all
 
     def found(l, it, why):
-        return {"key": it["key"], "title": it.get("title", ""), "lane": l["name"], "why": why, "chase": chase}
+        return {"key": it["key"], "title": (row(it["key"]) or {}).get("title") or it.get("title", ""), "lane": l["name"],
+                "why": why, "chase": chase}
     for prio in PRIORITIES:
         mine = [(l, it) for l in own if l["priority"] == prio for it in [first_ready(q, l, chase)] if it]
         if len(mine) > 1:
@@ -515,7 +576,8 @@ def takes_anyone(l):
 
 
 def lane_summary(q, l):
-    states = [ticket_state(q, it) for it in l.get("items") or [] if not it.get("released")]   # released: live, shown apart
+    states = [s for it in l.get("items") or [] if not it.get("released")   # released: live, shown apart
+              for s in [ticket_state(q, it)] if s != "finished"]                  # finished in the ledger: gone from it
     st = staff(q, l)
     if l.get("min") is not None and len(st) < l["min"]:
         state = "below its minimum"
@@ -583,7 +645,17 @@ def lane_place(l, item, at, before=None, after=None):
         items.insert(min(n, len(items) + 1) - 1, item)
 
 
+def by_number(q, key):
+    """The key a ticket is queued under, given its ledger number (7693 or #7693) while the ledger is asked; else as given."""
+    if re.fullmatch(r"#?\d{1,9}", key) and not lane_of(q, key) and not where(q, key):
+        r = row(key)
+        if r:
+            return r["id"]
+    return key
+
+
 def lane_ticket(q, key):
+    key = by_number(q, key)
     l = lane_of(q, key)
     if l is None:
         die(f"{key} is in no lane; put it in one with work-queue.py lane add NAME {key}")
@@ -596,12 +668,17 @@ def lane_list(q):
     out = []
     standins = [l for l in fallback_lanes(q) if l.get("standin")]
     fill_colours([*q["lanes"], *standins])   # as the next change gives them
-    for l in sorted(q["lanes"], key=lambda l: (bool(l.get("fallback")), PRIORITIES.index(l["priority"]))) + standins:
+    lanes = sorted(q["lanes"], key=lambda l: (bool(l.get("fallback")), PRIORITIES.index(l["priority"]))) + standins
+    ledger([it.get("key") for l in lanes for it in l.get("items") or []] + [i.get("key") for i in q["now"] + q["done"]])
+
+    def shown(it):   # the ledger's number and title, when it has the ticket
+        r = row(it.get("key")) or {}
+        return {**it, **ticket_facts(q, it), **({"ref": r["ref"], "title": r["title"] or it.get("title", "")} if r else {})}
+    for l in lanes:
         gone = sorted((it for it in l.get("items") or [] if it.get("released")), key=lambda it: -it["released"])
         summary = lane_summary(q, l)
-        items = [it for it in l.get("items") or [] if not it.get("released")]
-        out.append({**l, **summary, "items": [{**it, **ticket_facts(q, it)} for it in items],
-                    "released": [{**it, **ticket_facts(q, it)} for it in gone]})
+        items = [x for x in map(shown, (it for it in l.get("items") or [] if not it.get("released"))) if x["state"] != "finished"]
+        out.append({**l, **summary, "items": items, "released": list(map(shown, gone))})
     return out
 
 
@@ -635,7 +712,7 @@ def lane_cmd(args):
                   f"  {', '.join(filter(None, ['all developers' if l['anyone'] else '', *(l.get('agents') or [])])) or 'nobody'}"
                   f"  {l['done']} of {l['total']} done{', ' + l['state'] if l['state'] else ''}  (lead: {l['lead']})")
             for it in l["items"]:
-                print(f"  {it['key']}  {it.get('title', '')}  [{it['state']}]")
+                print(f"  {'#' + it['ref'] if it.get('ref') else it['key']}  {it.get('title', '')}  [{it['state']}]")
         return
     if sub == "pick":
         if not args or args[0].startswith("--"):
@@ -723,9 +800,16 @@ def lane_change(q, sub, args):
         return f"{dev} off {l['name']}"
     if sub == "add":
         need(2, 'add NAME ID ["title"] [--at N] [--note N]')
-        l, key = lane_named(q, args[0]), args[1]
+        l, key = lane_named(q, args[0]), args[1].lstrip("#") if re.fullmatch(r"#\d{1,9}", args[1]) else args[1]
         if not KEY.match(key):
             die(f"add needs the work's id, as the ledger names it, not {key!r}")
+        r = row(key)
+        if r == {}:
+            die(f"the ledger has no ticket {key}: a lane holds the ledger's tickets (raise it first)")
+        if r:
+            if r["status"] in FINISHED:
+                die(f"#{r['ref'] or r['id']} is {r['status']} in the ledger: nothing to do in a lane")
+            key = r["id"]
         other = lane_of(q, key)
         if other:
             die(f"{key} is already in the {other['name']} lane; a ticket is in one lane: work-queue.py lane move {key} --to {l['name']!r}")
@@ -736,10 +820,10 @@ def lane_change(q, sub, args):
         if legacy:
             for name in ("next", "later", "parked"):
                 q[name] = [i for i in q[name] if i.get("key") != key]
-        lane_place(l, {"key": key, "title": (title or (legacy or {}).get("title")
+        lane_place(l, {"key": key, "title": ((r or {}).get("title") or title or (legacy or {}).get("title")
                                              or next((i.get("title") for i in q["now"] + q["done"] if i.get("key") == key), None) or key),
                        "added": int(time.time()), **({"note": o["note"]} if o.get("note") else {})}, o.get("at"))
-        return f"{key} into {l['name']}" + (" (taken out of the queue's own lists)" if legacy else "")
+        return f"{'#' + r['ref'] if r and r['ref'] else key} into {l['name']}" + (" (taken out of the queue's own lists)" if legacy else "")
     if sub == "move":
         need(1, "move ID --to NAME [--at N | --before K | --after K]")
         key = args[0]

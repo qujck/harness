@@ -85,7 +85,10 @@ const wlAgo = t => { if (!t) return ""; const m = Math.max(0, Math.round((Date.n
 const wlDay = t => t ? new Date(t * 1000).toLocaleDateString("en-GB", {day: "numeric", month: "short"}) : "";
 const wlUrl = (d, k) => d.site ? `${d.site}/browse/${encodeURIComponent(k)}` : "";
 // a ticket's key, plain: a click on its card opens the Work pane's ticket card
-const wlKey = (d, k) => `<span class="wlkey">${esc(k)}</span>`;
+// A ticket is named by its ledger number when the ledger was read (AGENT_TICKET_LOOKUP_CMD), its queue key on hover.
+const wlRef = k => { for (const l of wlLanes()) { const i = [...l.items || [], ...l.released || []].find(x => x.key === k); if (i) return i.ref || ""; } return ""; };
+const wlName = k => { const r = wlRef(k); return r ? "#" + r : k; };
+const wlKey = (d, k) => `<span class="wlkey" title="${esc(k)}">${esc(wlName(k))}</span>`;
 // A lane's icon: one of the page's own subject icons, or one of these drawn for lanes in the same style (16 by 16, a
 // 1.4 stroke): communication, IT, people and the like. The page's control icons (close, arrows, play, ...) are not offered.
 const WL_ICON = Object.fromEntries(Object.entries({
@@ -186,7 +189,8 @@ function wlBlock(it) {
   const s = it.state || "";
   if (s.startsWith("held: ")) return {icon: MENU_ICON.car, why: "Parked: " + s.slice(6)};
   if (s.startsWith("waiting on the owner")) return {icon: MENU_ICON.clock, why: "Waits on you" + (s.includes(":") ? ": " + s.split(":").slice(1).join(":").trim() : "")};
-  if (s.startsWith("after ")) return {icon: MENU_ICON.link, why: "After " + s.slice(6)};
+  if (s.startsWith("after ")) return {icon: MENU_ICON.link, why: "After " + wlName(s.slice(6))};
+  if (s === "not in the ledger") return {icon: MENU_ICON.close, why: "Not in the ledger: raise it, or take it out of the lane"};
   return null;
 }
 function wlParts(l) {
@@ -242,6 +246,7 @@ function wlCard(d, it, you, stage, lane = "") {
 }
 // A due row's key is quiet, so its title leads; a key such as ABC-123 shows its project prefix quieter still.
 function wlDueKey(d, key) {
+  if (wlRef(key)) return `<span class="wldkey" title="${esc(key)}" aria-label="${esc(wlName(key))}">${esc(wlName(key))}</span>`;
   const m = key.match(/^([A-Za-z][A-Za-z0-9]*)-(\d+)$/), body = m ? `<span class="wlpfx">${esc(m[1])}-</span>${esc(m[2])}` : esc(key);
   return `<span class="wldkey" title="${esc(key)}" aria-label="${esc(key)}">${body}</span>`;
 }
@@ -262,7 +267,7 @@ function wlRow(d, l, p, it, tools) {
 }
 // a due ticket as a small raised card: its type, full key and type's name on top, then two lines of title
 function wlDCard(d, l, p, it, tools) {
-  const b = wlBlock(it), nx = p.next?.key === it.key, key = `<span class="wlck">${esc(it.key)}</span>`;
+  const b = wlBlock(it), nx = p.next?.key === it.key, key = `<span class="wlck" title="${esc(it.key)}">${esc(wlName(it.key))}</span>`;
   return `<div class="wldcard wldr${nx ? " wlnx" : ""}${b ? " wlblk" : ""}" style="${wlPc(it)}" tabindex="0"${tools ? ` draggable="true"` : ""} data-key="${esc(it.key)}" data-lane="${esc(l.name)}">
     <div class="wlmeta">${b ? `<span class="wlbi">${b.icon}</span>` : wlGlyph(it)}${key}${it.type ? `<span class="wlty">${esc(it.type)}</span>` : ""}${nx ? `<span class="wltag">NEXT</span>` : ""}${wlQAge(it)}</div>
     <div class="wlt2" title="${esc(it.title)}">${esc(it.title)}</div>
