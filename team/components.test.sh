@@ -2,7 +2,7 @@
 # Tests the team page's components (see "components" in lib/agents_web.py): none named, the page is the one it ships;
 # each named folder's routes, state, roster, feed, page values, css, js and themes join the page's, in order; a bare name
 # resolves in team/components unless AGENT_WEB_COMPONENTS_DIR says otherwise; and the shipped win98, spectrum, xp, vista, win81 and tomb themes
-# load, their css scoped to their theme, and the shipped roles pane loads. Every other component is written here and served on a free port of 127.0.0.1;
+# load, their css scoped to their theme, and the shipped roles and lanes panes load. Every other component is written here and served on a free port of 127.0.0.1;
 # nothing live is read.
 #
 #   bash team/components.test.sh
@@ -217,5 +217,30 @@ expect("  every rule of its css applies only under its theme", loose, [])
 w, err = load("roles", os.path.join(here, "components"))
 expect("the shipped roles component loads with its state, its route and its pane",
        (err, "roles" in w.COMPONENT_STATE, "/api/roles" in w.COMPONENT_POST, "COMPONENT_PANES.roles" in w.PAGE), ("", True, True, True))
+# the repo's Lanes pane: it loads, adds the worklanes field and its routes; off, it says so; on, an edit from the pane is
+# one work-queue.py lane command on the queue, and the By day view reads it back
+os.environ.update(AGENT_WORK_QUEUE=os.path.join(T, "lanes-wq.json"), AGENT_LANE_NEXT_CMD="true", AGENT_REVIEW_QUEUE=os.path.join(T, "none.json"))
+os.environ.pop("AGENT_LANES", None)
+w, err = load("lanes", os.path.join(here, "components"))
+w.ROOT = T   # no delivery lead's local file here: lanes are off
+expect("the shipped lanes component loads with its state, its routes and its pane",
+       (err, "worklanes" in w.COMPONENT_STATE, "/api/worklanes" in w.COMPONENT_POST, "/api/worklanes/days" in w.COMPONENT_GET,
+        "COMPONENT_PANES.worklanes" in w.PAGE), ("", True, True, True, True))
+expect("  off, its state says so", w.COMPONENT_STATE["worklanes"](), {"off": True, "lanes": []})
+os.environ["AGENT_LANES"] = "1"
+w.ROOT = os.path.dirname(here)   # team/work-queue.py
+s = serve(w)
+code, said = call(w, "/api/worklanes", "POST", json.dumps({"do": "new", "args": ["Mail"]}).encode())
+code2, _ = call(w, "/api/worklanes", "POST", json.dumps({"do": "add", "args": ["Mail", "feat_one", "the first"]}).encode())
+lanes = {l["name"]: l for l in w.COMPONENT_STATE["worklanes"]()["lanes"]}
+expect("  on, an edit is a lane command on the queue", (code, code2, [i["key"] for i in lanes["Mail"]["items"]]), (200, 200, ["feat_one"]))
+code, said = call(w, "/api/worklanes", "POST", json.dumps({"do": "frob", "args": []}).encode())
+expect("  a command it does not take is refused", code, 400)
+code, said = call(w, "/api/worklanes", "POST", json.dumps({"do": "add", "args": ["Nope", "feat_two"]}).encode())
+expect("  and a refusal is said back", (code, "no lane 'Nope'" in said), (400, True))
+code, body = call(w, "/api/worklanes/days?days=2")
+expect("  By day reads the queue", (code, json.loads(body)), (200, {"events": []}))
+s.shutdown()
+os.environ.pop("AGENT_LANES", None)
 sys.exit(1 if fails else 0)
 EOF

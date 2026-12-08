@@ -1,0 +1,355 @@
+/* The Lanes pane: every lane at once. Columns share the pane's width (170px at the least), each a head of four short
+   rows, Done folded to a line, Doing as small cards and Due, in a sunken well, as the next three cards and then
+   striped one-line rows filling what is left. The page's own colours and type scale, so every theme restyles it; it
+   adds the key colour, the developer blue, the issue types' colours (--wlty-*) and its layers: the pane's ground,
+   the Due well, the lanes' and cards' shadows and the stripe. */
+.worklanes,.wlph{--wlkey:var(--hl-n);--wldev:#58a6ff;--wlfs:var(--fs,1);
+  --wlground:#05070a;--wlwell:#0a0d12;--wlraise:0 0 0 1px #ffffff0f,0 6px 18px -8px #000000cc;--wlcardsh:0 1px 0 #ffffff0a inset,0 1px 3px #00000080;--wlzebra:#ffffff07;
+  --wlty-bug:var(--red);--wlty-story:var(--green);--wlty-task:var(--wlkey);--wlty-other:var(--mute);--wlty-none:var(--mute)}
+:root.light :is(.worklanes,.wlph){--wldev:#0969da;
+  --wlground:#eceff3;--wlwell:#f4f6f9;--wlraise:0 1px 2px #0000000d,0 4px 14px -6px #0000001f;--wlcardsh:0 1px 2px #00000014,0 0 0 1px #0000000d;--wlzebra:#00000006}
+.worklanes{background:var(--wlground)}
+.worklanes svg{flex:none}
+.worklanes .thead .wlsum b{color:var(--text);font-weight:650}
+.worklanes .thead .wlsp{flex:1}
+.worklanes .thead{padding-right:40px}
+.worklanes .wlbtn{display:inline-flex;align-items:center;gap:4px;height:22px;padding:0 8px;border-radius:var(--r-s);border:1px solid var(--line2);background:var(--soft);color:var(--text2);font:inherit;font-size:calc(var(--t-s)*var(--wlfs));font-weight:400;cursor:pointer}
+.worklanes .wlbtn:hover{background:var(--track);color:var(--text)}
+.worklanes .wlbtn svg{width:12px;height:12px}
+.worklanes .wlbtn.wlprim{border-color:color-mix(in srgb,var(--wlkey) 45%,transparent);color:var(--wlkey);font-weight:650}
+.worklanes .wlib{display:inline-grid;place-items:center;width:22px;height:22px;padding:0;border:0;border-radius:var(--r-s);background:transparent;color:var(--mute);cursor:pointer}
+.worklanes .wlib:hover,.worklanes .wlib:focus-visible{background:var(--track);color:var(--text)}
+.worklanes .wlib svg{width:13px;height:13px}
+.worklanes :is(button,[role=button],.wldr):focus-visible{outline:2px solid var(--wlkey);outline-offset:-2px}
+.worklanes .wlsaid{display:flex;align-items:center;gap:6px;margin:0 8px 6px;padding:4px 4px 4px 8px;border-radius:var(--r-s);background:color-mix(in srgb,var(--red) 12%,transparent);color:var(--red);font-size:calc(var(--t-s)*var(--wlfs))}
+.worklanes .wlsaid .wlib{margin-left:auto;color:var(--red)}
+
+.worklanes .wlcols{flex:1;min-height:0;display:flex;gap:6px;padding:0 8px 8px;overflow-x:auto;overflow-y:hidden}
+.worklanes .wlcol{container-type:inline-size;flex:1 1 0;min-width:170px;display:flex;flex-direction:column;min-height:0;background:var(--card1);border:1px solid var(--line);border-radius:var(--r-m);overflow:hidden;position:relative;font-size:calc(var(--t-m)*var(--wlfs));color:var(--text)}
+.worklanes .wlcol:not(.wlfb){box-shadow:var(--wlraise);border-color:transparent}
+.worklanes .wlcol.wlfb{background:color-mix(in srgb,var(--card1) 45%,transparent);border-style:dashed;border-color:var(--line2)}
+.worklanes .wlcol[data-lc]{border-top:var(--lw,3px) var(--ls,solid) var(--wlprio);border-bottom:var(--lw,3px) var(--ls,solid) var(--wlprio)}   /* the lane's colour, top and bottom, in its line, curving with its corners */
+.worklanes .wlrail{flex:0 0 34px;min-width:34px;align-items:center;gap:8px;padding:10px 0;font:inherit;color:var(--text);cursor:pointer}
+.worklanes .wlrail:hover{background:var(--track)}
+.worklanes .wlrch{display:grid;color:var(--mute)}
+.worklanes .wlrch svg{width:14px;height:14px}
+.worklanes .wlvn{writing-mode:vertical-rl;transform:rotate(180deg);font-weight:650;font-size:calc(var(--t-m)*var(--wlfs));white-space:nowrap}
+.worklanes .wlvs{writing-mode:vertical-rl;transform:rotate(180deg);font-size:calc(var(--t-xs)*var(--wlfs));color:var(--mute);letter-spacing:.04em;text-transform:uppercase}
+
+/* the lane's head: name, source, people and state, progress */
+.worklanes .wllh{flex:none;display:grid;gap:4px;padding:9px 9px 7px;border-bottom:1px solid var(--line)}
+:is(.worklanes,.wlph) .wlr1{display:flex;align-items:center;gap:5px;min-width:0}
+:is(.worklanes,.wlph) .wlnm{flex:1;min-width:0;font-weight:650;font-size:calc(var(--t-l)*var(--wlfs));white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+:is(.worklanes,.wlph) .wlico{background:transparent;display:inline-grid;place-items:center;width:16px;height:16px;font-style:normal;color:var(--text2);flex:none}
+:is(.worklanes,.wlph) .wlico svg{width:14px;height:14px}
+:is(.worklanes,.wlph) .wlini{background:transparent;display:inline-grid;place-items:center;width:16px;height:16px;border-radius:50%;border:1px solid var(--faint);font-size:9px;font-weight:650;font-style:normal;color:var(--text2);flex:none}
+:is(.worklanes,.wlph) .wlprio{display:inline-flex;gap:1.5px;align-items:flex-end;height:11px;flex:none}
+:is(.worklanes,.wlph) .wlprio i{width:3px;background:var(--line2);border-radius:1px}
+:is(.worklanes,.wlph) .wlprio i:nth-child(1){height:5px}
+:is(.worklanes,.wlph) .wlprio i:nth-child(2){height:8px}
+:is(.worklanes,.wlph) .wlprio i:nth-child(3){height:11px}
+:is(.worklanes,.wlph) .wlpr-high i{background:var(--amber)}
+:is(.worklanes,.wlph) .wlpr-medium i:nth-child(-n+2){background:var(--text2)}
+:is(.worklanes,.wlph) .wlpr-low i:nth-child(1){background:var(--mute)}
+.worklanes .wlr1 .wlib{width:20px;height:20px;margin:-2px -3px -2px 0}
+:is(.worklanes,.wlph) .wlr2{display:flex;align-items:center;gap:5px;min-width:0;white-space:nowrap;font-size:calc(var(--t-s)*var(--wlfs));color:var(--mute)}
+:is(.worklanes,.wlph) .wlsrc{display:inline-flex;align-items:center;gap:5px;min-width:0;overflow:hidden;text-overflow:ellipsis}
+/* each row's leading icon sits in the lane icon's 16px column, centred under it */
+:is(.worklanes,.wlph) .wlsrc svg{flex:none;width:12px;height:12px;margin:0 2px}
+:is(.worklanes,.wlph) .wlr3{display:flex;align-items:center;gap:6px;min-width:0;font-size:calc(var(--t-s)*var(--wlfs));color:var(--text2)}
+:is(.worklanes,.wlph) .wlwho{flex:1;display:inline-flex;align-items:center;gap:5px;min-width:0;overflow:hidden;white-space:nowrap}
+:is(.worklanes,.wlph) .wlwho svg{flex:none;width:13px;height:13px;margin:0 1.5px;color:var(--mute)}
+/* in a narrow lane the limits give way before the names do */
+:is(.worklanes,.wlph) .wlnames{flex:0 1 auto;overflow:hidden;text-overflow:ellipsis;min-width:0}
+:is(.worklanes,.wlph) .wlnobody{color:var(--mute)}
+:is(.worklanes,.wlph) .wllim{flex:none;padding:0 5px;border-radius:999px;white-space:nowrap;font:calc(var(--t-xs)*var(--wlfs)) var(--mono);color:var(--mute);background:color-mix(in srgb,var(--mute) 14%,transparent)}
+:is(.worklanes,.wlph) .wllim.wlshort{color:var(--amber);background:color-mix(in srgb,var(--amber) 15%,transparent)}
+:is(.worklanes,.wlph) .wlpill{display:inline-flex;align-items:center;gap:4px;flex:none;height:17px;padding:0 6px;border-radius:9px;font-size:calc(var(--t-xs)*var(--wlfs));font-weight:650;white-space:nowrap;color:var(--mute);background:var(--track)}
+:is(.worklanes,.wlph) .wlpill i{width:6px;height:6px;border-radius:50%;background:currentColor}
+:is(.worklanes,.wlph) .wlpill.wlgo{color:var(--green);background:color-mix(in srgb,var(--green) 13%,transparent)}
+:is(.worklanes,.wlph) .wlpill.wlwarn{color:var(--amber);background:color-mix(in srgb,var(--amber) 15%,transparent)}
+:is(.worklanes,.wlph) .wlprog{display:flex;align-items:center;gap:6px;font:calc(var(--t-xs)*var(--wlfs)) var(--mono);color:var(--mute)}
+:is(.worklanes,.wlph) .wltr{flex:1;display:flex;height:4px;border-radius:2px;background:var(--track);overflow:hidden}
+:is(.worklanes,.wlph) .wltr i{display:block;height:100%}
+:is(.worklanes,.wlph) .wltr .wld{background:var(--green)}
+:is(.worklanes,.wlph) .wltr .wlg{background:var(--wldev)}
+
+/* keys, titles and people, as the Work pane draws them */
+:is(.worklanes,.wlph) .wlkey{flex:none;font:650 calc(var(--t-s)*var(--wlfs)) var(--mono);color:var(--wlkey);text-decoration:none}
+:is(.worklanes,.wlph) .wlttl{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--text)}
+:is(.worklanes,.wlph) .wlav{flex:none;display:grid;place-items:center;width:18px;height:18px;border-radius:50%;overflow:hidden;font-size:9px;font-weight:650;color:var(--ownerfg);background:var(--c,var(--wldev));box-shadow:0 0 0 1.5px var(--card1),0 0 0 2.5px var(--c,var(--wldev))}
+:is(.worklanes,.wlph) .wlav img{width:100%;height:100%;object-fit:cover}
+:is(.worklanes,.wlph) .wlav.wlnone{background:transparent;color:var(--amber);box-shadow:none;border:1px dashed var(--amber)}
+
+/* Done, folded to one line */
+.worklanes .wldone{flex:none;display:flex;align-items:center;gap:6px;height:24px;padding:0 9px;border-bottom:1px solid var(--line);white-space:nowrap;overflow:hidden;font-size:calc(var(--t-s)*var(--wlfs));color:var(--mute);cursor:pointer}
+.worklanes .wldone:hover{background:var(--track)}
+.worklanes .wldone > svg{width:13px;height:13px;color:var(--green)}
+.worklanes .wldone b{color:var(--text2);font-weight:650}
+.worklanes .wlchev{margin-left:auto;display:grid}
+.worklanes .wlchev svg{width:12px;height:12px}
+.worklanes .wldone.on .wlchev{transform:rotate(180deg)}
+.worklanes .wlsf{cursor:pointer}
+.worklanes .wlsf{gap:8px}
+.worklanes .wlsf .wlsp{flex:1;margin-right:-8px}
+.worklanes .wlsf .wlchev{margin-left:0;color:var(--faint)}
+/* a heading's capitals sit above the middle of its line, its chevron lifted to match */
+.worklanes .wlsh > .wlchev{position:relative;top:-2px}
+.worklanes .wlsf[aria-expanded="true"] .wlchev{transform:rotate(180deg)}
+.worklanes .wlsf:hover{color:var(--text2)}
+.worklanes .wldue.wlshut{flex:none}
+.worklanes .wldue.wlshut :is(.wladd,.wldl){display:none}
+.worklanes .wldonelist{flex:none;padding:2px 3px 4px;border-bottom:1px solid var(--line)}
+.worklanes .wldn{display:grid;grid-template-columns:auto 1fr auto;gap:0 5px;align-items:center;padding:2px 6px;font-size:calc(var(--t-s)*var(--wlfs))}
+.worklanes .wldn .wlday{font:calc(var(--t-xs)*var(--wlfs)) var(--mono);color:var(--mute)}
+.worklanes .wldn .wlfix{grid-column:1/4;color:var(--mute);font-size:calc(var(--t-xs)*var(--wlfs));white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+
+/* section headers, as the Work pane's */
+:is(.worklanes,.wlph) .wlsec{flex:none;padding:6px 9px 0}
+.worklanes .wldue .wlsec{padding-bottom:5px}
+:is(.worklanes,.wlph) .wlsh{display:flex;align-items:center;gap:6px;height:18px;font-size:calc(var(--t-xs)*var(--wlfs));font-weight:650;letter-spacing:.07em;text-transform:uppercase;color:var(--mute)}
+:is(.worklanes,.wlph) .wlsh .wlc{font-family:var(--mono);letter-spacing:0;color:var(--wlkey)}
+:is(.worklanes,.wlph) .wlsh .wlblkn{margin-left:auto;display:inline-flex;align-items:center;gap:4px;font-weight:400;letter-spacing:0;text-transform:none;color:var(--amber)}
+:is(.worklanes,.wlph) .wlsh .wlblkn svg{width:12px;height:12px}
+.worklanes .wlsh .wlblkn{flex:none;height:18px;padding:0 7px 0 5px;border-radius:9px;background:color-mix(in srgb,var(--amber) 16%,transparent);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--amber) 55%,transparent);font-weight:650;cursor:pointer}
+.worklanes .wlsh .wlblkn svg{width:13px;height:13px;stroke-width:2}
+.worklanes .wlsh .wlblkn:hover{background:color-mix(in srgb,var(--amber) 28%,transparent)}
+.worklanes .wlsh .wlblkn.on{background:var(--amber);box-shadow:none;color:var(--bg)}
+
+/* Doing, as small cards */
+.worklanes .wldoing{flex:none;display:grid;gap:4px;padding:4px 9px 2px}
+.worklanes .wldc{display:grid;gap:3px;padding:5px 6px;border:1px solid var(--line);border-radius:var(--r-s);background:var(--card2)}
+.worklanes .wltop{display:flex;align-items:center;gap:5px;min-width:0}
+.worklanes .wltop .wlttl{flex:1}
+.worklanes .wlstep{display:flex;align-items:center;gap:6px;min-width:0;font-size:calc(var(--t-xs)*var(--wlfs));color:var(--mute)}
+.worklanes .wlstep .wlav{margin:2.5px}   /* its ring is drawn outside it: room for the ring, so the card's gaps are even round it */
+.worklanes .wlsn{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.worklanes .wlsn b{color:var(--text2);font-weight:650}
+.worklanes .wlsn b.wlun{color:var(--amber)}
+.worklanes .wlage{margin-left:auto;font-family:var(--mono)}
+.worklanes .wlsd{display:flex;gap:2px}
+.worklanes .wlsd i{flex:1;display:flex;justify-content:center;padding:2px 0;color:var(--mute);opacity:.35}   /* each stage as its drawing alone */
+.worklanes .wlsd i svg{width:13px;height:13px}
+.worklanes .wlsd i:is(.on,.at){opacity:1}
+.worklanes .wlsd i.on{color:color-mix(in srgb,var(--sc,var(--wldev)) 80%,transparent)}
+.worklanes .wlsd i.at{color:var(--sc,var(--wldev))}
+
+/* Due, one line each, filling what is left of the column */
+.worklanes .wldue{flex:1 0 auto;display:flex;flex-direction:column;margin-top:6px;background:var(--wlwell);border-top:1px solid var(--line)}
+.worklanes .wlfb .wldue{background:transparent}
+.worklanes .wldl{padding:2px 9px 4px}
+:is(.worklanes,.wlph) .wldr{display:grid;grid-template-columns:12px auto 1fr auto;gap:0 5px;align-items:center;height:22px;padding:0 4px;position:relative;border-radius:var(--r-xs)}
+:is(.worklanes,.wlph) :is(.wlq,.wlpopen) .wldr:nth-child(even){background:var(--wlzebra)}
+:is(.worklanes,.wlph) :is(.wldr,.wlqh)[hidden]{display:none}
+:is(.worklanes,.wlph) .wldr:hover,:is(.worklanes,.wlph) .wldr:focus-within{background:var(--track)}
+/* the title leads; the key is a quiet monospace number that lights up on hover */
+:is(.worklanes,.wlph) .wldr .wlttl{font-size:calc(var(--t-s)*var(--wlfs));font-weight:400;color:var(--text2)}
+:is(.worklanes,.wlph) .wldkey{flex:none;font:calc(var(--t-xs)*var(--wlfs)) var(--mono);font-variant-numeric:tabular-nums;color:var(--mute);text-decoration:none}
+:is(.worklanes,.wlph) .wldkey .wlpfx{color:var(--text2);font-weight:650}
+:is(.worklanes,.wlph) .wldr:is(:hover,:focus-within) :is(.wldkey,.wldkey .wlpfx){color:var(--wlkey)}
+:is(.worklanes,.wlph) .wlno{display:grid;place-items:center;color:var(--faint)}
+:is(.worklanes,.wlph) .wlnx{background:color-mix(in srgb,var(--amber) 10%,transparent)}
+:is(.worklanes,.wlph) .wlnx .wlno{color:var(--amber)}
+:is(.worklanes,.wlph) .wlnx .wlno svg{width:10px;height:10px}
+:is(.worklanes,.wlph) .wlnx .wlttl{font-weight:650}
+:is(.worklanes,.wlph) .wltag{margin-left:4px;padding:0 3px;border:1px solid color-mix(in srgb,var(--amber) 45%,transparent);border-radius:3px;font-size:9px;font-weight:650;letter-spacing:.06em;color:var(--amber)}
+:is(.worklanes,.wlph) .wlblk{height:auto;padding-block:3px}
+:is(.worklanes,.wlph) .wlblk .wlno{color:var(--amber)}
+:is(.worklanes,.wlph) .wlblk .wlno svg{width:12px;height:12px}
+:is(.worklanes,.wlph) .wlblk .wlttl{color:var(--mute)}
+:is(.worklanes,.wlph) .wlwhy{grid-column:2/5;font-size:calc(var(--t-xs)*var(--wlfs));color:var(--amber);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.worklanes .wltools{position:absolute;right:2px;top:1px;display:none;gap:1px;background:var(--card1);border-radius:var(--r-s);box-shadow:0 0 0 1px var(--line2)}
+.worklanes .wldr:hover .wltools,.worklanes .wldr:focus-within .wltools{display:flex}
+
+/* the issue type, its age, and the next three as raised cards above the striped queue */
+:is(.worklanes,.wlph) .wltg{display:grid;place-items:center;color:var(--pc);font-style:normal}
+:is(.worklanes,.wlph) .wltg svg{width:10px;height:10px}
+:is(.worklanes,.wlph) .wlqa{font:calc(var(--t-xs)*var(--wlfs)) var(--mono);font-variant-numeric:tabular-nums;color:var(--faint);padding-left:2px}
+:is(.worklanes,.wlph) .wlqa.wlstale{color:var(--mute);font-weight:650}
+.worklanes .wllegend{display:inline-flex;gap:8px;margin-right:6px;font-size:calc(var(--t-xs)*var(--wlfs));color:var(--mute)}
+.worklanes .wllegend span{display:inline-flex;align-items:center;gap:3px}
+.worklanes .wlupn{display:grid;gap:5px;padding-bottom:4px}
+.worklanes .wldr.wldcard{display:grid;grid-template-columns:none;gap:1px;height:auto;padding:4px 7px 5px 8px;background:var(--card1);border-radius:var(--r-s);box-shadow:var(--wlcardsh);border-left:3px solid var(--pc)}
+.worklanes .wldr.wldcard:is(:hover,:focus-within){background:color-mix(in srgb,var(--card1) 92%,var(--pc))}
+.worklanes .wldcard.wlnx{box-shadow:var(--wlcardsh),0 0 0 1.5px var(--amber)}
+.worklanes .wlmeta{display:flex;align-items:center;gap:5px;height:15px;min-width:0}
+.worklanes .wlmeta .wlqa{margin-left:auto;flex:none}
+.worklanes .wlmeta :is(.wlck,.wltag,.wlty){flex:none}
+.worklanes .wlck{font:650 calc(var(--t-xs)*var(--wlfs)) var(--mono);color:var(--pc);text-decoration:none;white-space:nowrap}
+.worklanes .wlty{font-size:9px;font-weight:650;letter-spacing:.05em;text-transform:uppercase;color:var(--pc)}
+.worklanes .wlmeta .wltag{margin-left:0}
+.worklanes .wlbi{display:grid;color:var(--amber)}
+.worklanes .wlbi svg{width:11px;height:11px}
+.worklanes .wlt2{font-size:calc(var(--t-m)*var(--wlfs));line-height:1.3;color:var(--text);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.worklanes .wlnx .wlt2{font-weight:650}
+.worklanes .wlblk .wlt2{color:var(--mute)}
+.worklanes .wldcard .wlwhy{grid-column:auto}
+.worklanes .wlqh{display:flex;align-items:center;gap:6px;height:20px;padding:0 2px;font-size:calc(var(--t-xs)*var(--wlfs));font-weight:650;letter-spacing:.07em;text-transform:uppercase;color:var(--mute)}
+.worklanes .wlqh .wlc{font-family:var(--mono);letter-spacing:0;color:var(--wlkey)}
+.worklanes .wlqh::after{content:"";flex:1;height:1px;background:var(--line2)}
+.worklanes .wltools .wlib{width:20px;height:20px}
+.worklanes .wltools .wlib svg{width:12px;height:12px}
+.worklanes .wltools .wlib[data-on]{color:var(--amber)}
+.worklanes .wlgrip{cursor:grab}
+/* under its head a lane scrolls as one: faded at an edge with more past it, and a button there to jump to that end */
+.worklanes .wlscr{flex:1;min-height:0;position:relative;display:flex;flex-direction:column}
+.worklanes .wlbody{flex:1;min-height:0;display:flex;flex-direction:column;overflow-y:auto;overflow-anchor:none;scrollbar-width:none;--wlft:0px;--wlfb:0px;
+  -webkit-mask-image:linear-gradient(to bottom,transparent 0,#000 var(--wlft),#000 calc(100% - var(--wlfb)),transparent 100%);
+  mask-image:linear-gradient(to bottom,transparent 0,#000 var(--wlft),#000 calc(100% - var(--wlfb)),transparent 100%)}
+.worklanes .wlbody::-webkit-scrollbar{display:none}   /* no scrollbar to narrow a lane that runs over: its fades and jumps say there is more */
+.worklanes .wlscr.ftop .wlbody{--wlft:28px}
+.worklanes .wlscr.fbot .wlbody{--wlfb:28px}
+.worklanes .wljump{position:absolute;right:10px;z-index:2;width:22px;height:22px;border-radius:50%;background:var(--card2);border:1px solid var(--line2);box-shadow:0 1px 4px rgb(0 0 0/.25);opacity:0;pointer-events:none;transition:opacity .15s}
+.worklanes .wljump.wlup{top:4px}
+.worklanes .wljump.wldn2{bottom:4px}
+.worklanes .wlscr.ftop .wljump.wlup,.worklanes .wlscr.fbot .wljump.wldn2{opacity:1;pointer-events:auto}
+.worklanes .wljump svg{width:12px;height:12px}
+.worklanes .wladd{display:flex;align-items:center;gap:4px;height:24px;margin:4px 9px 2px;padding:0 0 0 6px;border:1px dashed var(--line2);border-radius:var(--r-s);color:var(--faint);box-sizing:border-box;flex:none}
+.worklanes .wladd svg{width:12px;height:12px;flex:none}
+.worklanes .wladd:focus-within{border-style:solid;border-color:var(--wlkey)}
+.worklanes :is(.wldr,.wldc)[draggable]{cursor:grab}
+.worklanes .wlcol.wldrop{box-shadow:inset 0 0 0 2px var(--wlkey)}
+
+/* popovers: a lane's settings, the new lane and the reasons asked for */
+.worklanes .wlpop{position:absolute;z-index:5;overflow-y:auto;left:6px;top:96px;width:270px;max-width:calc(100% - 12px);box-sizing:border-box;display:grid;grid-template-columns:minmax(0,1fr);gap:6px;padding:8px;border:1px solid var(--line2);border-radius:var(--r-m);background:var(--box);box-shadow:0 8px 24px -8px #00000080;font-size:calc(var(--t-s)*var(--wlfs));color:var(--text2)}
+.worklanes > .wlpop.wlnew{left:auto;right:10px;top:40px}
+.worklanes .wlpop :is(label,.wlrow2 label){min-width:0}
+.worklanes .wlseg{flex-wrap:wrap}
+.wlph .wlr1 .wlib{display:none}
+.worklanes .wlpop label{display:grid;gap:3px}
+.worklanes .wlnmrow{display:flex;align-items:flex-end;gap:4px}   /* the name, and the bin that removes the lane on its right */
+.worklanes .wlnmrow > label{flex:1;min-width:0}
+.worklanes .wlnmrow > .wlib{flex:none;width:24px;height:24px;color:var(--mute)}
+.worklanes .wlnmrow > .wlib:hover{color:var(--red,#e5484d)}
+.worklanes .wlnewb{padding:0 6px}
+.worklanes .wlpop .wlfl{color:var(--text2)}
+.worklanes .wlin,.worklanes .wladdin{width:100%;height:24px;padding:0 6px;border:1px solid var(--line2);border-radius:var(--r-s);background:var(--box);color:var(--text);font:inherit;font-size:calc(var(--t-s)*var(--wlfs));box-sizing:border-box;color-scheme:inherit}
+.worklanes .wladdin{height:22px;border:0;background:transparent}
+.worklanes .wlin:focus{outline:1px solid var(--wlkey);outline-offset:-1px}
+.worklanes .wladdin:focus{outline:0}
+.worklanes .wlrow2{display:flex;gap:6px}
+.worklanes .wlrow2 label{flex:1}
+.worklanes .wlicons{display:grid;grid-template-columns:repeat(auto-fill,22px);gap:2px}
+.worklanes .wlicons button{display:grid;place-items:center;width:22px;height:22px;padding:0;border:0;border-radius:var(--r-s);background:transparent;color:var(--text);cursor:pointer}
+.worklanes .wlicons button:hover{background:var(--track)}
+.worklanes .wlicons button.on{outline:1px solid var(--line2);background:var(--track)}
+.worklanes .wlswatch{display:flex;flex-wrap:wrap;gap:5px}
+.worklanes .wlswatch button{width:18px;height:18px;padding:0;border:0;border-radius:50%;background:var(--sw);cursor:pointer;box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--text) 15%,transparent)}
+.worklanes .wlswatch button.wlnoc{background:linear-gradient(135deg,transparent 45%,var(--mute) 45% 55%,transparent 55%);box-shadow:inset 0 0 0 1px var(--line2)}
+.worklanes .wlswatch button.on{outline:2px solid var(--text);outline-offset:1.5px}
+.worklanes .wllines button i{display:block;width:22px;height:0;border-top:var(--lw) var(--ls) var(--sw)}   /* each line drawn in the lane's colour */
+.worklanes .wlicons svg{width:14px;height:14px}
+.worklanes .wlseg{display:inline-flex;border:1px solid var(--line2);border-radius:var(--r-s);overflow:hidden;width:max-content}
+.worklanes .wlseg button{height:22px;padding:0 8px;border:0;background:transparent;color:var(--text2);font:inherit;cursor:pointer}
+.worklanes .wlseg button + button{border-left:1px solid var(--line2)}
+.worklanes .wlseg button.on{background:var(--track);color:var(--text);font-weight:650}
+.worklanes .wlpickbtn{display:inline-flex;align-items:center;gap:6px;width:max-content;height:26px;padding:0 9px;border:1px solid var(--line2);border-radius:var(--r-s);background:transparent;color:var(--text);font:inherit;cursor:pointer}
+.worklanes .wlpickbtn:hover{background:var(--track)}
+.worklanes .wlpickbtn svg{width:12px;height:12px}
+.worklanes .wlpickbtn .face{width:18px;height:18px;flex:none;border-radius:50%;border-width:1px}
+.worklanes .wldevs{width:auto;max-width:100%;min-width:0;justify-self:start;gap:0}
+.worklanes .wldevs .face + .face{margin-left:-5px}
+.worklanes .wldevs span{margin:0 6px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.worklanes .wlacts{display:flex;gap:6px;justify-content:flex-end}
+
+/* the phone's Lanes tab: a card per lane */
+.wlph{display:flex;flex-direction:column;gap:8px;padding:0 12px 12px}
+.wlph .wlphh{display:flex;align-items:baseline;gap:8px;padding:8px 2px 0}
+.wlph .wlphh b{font-size:calc(var(--t-xxl)*var(--wlfs));font-weight:650}
+.wlph .wlsum{font:calc(var(--t-m)*var(--wlfs)) var(--mono);color:var(--mute)}
+.wlph .wlsum b{color:var(--text);font-size:inherit;font-weight:650}
+.wlph .wlpcs{display:grid;gap:8px}
+.wlph .wlpc{position:relative;overflow:hidden;background:var(--card1);border:1px solid var(--line);border-radius:12px;color:var(--text);cursor:pointer}
+.wlph .wlpc::before{content:"";position:absolute;inset:0 auto 0 0;width:3px;background:var(--wlprio,transparent)}
+
+.wlph .wlpc.wlfb{background:transparent;border-style:dashed;border-color:var(--line2)}
+.wlph .wlplh{display:grid;gap:5px;padding:10px 12px}
+.wlph .wlplh .wlnm{font-size:calc(14px*var(--wlfs))}
+.wlph .wlplh :is(.wlr2,.wlr3){font-size:calc(var(--t-m)*var(--wlfs))}
+.wlph .wlph1{display:flex;align-items:center;gap:6px;padding:8px 12px}
+.wlph .wlpl{display:flex;align-items:center;gap:6px;min-width:0;padding:7px 12px;border-top:1px solid var(--line);font-size:calc(var(--t-m)*var(--wlfs))}
+.wlph .wlpl .wlttl{flex:1}
+.wlph .wllbl{flex:none;width:38px;font-size:9px;font-weight:650;letter-spacing:.07em;text-transform:uppercase;color:var(--mute)}
+.wlph .wlplnx .wllbl{color:var(--amber)}
+.wlph .wlplst :is(.wllbl,.wlttl){color:var(--amber)}
+.wlph .wlpopen{padding:4px 6px 8px;border-top:1px solid var(--line)}
+.wlph .wlpopen .wldr{height:30px;font-size:calc(13px*var(--wlfs))}
+.wlph .wlpopen .wldr.wlblk{height:auto}
+.wlph .wlsaid{color:var(--red)}
+.worklanes:not(.wlph) :is(.wldr,.wldc,.wldn)[data-key]{cursor:pointer}
+.worklanes:not(.wlph) :is(.wldc,.wldn)[data-key]:hover{background:color-mix(in srgb,var(--track) 60%,var(--card2))}
+/* the Work pane's strip of stages under a lane's progress bar: a drawing and a count each, underlined in its role's colour
+   when any ticket is at it, amber at the owner's own stage; the stage Doing is narrowed to is shaded */
+.worklanes .wlstg{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:3px;margin-top:8px}
+.worklanes .wlsc{display:flex;align-items:center;justify-content:center;gap:3px;min-width:0;padding:3px 0 4px;border:0;border-bottom:3px solid var(--track);border-radius:3px 3px 0 0;background:none;color:var(--mute);font:inherit;cursor:pointer}
+.worklanes .wlsc svg{flex:none;width:14px;height:14px}
+.worklanes .wlsc b{font:650 calc(var(--t-xs)*var(--wlfs)) var(--mono)}
+.worklanes .wlsc:not(.z){color:var(--sc,var(--pn));border-bottom-color:var(--sc,var(--pn))}
+.worklanes .wlsc:not(.z) b{color:var(--text)}
+.worklanes .wlsc.you{color:var(--amber);border-bottom-color:var(--amber)}
+.worklanes .wlsc:hover{background:var(--soft)}
+.worklanes .wlsc.on{background:var(--track)}
+.worklanes .wlyoun{margin-left:auto;font-weight:500;letter-spacing:0;text-transform:none;color:var(--amber)}
+.worklanes .wldc.wlyou{border-color:var(--amber);box-shadow:inset 0 0 0 1px var(--amber)}
+/* Released: as Done, quieter, its days as small headings */
+.worklanes .wlrel{color:var(--mute)}
+.worklanes .wlrelday{padding:6px 6px 2px;font-size:calc(var(--t-xs)*var(--wlfs));font-weight:650;color:var(--mute)}
+
+/* a narrow lane's blocked count is its sign and number, the word in its title, and a card's issue type is its
+   coloured sign alone, so the key, NEXT and the age stay whole */
+@container (max-width:240px){.worklanes .wlsh .wlbw,.worklanes .wlmeta .wlty{display:none}}
+.worklanes .wlbtn.wlwarn{color:var(--red);border-color:color-mix(in srgb,var(--red) 50%,var(--line2))}
+.worklanes .wldropq{color:var(--text2);line-height:1.35}
+.worklanes .wlform .wlbtn svg{width:12px;height:12px}
+/* By agent: a row for each ticket, its lane's name over its first, its lane's colour down its left; a column for each
+   agent on one, its face at the head; a symbol where an agent has the ticket */
+.worklanes .wlviews{margin-left:10px;font-size:calc(var(--t-s)*var(--wlfs,1))}
+.worklanes .wlviews b{padding:1px 9px;cursor:pointer;font-weight:500}
+.worklanes .wlagent{flex:1;min-height:0;overflow:auto;padding:4px 2px 8px}
+.worklanes .wlakey{display:flex;flex-wrap:wrap;gap:14px;color:var(--mute);font-size:var(--t-xs);margin:0 0 10px 2px}
+.worklanes .wlakey > span{display:inline-flex;gap:4px;align-items:center}
+.worklanes .wlagrid{display:grid;width:100%;box-sizing:border-box;column-gap:0;row-gap:0;align-items:stretch;--wlgl:color-mix(in srgb,var(--line) 70%,transparent);background:var(--card1);border-radius:var(--r-m);padding:10px 12px;box-shadow:var(--wlraise)}
+.worklanes .wlaf{display:flex;justify-content:center;padding-bottom:6px}
+.worklanes .wlaf .face{width:20px!important;height:20px!important;border-radius:50%;box-shadow:0 0 0 1.5px var(--pc)}
+.worklanes :is(.wlaf,.wldwho,.wlafree) .face::after{display:none}   /* the role colour is the ring, not the tile's bar along its foot */   /* the size of the faces on a thread in the threads list */
+.worklanes .wlah{grid-column:1/-1;border-bottom:1px solid var(--wlgl);font-size:10px;letter-spacing:.06em;text-transform:uppercase;color:var(--mute);font-weight:650;padding:8px 2px 2px}
+.worklanes .wlar{display:flex;gap:8px;align-items:center;min-width:0;padding:5px 10px 5px 8px;cursor:pointer;font-size:var(--t-s);border-left:var(--lw,3px) var(--ls,solid) var(--lc,transparent);box-shadow:inset 0 -1px var(--wlgl)}   /* a grid row like the agents' cells, its lane's line down its left (the row line a shadow, so no bottom border mitres the lane line short) */
+.worklanes .wlar:hover{background:var(--track)}
+.worklanes .wlar b{font:600 var(--t-xs) var(--mono);flex:none}
+.worklanes .wlar .wlarst{margin-left:auto;flex:none;display:inline-flex;gap:4px;align-items:center;font:600 var(--t-xs) var(--sans,inherit);font-style:normal;color:var(--mute);padding:1px 7px;border-radius:9px;background:var(--track)}   /* Released or Done, at the row's end */
+.worklanes .wlar .wlarst.rel{color:var(--green)} .worklanes .wlar .wlarst svg{width:11px;height:11px}
+.worklanes .wlar span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.worklanes .wlac{display:flex;justify-content:center;align-items:center;border-left:1px solid var(--wlgl);border-bottom:1px solid var(--wlgl)}   /* faint grid lines between the agents and the tickets */
+.worklanes .wlsym{display:inline-grid;place-items:center} .worklanes .wlsym svg{width:12px;height:12px}
+.worklanes .wlsym.on{color:var(--green)} .worklanes .wlsym.wait{color:var(--amber)} .worklanes .wlsym.past{color:var(--mute)} .worklanes .wlsym.stale{color:var(--red)}
+.worklanes .wlafree{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:10px 2px 0;color:var(--mute);font-size:var(--t-xs)}
+.worklanes .wlafree > span{display:inline-flex;gap:4px;align-items:center}
+.worklanes .wlafree .face{width:18px!important;height:18px!important;border-radius:50%;box-shadow:0 0 0 1.5px var(--pc)}
+
+/* By day: a day's heading, then each ticket (its lane's line down its left) with what happened to it, a line each */
+.worklanes .wlday{flex:1;min-height:0;overflow:auto;padding:4px 2px 12px;--wlgl:color-mix(in srgb,var(--line) 70%,transparent)}
+.worklanes .wldh{display:flex;gap:10px;align-items:baseline;padding:14px 4px 6px;position:sticky;top:0;background:var(--bg);z-index:1}
+.worklanes .wldh:first-child{padding-top:4px}
+.worklanes .wldh b{font-size:var(--t-m,14px);font-weight:650} .worklanes .wldh span{color:var(--mute);font-size:var(--t-xs)}
+.worklanes .wldt{background:var(--card1);border-radius:var(--r-m);margin:0 0 6px;padding:2px 0 6px;box-shadow:var(--wlraise);border-left:var(--lw,3px) var(--ls,solid) var(--lc,transparent);overflow:hidden}
+.worklanes .wldt .wlar{box-shadow:none;border-left:0;padding:6px 10px}
+.worklanes .wlde{display:grid;grid-template-columns:44px 96px minmax(0,auto) minmax(0,1fr);gap:10px;align-items:center;padding:2px 10px 2px 12px;font-size:var(--t-s)}
+.worklanes .wlde time{font:var(--t-xs) var(--mono);color:var(--mute)}
+.worklanes .wldk2{font-size:var(--t-xs);font-weight:600;color:var(--mute)}
+.worklanes .wlde.k-started .wldk2{color:var(--blue,#6aa0ff)} .worklanes .wlde.k-pr .wldk2{color:var(--purple,#b48cff)}
+.worklanes .wlde:is(.k-merged,.k-released,.k-approved) .wldk2{color:var(--green)}
+.worklanes .wldwho{display:inline-flex;gap:5px;align-items:center;white-space:nowrap;font-size:var(--t-xs)}
+.worklanes .wldwho .face{width:18px;height:18px;border-radius:50%;box-shadow:0 0 0 1.5px var(--pc)}
+.worklanes .wldtx{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--fg2,inherit)}
+.worklanes .wldtx a{color:inherit;text-decoration:none} .worklanes .wldtx a:hover{text-decoration:underline}
+.worklanes .wldt.min{padding-bottom:2px}
+.worklanes .wldsum{flex:none;font-style:normal;font-size:var(--t-xs);color:var(--mute)}
+.worklanes .wldfold{flex:none;display:inline-grid;place-items:center;width:22px;height:22px;border-radius:6px;color:var(--cyan);cursor:pointer;margin-left:2px}
+.worklanes .wldfold:hover{background:var(--track)}
+.worklanes .wldt .wldsum{margin-left:auto} .worklanes .wldt:not(:has(.wldsum)) .wldst{margin-left:auto}
+.worklanes .wldlh{font-size:10px;letter-spacing:.06em;text-transform:uppercase;color:var(--mute);font-weight:650;padding:8px 4px 4px}   /* a lane's name over its tickets, as By agent's */
+/* where the ticket is now, in one slot of the same width on every card, so the counts and chevrons line up */
+.worklanes .wldst{flex:none;width:132px;margin-left:12px;display:flex;align-items:center}
+.worklanes .wldst .wlsd{justify-content:flex-start} .worklanes .wldst .wlsd i{flex:0 0 20px}
+.worklanes .wldst .wlarst{margin-left:0}
+.worklanes .wlagrid .wlar .wldst{margin-left:auto;padding-left:12px}   /* By agent: at the end of the ticket's cell */

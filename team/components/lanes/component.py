@@ -1,0 +1,233 @@
+"""The Lanes component: the Lanes pane's data and its edits. Each lane comes from the work queue
+(`team/work-queue.py lane list --json`), with what is in hand on each ticket in Doing from the review queue's open
+requests: building until one is open, then the code review or the test review, and since when.
+
+  GET  /api/state's "worklanes"  {"lanes": [lane, ...], "site": "", "error"}; {"off": true, "lanes": []} while lanes are
+                                 off (the delivery lead's `lanes` optional rule, or AGENT_LANES)
+  POST /api/worklanes            {"do": <lane command>, "args": [...]}: one `work-queue.py lane` command, for the pane's
+                                 edits (new, edit, assign, unassign, add, move, reorder, hold, release, wait-owner,
+                                 unwait, after, remove, drop). A ticket added, or moved into another lane, is the
+                                 owner's doing: `team/lane-next.py --added ID [--from LANE]` tells that lane's lead,
+                                 to weigh how urgent it is
+  GET  /api/worklanes/days       the By day view's events (below)
+
+work-queue.py is AGENT_WORK_QUEUE_CMD, else this repository's team/work-queue.py; lane-next is AGENT_LANE_NEXT_CMD,
+else team/lane-next.py. Name the component in AGENT_WEB_COMPONENTS (`lanes`) to have the pane."""
+import json
+import os
+import re
+import subprocess
+import sys
+import threading
+import time
+
+WEB = None
+_cache = {"at": 0, "data": None}
+_lock = threading.Lock()
+TTL = 10
+EDITS = ("new", "edit", "assign", "unassign", "add", "move", "reorder", "hold", "release", "wait-owner", "unwait", "after",
+         "remove", "drop")
+STEP = {"code": "code review", "test": "test review"}
+
+
+def review_file():
+    return os.path.expanduser(os.environ.get("AGENT_REVIEW_QUEUE") or os.path.join(WEB.STATE_DIR, "review-queue.json"))
+
+
+def init(web):
+    global WEB
+    WEB = web
+
+
+def tool():
+    own = os.environ.get("AGENT_WORK_QUEUE_CMD")
+    return [os.path.expanduser(own)] if own else [sys.executable, os.path.join(WEB.ROOT, "team", "work-queue.py")]
+
+
+def run(*args):
+    try:
+        r = subprocess.run([*tool(), *args], capture_output=True, text=True, timeout=30)
+    except (OSError, subprocess.TimeoutExpired) as e:
+        return 1, "", str(e)
+    return r.returncode, r.stdout, r.stderr
+
+
+def steps():
+    """{ticket: (step words, since)}: each ticket's latest open step in the review queue."""
+    try:
+        with open(review_file(), encoding="utf-8") as f:
+            items = json.load(f).get("items") or []
+    except (OSError, ValueError, AttributeError):
+        return {}
+    out = {}
+    for i in items:
+        if isinstance(i, dict) and i.get("state") != "done" and i.get("kind") in STEP and i.get("key"):
+            if i["key"] not in out or (i.get("added") or 0) >= out[i["key"]][1]:
+                out[i["key"]] = (STEP[i["kind"]], i.get("added") or 0)
+    return out
+
+
+def lanes_on():
+    """Lanes are on: AGENT_LANES from the environment, else the delivery lead's optional rule `lanes` switched on (the
+    Roles pane writes it between the optionals lines of .claude/local/delivery-lead.md), read on each call so a switch
+    shows at once."""
+    v = os.environ.get("AGENT_LANES")
+    if v is not None:
+        return v == "1"
+    inside = False
+    try:
+        with open(os.path.join(WEB.ROOT, ".claude", "local", "delivery-lead.md"), encoding="utf-8") as f:
+            for line in f:
+                if line.startswith("<!-- optionals:start"):
+                    inside = True
+                elif line.strip() == "<!-- optionals:end -->":
+                    inside = False
+                elif inside and line.rstrip("\n") == "<!-- optional: lanes -->":
+                    return True
+    except OSError:
+        pass
+    return False
+
+
+def listing():
+    if not lanes_on():
+        return {"off": True, "lanes": []}
+    code, out, err = run("lane", "list", "--json")
+    if code:
+        return {"lanes": [], "error": (err or out).strip() or "work-queue did not answer"}
+    try:
+        lanes = json.loads(out)
+    except ValueError:
+        return {"lanes": [], "error": "work-queue gave no lanes"}
+    st = steps()
+    for l in lanes:
+        for it in l.get("items") or []:
+            if it.get("state") == "doing":
+                step, since = st.get(it["key"], ("building", it.get("since") or 0))
+                it.update(step=step, step_since=since)
+    return {"lanes": lanes, "site": ""}
+
+
+def state():
+    with _lock:
+        if not _cache["data"] or time.time() - _cache["at"] > TTL:
+            _cache["data"], _cache["at"] = listing(), time.time()
+        return _cache["data"]
+
+
+def fresh():
+    with _lock:
+        _cache["at"] = 0
+    WEB._state["at"] = 0
+
+
+def post(h):
+    try:
+        body = json.loads(h.rfile.read(min(int(h.headers.get("Content-Length") or 0), 100_000)) or b"{}")
+    except ValueError:
+        return 400, b"not JSON\n", "text/plain"
+    do, args = body.get("do"), body.get("args") or []
+    if do not in EDITS or not isinstance(args, list) or not all(isinstance(a, str) for a in args):
+        return 400, f"do is one of {', '.join(EDITS)}, with args a list of strings\n".encode(), "text/plain"
+    src = next((l.get("name") for l in (_cache["data"] or {}).get("lanes") or []
+                for it in l.get("items") or [] if it.get("key") == args[0]), "") if do == "move" and args else ""
+    code, out, err = run("lane", do, *args)
+    fresh()
+    if code:
+        return 400, (err or out).replace("work-queue: ", "").encode(), "text/plain"
+    to = args[args.index("--to") + 1] if do == "move" and "--to" in args[:-1] else ""
+    if (do == "add" and len(args) >= 2) or (to and to != src):
+        own = os.environ.get("AGENT_LANE_NEXT_CMD")
+        told = [os.path.expanduser(own)] if own else [sys.executable, os.path.join(WEB.ROOT, "team", "lane-next.py")]
+        key = args[1] if do == "add" else args[0]
+        try:   # in the background: the page's answer does not wait on the lead being told
+            subprocess.Popen([*told, "--added", key, *(["--from", src] if src else [])], stdin=subprocess.DEVNULL,
+                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+        except OSError:
+            pass
+    return 200, json.dumps({"said": out.strip()}).encode(), "application/json"
+
+
+STATE = {"worklanes": state}
+POST = {"/api/worklanes": post}
+
+
+# ── by day ───────────────────────────────────────────────────────────────────────────────────────────────────────────
+# GET /api/worklanes/days?days=N (1 to 31, else 7): what happened to the team's tickets on each of the last N days, for
+# the Lanes pane's By day view, the owner's stand-up. {"events": [{"at", "key", "kind", "who", "text", "url"}, ...]},
+# newest first; the page splits them by its own days. Read from what the scripts already keep:
+#   started   the spawn log (AGENT_SPAWN_LOG): a developer or tester started on the ticket
+#   pr        the review queue: a code review asked for, the pull request raised (its first) or a new head
+#   review, plan   the review queue's closed requests: the code review and the test review, each with its verdict
+#   merged    the work queue: a lane ticket's delivered time, else a Done ticket's, with its fix line
+#   released  the work queue: a lane ticket said live (`lane live`)
+DAY_SECS = 86400
+VERDICT = {"code": ("review", {"clean": "Code review approved", "findings": "Code review findings"}),
+           "test": ("plan", {"clean": "Test review cleared", "findings": "Test review findings"})}
+
+
+def _json(path, default):
+    try:
+        with open(path, encoding="utf-8") as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return default
+
+
+def day_events(since):
+    out = []
+    add = lambda at, key, kind, who, text, url="": at and at >= since and key and out.append(
+        {"at": int(at), "key": key, "kind": kind, "who": who or "", "text": text, "url": url})
+    spawns = os.path.expanduser(os.environ.get("AGENT_SPAWN_LOG") or os.path.join(WEB.STATE_DIR, "agent-spawns.tsv"))
+    try:
+        with open(spawns, encoding="utf-8") as f:
+            for line in f:
+                c = line.rstrip("\n").split("\t")
+                if len(c) > 3 and c[2] in ("developer", "tester") and c[3] not in ("", "-", "none"):
+                    try:
+                        at = time.mktime(time.strptime(c[0], "%Y-%m-%dT%H:%M:%SZ")) - time.timezone
+                    except ValueError:
+                        continue
+                    add(at, c[3], "started", c[1], f"Started as {c[2]}")
+    except OSError:
+        pass
+    items = [i for i in (_json(review_file(), {}).get("items") or []) if isinstance(i, dict)]
+    seen, dev = set(), {}
+    for i in sorted(items, key=lambda i: i.get("added") or 0):
+        dev[i.get("key")] = i.get("by") or dev.get(i.get("key"))
+        key, pr = i.get("key"), i.get("pr") or ""
+        num = i.get("n") or (re.search(r"/(\d+)/?$", pr) or [None, ""])[1]
+        n = f"#{num}" if num else "pull request"
+        if i.get("kind") == "code":
+            first = (key, pr) not in seen
+            seen.add((key, pr))
+            add(i.get("added"), key, "pr", dev.get(key), f"{(i.get('repo') or (re.search(r'/([^/]+)/pull(?:-requests)?/', pr) or [None, ''])[1]).split('/')[-1]} {n} raised".strip() if first else f"{n}: new head for review", pr)
+        kind, words = VERDICT.get(i.get("kind"), (None, {}))
+        if kind and i.get("verdict") in words:
+            who = i.get("taken_by") or ""
+            add(i.get("closed"), key, kind, who, f"{words[i['verdict']]} ({n})", pr)
+    wq = WEB.WORK_QUEUE
+    q, merged = _json(wq, {}), set()
+    for l in q.get("lanes") or []:
+        for it in [*(l.get("items") or []), *(l.get("released") or [])]:
+            if it.get("delivered") and it["key"] not in merged:
+                merged.add(it["key"])
+                add(it["delivered"], it["key"], "merged", dev.get(it["key"]), "Merged")
+            if it.get("released"):
+                add(it["released"], it["key"], "released", "", "Live")
+    for it in q.get("done") or []:
+        if it.get("key") not in merged:
+            add(it.get("done"), it.get("key"), "merged", it.get("who") or dev.get(it.get("key")), it.get("fix") or "Done")
+    return sorted(out, key=lambda e: -e["at"])
+
+
+def days(h):
+    try:
+        n = int((dict(x.split("=", 1) for x in (h.path.split("?", 1)[1:] or [""])[0].split("&") if "=" in x)).get("days", 7))
+    except ValueError:
+        n = 7
+    n = max(1, min(31, n))
+    return 200, json.dumps({"events": day_events(time.time() - n * DAY_SECS)}).encode(), "application/json"
+
+
+GET = {"/api/worklanes/days": days}
