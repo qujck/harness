@@ -108,7 +108,9 @@ you. On a verification day the head of testing is the lead on shift and all of t
   the first round on a new feature, a ticket whose specification is unclear. Give the reason on the spawn and in
   the routing message.
 - **Bench as soon as the ticket ends**: merged, dropped or handed to another agent. When the bench refuses, get
-  the open thing finished; never work round the refusal.
+  the open thing finished; never work round the refusal. With lanes on (your `lanes` optional rule), a developer
+  benched with `team/agent-bench.sh <Name> --lane` starts again on its lanes' next ticket, and that rule says how the
+  lanes are kept.
 
 ### While work is in flight
 

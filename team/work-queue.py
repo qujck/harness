@@ -17,12 +17,75 @@ the ledger: it holds what the lead has put in it.
 The scripts a ticket passes through keep Now and who with these, so the lead keeps Next, Later, their order, Parked
 and Done. Each prints one line, and the scripts that call them warn and carry on if they fail:
 
-  team/work-queue.py start ID --who NAME [--title "title"]   (agent-spawn.sh, for a developer's ticket: to Now with
+  team/work-queue.py start ID --who NAME [--title "title"] [--lane NAME]
+                                                             (agent-spawn.sh, for a developer's ticket: to Now with
                                                              NAME, from wherever it is; one only in Done goes back to
                                                              Now and keeps its Done entry; one not queued is added)
   team/work-queue.py reopen ID                               (review-queue.py add: one only in Done back to Now, as
                                                              start does, keeping who; anything else is left alone)
   team/work-queue.py unwho NAME                              (agent-bench.sh: NAME taken off every Now item it holds)
+
+With lanes on, a developer's ticket is in a lane before it starts: start refuses one in none (exit 2) unless --lane
+NAME puts it in that lane first. Once lanes-migrate has run, Next, Later and Parked are lanes, and the commands above
+for them do the lane command that does the same: add (--next, the default, or --later) into the Next or Later lane,
+--parked into Next and held with its note; move ID next|later to that lane, move ID parked held where it is; up, down
+and drop of a lane's ticket its reorder and remove.
+
+LANES are the work the team means to do next, each a named, ordered list of tickets with the developers on it. A
+developer whose ticket is done takes the next ticket its lanes give it (`lane pick`, which team/lane-next.py acts on),
+so nobody hands it out. Only the lane command and the team page's Lanes pane (team/components/lanes) change them:
+
+  team/work-queue.py lane list [--json]
+  team/work-queue.py lane of ID                        (the lane ID is in; exit 2 when it is in none. Lanes off: nothing,
+                                                       exit 0. agent-spawn.sh asks it before a developer's ticket starts)
+  team/work-queue.py lane new NAME [--icon ICON] [--priority high|medium|low] [--min N] [--max N] [--model M] [--effort E]
+  team/work-queue.py lane edit NAME [--name NEW] [--icon ICON] [--priority P] [--min N] [--max N] [--model M] [--effort E]
+                       [--lead ROLE|NAME] [--colour C] [--line L]   (an empty --min, --max, --model, --effort or --lead
+                                                       clears it; --colour none, or empty, clears its colour; --line is
+                                                       solid, dashed, dotted or double, how its colour is drawn)
+  team/work-queue.py lane drop NAME                    (its open tickets go to the end of Next; Ops, Next and Later stay)
+  team/work-queue.py lane assign NAME DEV | unassign NAME DEV   (a developer, by name, on or off the lane)
+  team/work-queue.py lane add NAME ID ["title"] [--at N]       (into the lane's order, at the end unless --at says; 1 is first)
+  team/work-queue.py lane move ID --to NAME [--at N | --before K | --after K]   (to another lane; at the end unless said)
+  team/work-queue.py lane reorder ID --at N | --before K | --after K            (its place within its lane)
+  team/work-queue.py lane remove ID                    (out of its lane)
+  team/work-queue.py lane hold ID "reason" | release ID        (held, which is parked: skipped until released, never
+                                                       chased; park and unpark say the same)
+  team/work-queue.py lane wait-owner ID "what" | unwait ID     (waiting on the owner: skipped, and the developer who
+                                                       reaches it says so, for the lane's lead to chase the owner)
+  team/work-queue.py lane after ID OTHER | after ID --none     (skipped until OTHER is delivered)
+  team/work-queue.py lane live ID                      (a delivered ticket is live: out of its lane, kept as released)
+  team/work-queue.py lane pick DEV [--json]            (what DEV, free, would start next and why; changes nothing)
+  team/work-queue.py lanes-migrate [--dry-run]         (today's Next and Later become the Next and Later lanes, and each
+                                                       Parked item a hold in its lane, else in Next)
+
+A lane is {"name", "icon" (a name from the team page's icon set), "colour" (one of amber, teal, violet, rose, blue,
+green, orange or slate, or "none" once cleared: a lane without one is given one at the next change, amber for a high
+lane and otherwise the first of the rest no lane has), "line" (dashed, dotted or double; absent is solid), "priority":
+"high" | "medium" | "low", "agents": [names], "min", "max", "model", "effort" (each null unless set), "lead",
+"fallback": "next" | "later" | null, "items": [{"id" as "key", "title", and only when set: "note", "hold", "after",
+"wait", "delivered", "released"}]}, in the file's "lanes". A ticket is in one lane at most, and stays in it while it
+is worked and once it is delivered ("delivered" is when it went to Done), so a lane's progress is counted from its own
+items, until `lane live` takes it out ("released", kept in the file). The Ops lane, high, is always there; until
+lanes-migrate has run, Next and Later stand in as the two fallback lanes. Each lane has a lead (`lane edit NAME --lead
+ROLE|NAME`): a role as its document is named, or an agent by name: head-of-operations for the Ops lane and
+delivery-lead for every other lane unless set. A lane's own messages (nothing to start in it, a ticket in it waiting on
+the owner, the lane below its minimum) go to its lead; starting and benching developers stay the delivery lead's.
+
+A free developer's next ticket, from the first of these that has one ready ("high trumps any medium"):
+  1. for each priority, high, then medium, then low: its own lane (several of its own with one ready at the same
+     priority: it asks the lead), then a lane below its minimum and not at its maximum, then, for high only, any lane
+     not at its maximum;
+  2. the Next lane, then the Later lane;
+  3. none: it stays benched and tells the lead.
+A ticket is ready when it is the first in its lane's order that is not in Now or Done, not held, not after a ticket not
+yet delivered and not waiting on the owner. A lane is at its maximum when its developers, and those working its
+tickets, other than the one picking, number its maximum; below its minimum likewise.
+
+Lanes are on while the delivery lead's optional rule `lanes` is switched on (its `<!-- optional: lanes -->` line
+between the optionals lines of .claude/local/delivery-lead.md, which the Roles pane writes), or with AGENT_LANES=1 in
+the environment (AGENT_LANES=0 turns them off whatever the rule says). Off, `lane list`, `lane of` and `lane pick`
+still read, and every other lane command and lanes-migrate refuse.
 
 ID is the work's id, as the ledger names it (a ticket's slug, or a key such as ABC-123). The queue is
 $AGENT_WORK_QUEUE (the environment, else HARNESS_ENV_FILE, else harness.env, as the page reads it), else
@@ -30,6 +93,7 @@ $AGENT_WORK_QUEUE (the environment, else HARNESS_ENV_FILE, else harness.env, as 
   {"now": [item, ...], "next": [item, ...], "later": [item, ...], "parked": [item, ...], "done": [item, ...],
    "at": epoch seconds of the last change, "by": who made it}
 where an item is {"key": ID, "title": "...", "who": "Name" or "", "note": "..." or "", "url": an http(s) link or ""},
+and "lanes" is the lanes above,
 the title and note in Markdown (`code`, **bold**, web addresses; the page draws them so), and one in Done also has
 "done": epoch seconds of when it got there; one in Now has "since", when it went there. Work back in Now after more
 work keeps its Done entry, so the id is in both.
@@ -73,9 +137,39 @@ LISTS = ("now", "next", "later", "parked", "done")
 DONE_DAYS = 14
 
 
-def die(words):
+def die(words, code=1):
     print(f"work-queue: {words}", file=sys.stderr)
-    sys.exit(1)
+    sys.exit(code)
+
+
+def lanes_on():
+    """Lanes are on: AGENT_LANES from the environment, else the delivery lead's optional rule `lanes` switched on in
+    .claude/local/delivery-lead.md (between the optionals lines the Roles pane writes), read on each call."""
+    v = os.environ.get("AGENT_LANES")
+    if v is not None:
+        return v == "1"
+    inside = False
+    try:
+        with open(os.path.join(ROOT, ".claude", "local", "delivery-lead.md"), encoding="utf-8") as f:
+            for line in f:
+                if line.startswith("<!-- optionals:start"):
+                    inside = True
+                elif line.strip() == "<!-- optionals:end -->":
+                    inside = False
+                elif inside and line.rstrip("\n") == "<!-- optional: lanes -->":
+                    return True
+    except OSError:
+        pass
+    return False
+
+
+LANES_OFF = "lanes are off (the delivery lead's lanes rule, on the team page's Roles pane, turns them on)"
+
+
+def no_lane(key):
+    """A ticket in no lane is not started: exit 2, saying who places it."""
+    die(f"{key} is in no lane, and a ticket is in a lane before it starts. The delivery lead puts it in one "
+        f"(work-queue.py lane add LANE {key}), or the owner from the Lanes pane", 2)
 
 
 def read():
@@ -83,12 +177,14 @@ def read():
         with open(QUEUE, encoding="utf-8") as f:
             q = json.load(f)
     except FileNotFoundError:
-        return {name: [] for name in LISTS}
+        return {**{name: [] for name in LISTS}, "lanes": with_ops([])}
     except ValueError:
         die(f"{QUEUE} is not JSON; fix or remove it")
     if not isinstance(q, dict) or not all(isinstance(q.get(k, []), list) for k in LISTS):
         die(f"{QUEUE} is not a work queue; fix or remove it")
-    return {**q, **{name: q.get(name, []) for name in LISTS}}
+    if not isinstance(q.get("lanes", []), list):
+        die(f"{QUEUE} has lanes that are not a list; fix or remove it")
+    return {**q, **{name: q.get(name, []) for name in LISTS}, "lanes": with_ops(q.get("lanes") or [])}
 
 
 def session_name():
@@ -106,8 +202,29 @@ def session_name():
     return ""
 
 
+COLOURS = ("amber", "teal", "violet", "rose", "blue", "green", "orange", "slate")
+LINES = ("solid", "dashed", "dotted", "double")   # how a lane's colour is drawn; solid unless set
+
+
+def fill_colours(lanes):
+    """A colour for each lane without one, in order: amber for a high lane, else the first of the rest no lane has (the
+    least used once all are taken). A colour once given stays, so adding or removing a lane moves no other's."""
+    for l in lanes:
+        if l.get("colour") and l["colour"] not in (*COLOURS, "none"):
+            del l["colour"]
+    used = [l.get("colour") for l in lanes if l.get("colour")]
+    for l in lanes:
+        if l.get("colour"):
+            continue
+        rest = COLOURS[1:]
+        l["colour"] = "amber" if l.get("priority") == "high" else min(rest, key=lambda c: (used.count(c), rest.index(c)))
+        used.append(l["colour"])
+    return lanes
+
+
 def write(q):
     now = int(time.time())
+    fill_colours(q.get("lanes") or [])
     q.update(at=now, by=os.environ.get("AGENT_NAME") or session_name() or getpass.getuser(),
              done=[i for i in q["done"] if not isinstance(i.get("done"), int) or now - i["done"] < DONE_DAYS * 86400])
     fd, tmp = tempfile.mkstemp(dir=os.path.dirname(QUEUE), prefix=".work-queue.")
@@ -152,6 +269,8 @@ def options(args, allowed):
 def into_done(q, item):
     """The item into Done, stamped now. Its Done entry from earlier the same day gives way to it, lending its fix line
     if the new one has none; earlier days' stay, so a ticket reopened and finished again shows on each day."""
+    for it in lane_items(q, item.get("key")):
+        it["delivered"] = int(time.time())
     item, today = stamped(item, "done"), time.strftime("%Y-%m-%d")
     same = [i for i in q["done"] if i.get("key") == item.get("key") and isinstance(i.get("done"), int)
             and time.strftime("%Y-%m-%d", time.localtime(i["done"])) == today]
@@ -169,6 +288,9 @@ def to_now(q, key, who=None, title=None):
     """The id to Now, held by `who` (None keeps who it had), stamped `since`: moved from Next, Later or Parked, copied
     back from Done keeping the Done entry, or added. Returns what happened, in words."""
     lists = where(q, key)
+    for it in lane_items(q, key):
+        for k in ("delivered", "released"):
+            it.pop(k, None)
     if "now" in lists:
         if who is not None:
             next(i for i in q["now"] if i.get("key") == key)["who"] = who
@@ -204,15 +326,537 @@ def scripted(cmd, args):
                 die(f"{cmd} needs the work's id, as the ledger names it")
             key = args[0]
             if cmd == "start":
-                o = options(args[1:], ("who", "title"))
+                o = options(args[1:], ("who", "title", "lane"))
                 if not o.get("who"):
                     die("start needs --who NAME")
+                if lanes_on() and not laned(q, key):
+                    if not o.get("lane"):
+                        no_lane(key)
+                    lane_change(q, "add", [o["lane"], key, *([o["title"]] if o.get("title") else [])])
                 line = f"{key}: {to_now(q, key, o['who'], o.get('title'))}, {o['who']}'s"
             else:
                 line = f"{key}: {to_now(q, key)}" if where(q, key) == ["done"] else None
         if line:
             write(q)
         return line
+
+
+PRIORITIES = ("high", "medium", "low")
+OPS = "Ops"   # the operations lane: always there, high, led by the head of operations
+ICON = re.compile(r"^[a-z][a-z0-9-]*$")
+LEAD_ROLE = re.compile(r"^[a-z][a-z-]*[a-z]$")
+LEAD_NAME = re.compile(r"^[A-Z][A-Za-z0-9_-]*$")   # an agent, as the roster names it
+
+
+def lane_lead(l):
+    """Whom a lane's own messages go to: its lead, a role as its document is named or an agent's name, else
+    head-of-operations for the Ops lane and delivery-lead for every other lane."""
+    return l.get("lead") or ("head-of-operations" if l.get("name") == OPS else "delivery-lead")
+
+
+def new_lane(name, **kw):
+    return {"name": name, "icon": kw.get("icon"), "priority": kw.get("priority") or "medium", "agents": [], "min": None,
+            "max": None, "model": None, "effort": None, "fallback": kw.get("fallback"), "items": []}
+
+
+def with_ops(lanes):
+    """The lanes, with the Ops lane (high, always there) added when the file has none."""
+    lanes = [l for l in lanes if isinstance(l, dict) and isinstance(l.get("name"), str)]
+    if not any(l["name"] == OPS for l in lanes):
+        lanes.insert(0, {**new_lane(OPS, icon="star", priority="high"), "fixed": True})
+    return lanes
+
+
+def lane_items(q, key):
+    return [it for l in q.get("lanes") or [] for it in l.get("items") or [] if it.get("key") == key]
+
+
+def lane_of(q, key):
+    return next((l for l in q.get("lanes") or [] if any(it.get("key") == key for it in l.get("items") or [])), None)
+
+
+def laned(q, key):
+    """The lane a ticket is in, counting Next and Later as they stand in from their lists before lanes-migrate; else None."""
+    return lane_of(q, key) or next((l for l in fallback_lanes(q) if l.get("standin")
+                                    and any(it.get("key") == key for it in l["items"])), None)
+
+
+def lane_named(q, name):
+    l = next((l for l in q["lanes"] if l["name"].lower() == name.lower()), None)
+    if l is None:
+        die(f"no lane {name!r}; the lanes are {', '.join(x['name'] for x in q['lanes'])} (work-queue.py lane new NAME makes one)")
+    return l
+
+
+def fallback_lanes(q):
+    """The Next and Later lanes: the lanes so marked, else, before lanes-migrate, today's Next and Later lists standing
+    in for them (read only)."""
+    out, laned_ = [], {it.get("key") for l in q["lanes"] for it in l.get("items") or []}   # a ticket is in one lane only
+    for fb, prio in (("next", "medium"), ("later", "low")):
+        l = next((l for l in q["lanes"] if l.get("fallback") == fb), None)
+        out.append(l or {**new_lane(fb.capitalize(), priority=prio, fallback=fb), "standin": True,
+                         "items": [{"key": i.get("key"), "title": i.get("title", "")} for i in q[fb] if i.get("key") not in laned_]})
+    return out
+
+
+def delivered(q, key):
+    return any(it.get("delivered") for it in lane_items(q, key)) or (
+        any(i.get("key") == key for i in q["done"]) and not any(i.get("key") == key for i in q["now"]))
+
+
+def in_now(q, key):
+    return any(i.get("key") == key for i in q["now"])
+
+
+def ticket_state(q, it):
+    """Why a lane ticket can or cannot start: "ready", or the reason it is skipped."""
+    key = it.get("key")
+    if delivered(q, key):
+        return "done"
+    if in_now(q, key):
+        return "doing"
+    if it.get("hold"):
+        return f"held: {it['hold']}"
+    if it.get("after") and not delivered(q, it["after"]):
+        return f"after {it['after']}"
+    if it.get("wait"):
+        return f"waiting on the owner: {it['wait']}"
+    return "ready"
+
+
+def ticket_facts(q, it):
+    """What the lanes' list shows of a ticket beside its marks: its state, and from Now who has it and since when, from
+    Done its fix line and when it was delivered."""
+    key, out = it.get("key"), {"state": ticket_state(q, it)}
+    now = next((i for i in q["now"] if i.get("key") == key), None)
+    if now:
+        out.update(who=now.get("who") or "", since=now.get("since") or 0)
+    done = max((i for i in q["done"] if i.get("key") == key), key=lambda i: i.get("done") or 0, default=None)
+    if done:
+        out.update(fix=done.get("fix") or "", done_at=done.get("done") or 0)
+    if it.get("delivered"):
+        out["done_at"] = out.get("done_at") or it["delivered"]
+    return out
+
+
+def staff(q, lane, dev=None):
+    """The developers on the lane: those assigned and those working its tickets in Now, other than `dev`."""
+    keys = {it.get("key") for it in lane.get("items") or []}
+    working = {i.get("who") for i in q["now"] if i.get("key") in keys and i.get("who")}
+    return (set(lane.get("agents") or []) | working) - {dev, None, ""}
+
+
+def at_max(q, lane, dev):
+    return lane.get("max") is not None and len(staff(q, lane, dev)) >= lane["max"]
+
+
+def below_min(q, lane, dev):
+    return lane.get("min") is not None and len(staff(q, lane, dev)) < lane["min"]
+
+
+def first_ready(q, lane, chase):
+    """The lane's first ready ticket, or None; every ticket waiting on the owner passed on the way is added to `chase`."""
+    for it in lane.get("items") or []:
+        if it.get("released"):
+            continue
+        st = ticket_state(q, it)
+        if st == "ready":
+            return it
+        if st.startswith("waiting on the owner") and not any(c["key"] == it["key"] for c in chase):
+            chase.append({"key": it["key"], "lane": lane["name"], "what": it["wait"]})
+    return None
+
+
+def pick(q, dev):
+    """What `dev`, free, would start next: {"key", "title", "lane", "why", "chase"}, "key" None when nothing."""
+    chase = []
+    lanes = [l for l in q["lanes"] if not l.get("fallback")]
+    own = [l for l in lanes if dev in (l.get("agents") or [])]
+
+    def found(l, it, why):
+        return {"key": it["key"], "title": it.get("title", ""), "lane": l["name"], "why": why, "chase": chase}
+    for prio in PRIORITIES:
+        mine = [(l, it) for l in own if l["priority"] == prio for it in [first_ready(q, l, chase)] if it]
+        if len(mine) > 1:
+            return {"key": None, "lane": None, "chase": chase,
+                    "why": f"several lanes of its own have a {prio} ticket ready ({', '.join(l['name'] for l, _ in mine)}): ask the lead"}
+        if mine:
+            l, it = mine[0]
+            return found(l, it, f"its own {prio} lane")
+        for l in lanes:
+            if l["priority"] == prio and l not in own and below_min(q, l, dev) and not at_max(q, l, dev):
+                it = first_ready(q, l, chase)
+                if it:
+                    return found(l, it, f"a {prio} lane below its minimum")
+        if prio == "high":
+            for l in lanes:
+                if l["priority"] == "high" and l not in own and not at_max(q, l, dev):
+                    it = first_ready(q, l, chase)
+                    if it:
+                        return found(l, it, "a high lane, which comes before any medium")
+    for l in fallback_lanes(q):
+        it = first_ready(q, l, chase)
+        if it:
+            return found(l, it, f"the {l['name']} lane")
+    return {"key": None, "lane": None, "chase": chase, "why": "nothing ready in any lane: it stays benched and tells the lead"}
+
+
+def takes_anyone(l):
+    """Whether any free developer may start this lane's tickets (pick): the Next and Later lanes, and every high lane."""
+    return bool(l.get("fallback")) or l.get("priority") == "high"
+
+
+def lane_summary(q, l):
+    states = [ticket_state(q, it) for it in l.get("items") or []]
+    st = staff(q, l)
+    if l.get("min") is not None and len(st) < l["min"]:
+        state = "below its minimum"
+    elif states and all(s == "done" for s in states):
+        state = "finished"
+    elif st and "ready" not in states and "doing" not in states:
+        state = "starved"   # developers on it, and nothing in it being worked on or ready to start
+    else:
+        state = "flowing" if st else ""
+    return {"done": states.count("done"), "doing": states.count("doing"), "due": len(states) - states.count("done") - states.count("doing"),
+            "total": len(states), "state": state,
+            "anyone": takes_anyone(l) and (l.get("max") is None or len(st) < l["max"]), "lead": lane_lead(l)}   # a full lane takes nobody else
+
+
+def parse_n(v, what):
+    if v == "":
+        return None
+    if not v.isdigit():
+        die(f"{what} must be a whole number, or empty to clear it: --{what} 1")
+    return int(v)
+
+
+def lane_set(l, o):
+    if "icon" in o:
+        if o["icon"] and not ICON.match(o["icon"]):
+            die(f"--icon takes an icon's name from the team page's set, such as star or flag, not {o['icon']!r}")
+        l["icon"] = o["icon"] or None
+    if "colour" in o:
+        if o["colour"] not in (*COLOURS, "none", ""):
+            die(f"--colour takes one of {', '.join(COLOURS)}, or none to clear it; not {o['colour']!r}")
+        l["colour"] = o["colour"] or "none"
+    if "line" in o:
+        if o["line"] not in (*LINES, ""):
+            die(f"--line takes one of {', '.join(LINES)}; not {o['line']!r}")
+        l["line"] = o["line"] if o["line"] not in ("", "solid") else None
+    if "priority" in o:
+        if o["priority"] not in PRIORITIES:
+            die("--priority takes high, medium or low")
+        l["priority"] = o["priority"]
+    for n in ("min", "max"):
+        if n in o:
+            l[n] = parse_n(o[n], n)
+    if l.get("min") is not None and l.get("max") is not None and l["min"] > l["max"]:
+        die(f"--min {l['min']} is more than --max {l['max']}; give a minimum no larger than the maximum")
+    for n in ("model", "effort"):
+        if n in o:
+            l[n] = o[n] or None
+
+
+def lane_place(l, item, at, before=None, after=None):
+    """`item` into lane `l`: just before or after the ticket named, else at place `at` (from 1), else at the end."""
+    items = l["items"]
+    if before or after:
+        k = before or after
+        i = next((n for n, it in enumerate(items) if it.get("key") == k), None)
+        if i is None:
+            die(f"{k} is not in the {l['name']} lane")
+        items.insert(i if before else i + 1, item)
+    elif at is None:
+        items.append(item)
+    else:
+        n = parse_n(at, "at")
+        if n is None or n < 1:
+            die("--at takes a place from 1 (first)")
+        items.insert(min(n, len(items) + 1) - 1, item)
+
+
+def lane_ticket(q, key):
+    l = lane_of(q, key)
+    if l is None:
+        die(f"{key} is in no lane; put it in one with work-queue.py lane add NAME {key}")
+    return l, next(it for it in l["items"] if it.get("key") == key)
+
+
+def lane_list(q):
+    """Every lane as `lane list --json` gives it: highest priority first, the fallbacks last, each with its summary,
+    its tickets' facts, and its released tickets apart, newest first."""
+    out = []
+    standins = [l for l in fallback_lanes(q) if l.get("standin")]
+    fill_colours([*q["lanes"], *standins])   # as the next change gives them
+    for l in sorted(q["lanes"], key=lambda l: (bool(l.get("fallback")), PRIORITIES.index(l["priority"]))) + standins:
+        gone = sorted((it for it in l.get("items") or [] if it.get("released")), key=lambda it: -it["released"])
+        summary = lane_summary(q, l)
+        items = [it for it in l.get("items") or [] if not it.get("released")]
+        out.append({**l, **summary, "items": [{**it, **ticket_facts(q, it)} for it in items],
+                    "released": [{**it, **ticket_facts(q, it)} for it in gone]})
+    return out
+
+
+def lane_cmd(args):
+    if not args:
+        die("lane needs a command: work-queue.py lane list (see work-queue.py --help)")
+    sub, args = args[0], args[1:]
+    if sub == "of":
+        if len(args) != 1 or not KEY.match(args[0]):
+            die("of needs the work's id: work-queue.py lane of ID")
+        if not lanes_on():
+            return
+        l = laned(read(), args[0])
+        if not l:
+            no_lane(args[0])
+        print(l["name"])
+        return
+    if sub not in ("list", "pick") and not lanes_on():
+        die(LANES_OFF)
+    if sub == "list":
+        out = lane_list(read())
+        if args == ["--json"]:
+            print(json.dumps(out, indent=1, ensure_ascii=False))
+            return
+        for l in out:
+            limits = ", ".join(f"{n} {l[n]}" for n in ("min", "max") if l.get(n) is not None)
+            src = "fallback" if l.get("fallback") else "list"
+            print(f"{l['name']}  ({l['priority']}, {src}{', ' + limits if limits else ''}{', stand-in' if l.get('standin') else ''})"
+                  f"  {', '.join(filter(None, ['all developers' if l['anyone'] else '', *(l.get('agents') or [])])) or 'nobody'}"
+                  f"  {l['done']} of {l['total']} done{', ' + l['state'] if l['state'] else ''}  (lead: {l['lead']})")
+            for it in l["items"]:
+                print(f"  {it['key']}  {it.get('title', '')}  [{it['state']}]")
+        return
+    if sub == "pick":
+        if not args or args[0].startswith("--"):
+            die("pick needs a developer's name: work-queue.py lane pick NAME")
+        r = pick(read(), args[0])
+        if args[1:] == ["--json"]:
+            print(json.dumps(r, ensure_ascii=False))
+            return
+        print(f"{args[0]}: {r['key'] + ' (' + r['title'] + ')' + ' from ' + r['lane'] + ', ' + r['why'] if r['key'] else r['why']}")
+        for c in r["chase"]:
+            print(f"  {c['key']} in {c['lane']} waits on the owner: {c['what']}")
+        return
+    os.makedirs(os.path.dirname(QUEUE), exist_ok=True)
+    with open(QUEUE + ".lock", "w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        q = read()
+        line = lane_change(q, sub, args)
+        write(q)
+    print(line)
+
+
+def lane_change(q, sub, args):
+    """One change to the lanes, made in `q`; returns the line to print."""
+    def need(n, usage):
+        if len(args) < n or any(a.startswith("--") for a in args[:n]):
+            die(f"{sub} needs: work-queue.py lane {usage}")
+    if sub == "new":
+        need(1, "new NAME [--icon ICON] [--priority P] [--min N] [--max N] [--model M] [--effort E]")
+        name = args[0].strip()
+        if not name or any(l["name"].lower() == name.lower() for l in q["lanes"]):
+            die(f"there is already a lane {name!r}; give another name or use work-queue.py lane edit {name!r}")
+        o = options([a for a in args[1:] if a != "--list"], ("icon", "priority", "min", "max", "model", "effort"))
+        l = new_lane(name)
+        lane_set(l, o)
+        q["lanes"].append(l)
+        return f"lane {name} made ({l['priority']})"
+    if sub == "edit":
+        need(1, "edit NAME [--name NEW] [--icon ICON] [--priority P] [--min N] [--max N] [--model M] [--effort E] [--lead ROLE|NAME] [--colour C] [--line L]")
+        l = lane_named(q, args[0])
+        o = options(args[1:], ("name", "icon", "priority", "min", "max", "model", "effort", "lead", "colour", "line"))
+        if "lead" in o:
+            if o["lead"] and not (LEAD_ROLE.match(o["lead"]) or LEAD_NAME.match(o["lead"])):
+                die(f"--lead takes a role as its document is named, such as delivery-lead, or an agent's name; not {o['lead']!r}")
+            l["lead"] = o.pop("lead") or None
+        if "name" in o:
+            if l.get("fixed") or l.get("fallback"):
+                die(f"the {l['name']} lane keeps its name; change its other settings")
+            if not o["name"] or any(x is not l and x["name"].lower() == o["name"].lower() for x in q["lanes"]):
+                die(f"give a new name no other lane has, not {o['name']!r}")
+            l["name"] = o.pop("name")
+        lane_set(l, o)
+        return f"lane {l['name']}: {l['priority']}, min {l['min'] if l['min'] is not None else '-'}, max {l['max'] if l['max'] is not None else '-'}"
+    if sub == "drop":
+        need(1, "drop NAME")
+        l = lane_named(q, args[0])
+        if l.get("fixed") or l.get("fallback"):
+            die(f"the {l['name']} lane is always there; empty it instead")
+        # its open tickets go to the end of Next, so dropping a lane drops no planned work; its delivered ones go with it
+        moved = [{k: v for k, v in it.items() if k not in ("hold", "after", "wait")} for it in l["items"]
+                 if not delivered(q, it["key"]) and not in_now(q, it["key"])]
+        nxt = next((x for x in q["lanes"] if x.get("fallback") == "next"), None)
+        q["lanes"].remove(l)
+        if nxt is not None:
+            nxt.setdefault("items", []).extend(moved)
+        else:
+            q["next"].extend({"key": it["key"], "title": it.get("title", ""), "who": "", "note": it.get("note", ""), "url": ""} for it in moved)
+        return f"lane {l['name']} dropped" + (f"; its open tickets moved to Next: {', '.join(it['key'] for it in moved)}" if moved else "")
+    if sub in ("assign", "unassign"):
+        need(2, f"{sub} NAME DEV")
+        l, dev = lane_named(q, args[0]), args[1].strip()
+        if sub == "assign":
+            if l.get("fallback"):
+                die(f"the {l['name']} lane is a fallback and has no developers of its own; assign {dev} to a lane of work")
+            if dev in l["agents"]:
+                return f"{dev} is already on {l['name']}"
+            if l.get("max") is not None and len(set(l["agents"])) >= l["max"]:
+                die(f"{l['name']} already has its maximum of {l['max']}: raise it with work-queue.py lane edit {l['name']!r} --max N, or unassign someone")
+            l["agents"].append(dev)
+            return f"{dev} on {l['name']}"
+        if dev not in l["agents"]:
+            die(f"{dev} is not on {l['name']}; it has {', '.join(l['agents']) or 'nobody'}")
+        l["agents"].remove(dev)
+        return f"{dev} off {l['name']}"
+    if sub == "add":
+        need(2, 'add NAME ID ["title"] [--at N]')
+        l, key = lane_named(q, args[0]), args[1]
+        if not KEY.match(key):
+            die(f"add needs the work's id, as the ledger names it, not {key!r}")
+        other = lane_of(q, key)
+        if other:
+            die(f"{key} is already in the {other['name']} lane; a ticket is in one lane: work-queue.py lane move {key} --to {l['name']!r}")
+        rest = args[2:]
+        title = rest.pop(0) if rest and not rest[0].startswith("--") else None
+        o = options(rest, ("at",))
+        legacy = next((i for name in ("next", "later", "parked") for i in q[name] if i.get("key") == key), None)
+        if legacy:
+            for name in ("next", "later", "parked"):
+                q[name] = [i for i in q[name] if i.get("key") != key]
+        lane_place(l, {"key": key, "title": (title or (legacy or {}).get("title")
+                                             or next((i.get("title") for i in q["now"] + q["done"] if i.get("key") == key), None) or key),
+                       "added": int(time.time())}, o.get("at"))
+        return f"{key} into {l['name']}" + (" (taken out of the queue's own lists)" if legacy else "")
+    if sub == "move":
+        need(1, "move ID --to NAME [--at N | --before K | --after K]")
+        key = args[0]
+        o = options(args[1:], ("to", "at", "before", "after"))
+        if not o.get("to"):
+            die(f"move needs the lane: work-queue.py lane move {key} --to NAME")
+        src, it = lane_ticket(q, key)
+        dst = lane_named(q, o["to"])
+        src["items"].remove(it)
+        lane_place(dst, it, o.get("at"), o.get("before"), o.get("after"))
+        return f"{key} from {src['name']} to {dst['name']}"
+    if sub == "reorder":
+        need(1, "reorder ID --at N | --before K | --after K")
+        o = options(args[1:], ("at", "before", "after"))
+        if not (o.get("at") or o.get("before") or o.get("after")):
+            die(f"reorder needs the place: work-queue.py lane reorder {args[0]} --at 1, or --before or --after a ticket")
+        l, it = lane_ticket(q, args[0])
+        if args[0] in (o.get("before"), o.get("after")):
+            die(f"{args[0]} cannot go before or after itself")
+        l["items"].remove(it)
+        lane_place(l, it, o.get("at"), o.get("before"), o.get("after"))
+        return f"{args[0]} at {l['items'].index(it) + 1} in {l['name']}"
+    if sub == "remove":
+        need(1, "remove ID")
+        l, it = lane_ticket(q, args[0])
+        l["items"].remove(it)
+        return f"{args[0]} out of {l['name']}"
+    if sub in ("park", "unpark"):
+        sub = "hold" if sub == "park" else "release"
+    if sub in ("hold", "wait-owner"):
+        need(2, f'{sub} ID "{"reason" if sub == "hold" else "what it waits for"}"')
+        if not args[1].strip():
+            die(f'{sub} needs words: work-queue.py lane {sub} {args[0]} "{"why it is held" if sub == "hold" else "what the owner must do"}"')
+        l, it = lane_ticket(q, args[0])
+        it["hold" if sub == "hold" else "wait"] = args[1].strip()
+        return f"{args[0]} in {l['name']}: {'held' if sub == 'hold' else 'waiting on the owner'}: {args[1].strip()}"
+    if sub in ("release", "unwait"):
+        need(1, f"{sub} ID")
+        l, it = lane_ticket(q, args[0])
+        if not it.pop("hold" if sub == "release" else "wait", None):
+            return f"{args[0]} was not {'held' if sub == 'release' else 'waiting on the owner'}"
+        return f"{args[0]} in {l['name']}: {'released' if sub == 'release' else 'no longer waiting on the owner'}"
+    if sub == "live":
+        need(1, "live ID")
+        l, it = lane_ticket(q, args[0])
+        if not delivered(q, args[0]):
+            die(f"{args[0]} is not delivered yet: it goes live after it is done")
+        it["released"] = int(time.time())
+        return f"{args[0]} is live: out of the {l['name']} lane"
+    if sub == "after":
+        need(1, "after ID OTHER | after ID --none")
+        l, it = lane_ticket(q, args[0])
+        if args[1:] == ["--none"]:
+            it.pop("after", None)
+            return f"{args[0]} waits on no other ticket"
+        if len(args) != 2 or not KEY.match(args[1]) or args[1] == args[0]:
+            die(f"after needs the other ticket's id: work-queue.py lane after {args[0]} OTHER, or --none")
+        it["after"] = args[1]
+        return f"{args[0]} in {l['name']}: after {args[1]}"
+    die(f"no lane command {sub!r}; see work-queue.py --help")
+
+
+def lanes_migrate(args):
+    """Today's Next and Later lists into the Next and Later lanes, in order; tickets already in a lane stay there."""
+    dry = args == ["--dry-run"]
+    if args and not dry:
+        die("lanes-migrate takes only --dry-run")
+    os.makedirs(os.path.dirname(QUEUE), exist_ok=True)
+    with open(QUEUE + ".lock", "w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        q = read()
+        lines = []
+        for fb, prio in (("next", "medium"), ("later", "low")):
+            l = next((l for l in q["lanes"] if l.get("fallback") == fb), None)
+            if l is None:
+                l = new_lane(fb.capitalize(), priority=prio, fallback=fb)
+                q["lanes"].append(l)
+                lines.append(f"lane {l['name']} made ({prio}, fallback)")
+            for i in list(q[fb]):
+                other = lane_of(q, i.get("key"))
+                if other:
+                    lines.append(f"  {i['key']} stays in {other['name']} (taken out of {fb.capitalize()})")
+                else:
+                    l["items"].append({k: v for k, v in i.items() if k in ("key", "title", "note") and v})
+                    lines.append(f"  {i['key']}  {i.get('title', '')}  into {l['name']}" + (f"  (its note kept: {i['note']})" if i.get("note") else ""))
+            q[fb] = []
+        nxt = next(l for l in q["lanes"] if l.get("fallback") == "next")
+        for i in list(q["parked"]):
+            l = lane_of(q, i.get("key"))
+            if l is None:
+                l = nxt
+                l["items"].append({k: v for k, v in i.items() if k in ("key", "title") and v})
+            it = next(x for x in l["items"] if x.get("key") == i.get("key"))
+            it["hold"] = it.get("hold") or i.get("note") or "parked"
+            lines.append(f"  {i['key']}  {i.get('title', '')}  held (parked) in {l['name']}: {it['hold']}")
+        q["parked"] = []
+        if not dry:
+            write(q)
+    print(("would do (nothing written):\n" if dry else "") + "\n".join(lines or ["nothing to move"]))
+
+
+def as_lanes(q, cmd, args):
+    """Once lanes-migrate has run, Next, Later and Parked are lanes: the queue's own commands for them become the lane
+    command that does the same (add to the Next or Later lane; parked, held in it; move, up, down and drop of a lane's
+    ticket), or None for a command that is not about them."""
+    if not lanes_on() or not any(l.get("fallback") for l in q["lanes"]) or not args or not KEY.match(args[0]):
+        return None
+    key, lane = args[0], lane_of(q, args[0])
+    fb = {l["fallback"]: l["name"] for l in q["lanes"] if l.get("fallback")}
+    if cmd == "add" and len(args) >= 2 and not args[1].startswith("--"):
+        o = options(args[2:], ("list", "who", "note", "url", "fix"))
+        to = o.get("list", "next")
+        if to not in ("next", "later", "parked"):
+            return None
+        out = [["add", fb["later" if to == "later" else "next"], key, args[1]]]
+        return out + ([["hold", key, o.get("note") or "parked"]] if to == "parked" else [])
+    if cmd == "move" and len(args) == 2 and args[1] in ("next", "later", "parked"):
+        if not lane:
+            die(f"{key} is in no lane; Next, Later and Parked are lanes: work-queue.py lane add {fb['next' if args[1] != 'later' else 'later']!r} {key}")
+        if args[1] == "parked":
+            return [["hold", key, "parked"]]
+        return [["move", key, "--to", fb[args[1]]]]
+    if lane and not any(i.get("key") == key for name in LISTS for i in q[name]):
+        if cmd in ("up", "down"):
+            at = [i.get("key") for i in lane["items"]].index(key) + (0 if cmd == "up" else 2)
+            return [["reorder", key, "--at", str(max(1, at))]]
+        if cmd == "drop":
+            return [["remove", key]]
+    return None
 
 
 def show(q):
@@ -240,8 +884,19 @@ def main(argv):
     if cmd == "list":
         show(read())
         return
+    if cmd == "lane":
+        return lane_cmd(args)
+    if cmd == "lanes-migrate":
+        if not lanes_on():
+            die(LANES_OFF)
+        return lanes_migrate(args)
     if not args or not KEY.match(args[0]):
         die(f"{cmd} needs the work's id, as the ledger names it")
+    subs = as_lanes(read(), cmd, args)
+    if subs is not None:
+        for sub in subs:
+            lane_cmd(sub)
+        return
     key = args[0]
     os.makedirs(os.path.dirname(QUEUE), exist_ok=True)
     with open(QUEUE + ".lock", "w") as lock:
@@ -253,6 +908,8 @@ def main(argv):
             if any(item.get("key") == key for name in LISTS for item in q[name]):
                 die(f"{key} is already in the queue; use edit or move")
             o = options(args[2:], ("list", "who", "note", "url", "fix"))
+            if o.get("list", "next") in ("next", "later", "parked") and lane_of(q, key):
+                die(f"{key} is in the {lane_of(q, key)['name']} lane; use work-queue.py lane move {key} --to NAME")
             q[o.get("list", "next")].append(stamped({"key": key, "title": args[1].strip(), "who": o.get("who", ""), "note": o.get("note", ""),
                                                      "url": o.get("url", ""), **({"fix": o["fix"]} if o.get("fix") else {})}, o.get("list", "next")))
         elif cmd == "edit":
@@ -265,6 +922,8 @@ def main(argv):
             if args[1] == "done":
                 into_done(q, q[name].pop(i))
             else:
+                for it in lane_items(q, key):
+                    it.pop("delivered", None)
                 q[args[1]].append(stamped(q[name].pop(i), args[1]))
         elif cmd == "done":
             name, i = find(q, key)

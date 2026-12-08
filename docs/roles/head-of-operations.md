@@ -65,6 +65,12 @@ is not cleared again by hand, and a gap in what it clears becomes a ticket.
 production can answer. Keep it alive and chase that check. Once it is met, unpark the ticket and hand it to the lead
 on shift to route.
 
+**The Ops lane.** With lanes on (the delivery lead's `lanes` optional rule), the Ops lane is always there, high
+priority, and you lead it. Its own messages come to you: nothing to start in it, a ticket in it waiting on the owner
+(chase the owner each time, and end it with `team/work-queue.py lane unwait ID` once sorted, or park it with
+`team/work-queue.py lane hold ID "reason"`), and the lane below its minimum. Fill it with `team/work-queue.py lane add
+Ops ID` and keep its order (`lane reorder`); starting and benching developers stays the delivery lead's.
+
 **Method.**
 
 1. Read the report, then the record. The report says what the user saw; the rows say what the system did. Name the
