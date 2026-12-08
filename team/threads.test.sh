@@ -86,5 +86,9 @@ expect("  nor when its first answer is in General",
        threads(owner("hello"), said("hi"), said("[New] by the way")), [("owner", ""), ("said", ""), ("said", "New")])
 expect("  nor for a message that names its thread",
        threads(owner("Re Budget: go"), said("[Other] done")), [("owner", "Budget"), ("said", "Other")])
+expect("a message's paragraphs each in the thread its tag names",
+       threads(said("[AB-1] first\n\n[AB-2] second")), [("said", "AB-1"), ("said", "AB-2")])
+expect("  but never one inside a code block",
+       threads(said("[AB-1] first\n```\n[AB-2] in the block\n```")), [("said", "AB-1")])
 sys.exit(1 if fails else 0)
 EOP

@@ -4591,7 +4591,7 @@ def live_glance(said):
     agents, conv = dict(_live["agents"]), dict(_live["conv"])
     for name, rec in said.items():
         turns, pane = feed(rec["sessionId"], 300), _looked["where"].get(name)
-        lines = lambda n: live_lines(with_ask(by_lane(turns, n), rec.get("status"), pane, False))
+        lines = lambda n: live_lines(COMPONENT_FEED(name, term_waiting(name, with_ask(by_lane(turns, n), rec.get("status"), pane, False))))   # as agent_view builds it, or what those add comes and goes
         if name in agents:
             agents[name] = {**agents[name], "feed": lines(10)}
         if name in conv:
@@ -4993,12 +4993,112 @@ TERM_REPAINT_MAX = 8  # up to this many
 TERM_SUGGEST_MAX = 8000
 TERM_MARK = 256
 TERM_TAG = "[team page, not the owner]"
+TERM_RUN_LOG = os.path.join(HOME, ".local", "state", "agents", "term-runs.log")
 TERM_TOOL = os.path.join(ROOT, "team/agent-terminal")
 
 TERM_TOKEN = re.compile(r"[^\x00-\x1f\x7f-\x9f]+|\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b[PX^_][^\x1b]*\x1b\\"
                         r"|\x1b[ -/]+[0-~]|\x1b[0-OQ-WYZ\\`-~]|[\x00-\x1a\x1c-\x1f\x7f-\x9f]")
 TERM_PART = re.compile(r"\x1b(?:\[[0-?]*[ -/]*|\][^\x07\x1b]*\x1b?|[PX^_][^\x1b]*\x1b?|[ -/]*)\Z")   # a sequence not all here yet
 TERM_BARE = {"pwsh": re.compile(r"PS [^>]*>\s*$"), "sh": re.compile(r"(?:[$>❯]|(?<!#)#|(?<!\d)%)\s*$")}   # a prompt with nothing typed, as the page's SH_READY
+
+
+def term_bare(line):
+    """Whether a line is a prompt with nothing typed, of any shell's shape: a PowerShell tab can run bash, in a container
+    or over ssh, and a bash tab can reach PowerShell."""
+    return any(r.search(line) for r in TERM_BARE.values())
+
+
+TERM_RUNS = 100          # the commands run, and "it has finished"s, kept for each attached agent's conversation (a day's worth)
+TERM_RUN_KEEP = 262_144  # bytes kept of one command's output, the newest
+TERM_RUN_QUIET = 8       # seconds of nothing, with the cursor after some text, that end a command without its prompt
+TERM_RUN_MAX = 4 * 3600  # a command still running after this is no longer followed
+TERM_FAIL = re.compile(r"\bFAILED\b|\bfatal\b|\b[Ee]rror\b|\bERROR\b|\bfailed=[1-9]|\bunreachable=[1-9]")
+TERM_ESC = re.compile(r"\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b[PX^_][^\x1b]*\x1b\\|\x1b[ -/]*[0-~]|[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
+
+
+def term_run_lines(raw, cmd):
+    """A command's output as lines of text: escapes left out, a line written over (a progress bar's \\r) as it ended,
+    and the command's own echo at the top and the prompt at the end left out."""
+    text = TERM_ESC.sub("", raw.decode("utf-8", "replace"))
+    lines = [x.rstrip("\r").split("\r")[-1].rstrip() for x in text.split("\n")]
+    first = cmd.strip().split("\n")[0].strip()
+    while lines and (not lines[0].strip() or first and lines[0].strip().endswith(first[-60:])):
+        lines.pop(0)
+    while lines and (not lines[-1].strip() or term_bare(lines[-1])):   # and the prompt it came back to
+        lines.pop()
+    return lines
+
+
+TERM_SGR = re.compile(r"(\x1b\[[0-9;:]*m|\r|\n)")
+TERM_NOT_SGR = re.compile(r"\x1b\[[0-?]*[ -/]*[@-ln-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b[PX^_][^\x1b]*\x1b\\|\x1b[ -/]*[0-Z\\-~]|[\x00-\x08\x0b\x0c\x0e-\x1a\x1c-\x1f\x7f]")
+
+
+def term_run_styled(raw, cmd, n, kind="sh"):
+    """A command's last n lines with the terminal's colours, for the page to draw in the terminal's own theme: each line a
+    list of [text, foreground, background, bold], a colour an index (0-255, as the theme names the first sixteen) or
+    "#rrggbb", or None for the theme's own. Left out as term_run_lines leaves them out: the command's echo at the top, a
+    line written over, and the prompt it came back to."""
+    text = TERM_NOT_SGR.sub("", raw.decode("utf-8", "replace"))
+    lines, line, fg, bg, bold, cr = [], [], None, None, False, False   # cr: a carriage return, the line written over by what comes next on it
+    for t in TERM_SGR.split(text):
+        if not t:
+            continue
+        if t == "\n":
+            lines.append(line)
+            line, cr = [], False
+        elif t == "\r":
+            cr = True
+        elif t.startswith("\x1b["):
+            ps = [int(x) if x.isdigit() else 0 for x in t[2:-1].replace(":", ";").split(";")] or [0]
+            i = 0
+            while i < len(ps):
+                c = ps[i]
+                if c == 0: fg, bg, bold = None, None, False
+                elif c == 1: bold = True
+                elif c == 22: bold = False
+                elif 30 <= c <= 37: fg = c - 30
+                elif 90 <= c <= 97: fg = c - 82
+                elif c == 39: fg = None
+                elif 40 <= c <= 47: bg = c - 40
+                elif 100 <= c <= 107: bg = c - 92
+                elif c == 49: bg = None
+                elif c in (38, 48) and i + 2 < len(ps) and ps[i + 1] == 5:
+                    fg, bg = (ps[i + 2], bg) if c == 38 else (fg, ps[i + 2]); i += 2
+                elif c in (38, 48) and i + 4 < len(ps) and ps[i + 1] == 2:
+                    hx = "#%02x%02x%02x" % tuple(min(255, x) for x in ps[i + 2:i + 5])
+                    fg, bg = (hx, bg) if c == 38 else (fg, hx); i += 4
+                i += 1
+        else:
+            if cr:
+                line, cr = [], False
+            if line and line[-1][1:] == [fg, bg, bold]:
+                line[-1][0] += t
+            else:
+                line.append([t, fg, bg, bold])
+    lines.append(line)
+    plain = lambda ln: "".join(x[0] for x in ln).rstrip()
+    first = cmd.strip().split("\n")[0].strip()
+    while lines and (not plain(lines[0]).strip() or first and plain(lines[0]).strip().endswith(first[-60:])):
+        lines.pop(0)
+    while lines and (not plain(lines[-1]).strip() or term_bare(plain(lines[-1]))):
+        lines.pop()
+    return lines[-n:]
+
+
+def term_run_log(t, r, line):
+    """A line in TERM_RUN_LOG for each command followed to its end: how it ended, the line the cursor was on and the last
+    of what came, to tell a prompt the page missed."""
+    try:
+        with open(TERM_RUN_LOG, "a") as f:
+            f.write(json.dumps({"at": now_iso(), "agent": t.agent, "kind": t.kind, "how": r["how"] or "prompt", "cursor": line[-120:],
+                                "end": r["raw"][-200:].decode("utf-8", "replace")}) + "\n")
+    except OSError:
+        pass
+
+
+def term_took(secs):
+    secs = int(secs)
+    return f"{secs} second{'' if secs == 1 else 's'}" if secs < 60 else f"{secs // 60}m {secs % 60:02d}s" if secs < 3600 else f"{secs // 3600}h {secs // 60 % 60:02d}m"
 
 
 class TermLine:
@@ -5313,6 +5413,7 @@ class TermAgent:
         # after a resize: when it was, the last of what came, whether anything did; whether to say so, and whether a command the
         # owner submitted may have printed in it; when one was last submitted
         self.resized, self.last, self.came, self.left_out, self.missed, self.sent, self.since = 0, 0, False, False, False, 0, time.time()
+        self.runs = []   # the last few commands the owner ran from the box under the terminal, and the owner's "it has finished"s (TERM_RUNS)
 
     def join(self, mark=None):
         """Joins the shell. With a mark (its length and hash), reading goes on from where it had reached; with none, from
@@ -5343,6 +5444,9 @@ class TermAgent:
                     with self.lock:
                         self.got = time.time()
                         self.unread.append([self.got, b"o", data])
+                        r = self.runs[-1] if self.runs else None
+                        if r and r["kind"] == "run" and (not r["done"] or r["how"] == "quiet"):   # one waiting for an answer may carry on
+                            r["raw"] = (r["raw"] + data)[-TERM_RUN_KEEP:]
                         self.held += len(data)
                         while self.held > TERM_UNREAD and len(self.unread) > 1:
                             i = next((i for i, u in enumerate(self.unread) if u[1] == b"o"), None)
@@ -5452,7 +5556,7 @@ class TermAgent:
                     self.draw()
                     if not self.resized:   # not while what comes is old
                         line = self.screen.cursor_line()
-                        over = (TERM_BARE.get(self.kind) or TERM_BARE["sh"]).search(line) or quiet > 8 and line
+                        over = term_bare(line) or quiet > 8 and line
                         if not wait or over and (self.screen.finished() or self.missed):
                             text, skipped, self.skipped = self.screen.take(), self.skipped, 0
                             with self.lock:
@@ -5469,6 +5573,72 @@ class TermAgent:
             if wait and time.time() > until:
                 return ""
             time.sleep(.3)
+
+    def note(self, run):
+        """Keeps a command run or the owner's word that one has finished, the newest TERM_RUNS of them."""
+        with self.lock:
+            self.runs = (self.runs + [run])[-TERM_RUNS:]
+        term_agents_changed()
+
+    def start_run(self, cmd):
+        """The owner has run a command from the box: it is followed (watch_run) until it finishes."""
+        r = {"kind": "run", "cmd": cmd, "at": time.time(), "ts": now_iso(), "raw": b"", "done": 0, "how": "", "lines": [], "thread": self.thread}
+        self.note(r)
+        threading.Thread(target=self.watch_run, args=(r,), daemon=True).start()
+
+    def watch_run(self, r):
+        """Follows a command until it has finished: something came after it was run, then its prompt came back and nothing
+        more for a second, or nothing for TERM_RUN_QUIET seconds with the cursor after some text (a prompt of another shape,
+        or a question, such as sudo's for a password). One that went quiet is followed still: when more comes (the question
+        answered), it is running again, and the agent is told again when it ends. The page is told as its lines come, and
+        the agent once it has finished."""
+        kicked, shown = 0, None
+        latest = lambda: next((x for x in reversed(self.runs) if x["kind"] == "run"), None)   # the owner's "it has finished" between does not end it
+        while not self.gone and latest() is r and time.time() - r["at"] < TERM_RUN_MAX:
+            time.sleep(1)
+            with self.drawing:
+                self.draw()
+                line, resized = self.screen.cursor_line(), self.resized
+            with self.lock:
+                got = self.got
+            quiet = time.time() - got
+            r["lines"] = term_run_lines(r["raw"], r["cmd"])
+            if r["done"]:
+                if got <= r["done"] + .5:
+                    continue
+                r["done"], r["how"], r["again"] = 0, "", True   # answered, and carrying on
+                term_agents_changed()
+            if got > r["at"] and not resized and quiet > 1:
+                prompt = term_bare(line)
+                if prompt or quiet > TERM_RUN_QUIET and line:
+                    r["done"], r["how"] = time.time(), "" if prompt else "quiet"
+                    term_run_log(self, r, line)
+                    term_agents_changed()
+                    self.told_done(r)
+                    if prompt:
+                        return
+                    continue
+            if r["lines"][-6:] != shown and time.time() - kicked > 3:
+                shown, kicked = r["lines"][-6:], time.time()
+                with _lock:
+                    _state["at"] = 0
+                live_kick()
+
+    def told_done(self, r):
+        """Tells the agent the command it showed has finished: how long it took, how many lines it printed, those that
+        name a failure, and its last lines. The whole of it is still there for agent-terminal read."""
+        lines = r["lines"]
+        bad = [x for x in lines if TERM_FAIL.search(x)]
+        head = (f"The command run in your terminal \"{self.label}\" has {'carried on after its question was answered, and ' if r.get('again') else ''}finished after {term_took(r['done'] - r['at'])}"
+                if not r["how"] else f"The command run in your terminal \"{self.label}\" has printed nothing for {TERM_RUN_QUIET} seconds "
+                f"after {term_took(r['done'] - r['at'])}, without its prompt: it has finished, or it is waiting for an answer")
+        text = head + f", printing {len(lines)} line{'' if len(lines) == 1 else 's'}."
+        if bad:
+            text += f" {len(bad)} name a failure (FAILED, fatal, error):\n```\n" + "\n".join(x[:300] for x in bad[:10]) + ("\n…" if len(bad) > 10 else "") + "\n```"
+        if lines:
+            text += "\nIts last lines:\n```\n" + "\n".join(x[:300] for x in lines[-40:]) + "\n```"
+        text += "\nThe whole of it is still there for agent-terminal read."
+        term_tell(self.agent, text, lambda: _term_agents.get(self.tid) is self, r["thread"])
 
     def close(self):
         self.gone = True
@@ -5532,6 +5702,35 @@ def term_waiting(name, items):
               "text": f"[{t.thread} · ask] A command is waiting for you in your terminal \"{t.label}\":\n\n```\n{cmd}\n```"}
         at = next((i for i, x in enumerate(items) if (x.get("ts") or "") > t.at or x["kind"] in ("live", "pending")), len(items))
         items = items[:at] + [it] + items[at:]
+    return term_runs(name, items)
+
+
+def term_runs(name, items):
+    """The conversation with a line for each command the owner ran from the box under a terminal this agent is attached
+    to, in the thread of the agent's command, where its answer follows: while it runs, how long it has and its last lines;
+    once finished, how long it took, how many lines and how many name a failure. And a line for each time the owner
+    told the agent one had finished."""
+    with _term_agents_lock:
+        ts = [t for t in _term_agents.values() if t.agent == name]
+    for t in ts:
+        for r in list(t.runs):
+            tag = f"[{r['thread']}] " if r["thread"] else ""
+            if r["kind"] == "told":
+                text = f"{tag}You told {shown_names().get(name, name)} the command in \"{t.label}\" has finished."
+            else:   # one plain line, so a thread's preview reads well; the command and its lines go beside it, never in the text, where a line of theirs could read as a tag
+                lines, bad = r["lines"], sum(1 for x in r["lines"] if TERM_FAIL.search(x))
+                if r["done"]:
+                    text = (f"{tag}Finished in \"{t.label}\" after {term_took(r['done'] - r['at'])}" if not r["how"] else
+                            f"{tag}Quiet in \"{t.label}\" after {term_took(r['done'] - r['at'])}, with no prompt back") + \
+                           f" · {len(lines)} line{'' if len(lines) == 1 else 's'}" + (f" · {bad} name a failure" if bad else "")
+                else:
+                    text = f"{tag}Running in \"{t.label}\" for {term_took(time.time() - r['at'])}"
+            it = {"kind": "said", "who": "", "ts": r["ts"], "lane": "owner", "with": "", "term": t.tid, "text": text}
+            if r["kind"] == "run":
+                it["termCmd"] = r["cmd"] if len(r["cmd"]) <= 300 else r["cmd"][:300] + "\n…"
+                it["termOut"] = term_run_styled(r["raw"], r["cmd"], 6, t.kind) if r["raw"] else []
+            at = next((i for i, x in enumerate(items) if (x.get("ts") or "") > r["ts"] or x["kind"] in ("live", "pending")), len(items))
+            items = items[:at] + [it] + items[at:]
     return items
 
 
@@ -5556,7 +5755,11 @@ def term_finished(tid):
     t = _term_agents.get(tid)
     if not t:
         return "no agent is attached to that terminal"
-    term_tell(t.agent, f"The owner says the command in their terminal \"{t.label}\" has finished.", lambda: _term_agents.get(tid) is t, t.thread)
+    run = next((r for r in reversed(t.runs) if r["kind"] == "run"), None)
+    last = term_run_lines(run["raw"], run["cmd"])[-10:] if run else []
+    term_tell(t.agent, f"The owner says the command in their terminal \"{t.label}\" has finished." +
+              (" Its last lines:\n```\n" + "\n".join(x[:300] for x in last) + "\n```" if last else ""), lambda: _term_agents.get(tid) is t, t.thread)
+    t.note({"kind": "told", "at": time.time(), "ts": now_iso(), "thread": t.thread})
     return None
 
 
@@ -6121,6 +6324,8 @@ class Handler(BaseHTTPRequestHandler):
                     t.sent = time.time()
                     if t.n == body.get("n"):
                         t.suggest = ""
+            if t and isinstance(body.get("cmd"), str) and body["cmd"].strip():
+                t.start_run(body["cmd"][:TERM_SUGGEST_MAX])
             term_agents_changed()
             return self.send(200, b"{}", "application/json")
         t = next((t for t in list(_term_agents.values()) if t.agent == str(body.get("as") or "")), None)
@@ -7565,7 +7770,9 @@ table.md th{background:var(--line);font-weight:650}
 .teamlog .thead > .cnames.chrrow{gap:8px;margin:0 0 4px}
 .chrrow .chr{flex:none}
 .teamlog .it[data-agent]{cursor:pointer}
-.teamlog.combined .it.said{border-left:2px solid var(--pc,var(--line2));padding-left:7px}
+/* the agent's newest message, while its pane shows it (live) before its transcript has it (said), keeps the same line and
+   indent, so the text does not rewrap each time the page swaps one for the other */
+.teamlog.combined .it:is(.said,.live){border-left:2px solid var(--pc,var(--line2));padding-left:7px}
 /* in a wide pane the card's name, state and model lines sit on one row, and in a middling one on two, with a slimmer
    burn line under them */
 .pbody{container-type:inline-size}
@@ -7664,6 +7871,8 @@ html.phembed.phone #detail .box > .head,html.phembed.phone #detail .box .rail{di
 .shtab i:hover{background:var(--line2);color:var(--text)}
 .shadd{display:grid;place-items:center;width:26px;height:26px;flex:none;border-radius:var(--r-s);color:var(--mute);font:400 18px/1 var(--sans);cursor:pointer}
 .shadd:hover{background:var(--on);color:var(--text)}
+.it .termcmd{margin:6px 0 0;padding:6px 10px;border-radius:var(--r-s);font:12px/1.45 var(--mono);white-space:pre-wrap;overflow-wrap:anywhere;background:var(--code,var(--track))}
+.it .termout{margin:6px 0 2px;padding:8px 10px;border-radius:var(--r-s);font:12px/1.45 var(--mono);white-space:pre-wrap;overflow-wrap:anywhere;max-height:12em;overflow:auto}
 .shthemebtn{display:grid;place-items:center;width:26px;height:26px;flex:none;margin-left:auto;border-radius:13px;color:var(--mute);cursor:pointer}
 .shthemebtn:hover{background:var(--on);color:var(--text)}
 #shmenu{position:fixed;z-index:60;display:flex;flex-direction:column;min-width:150px;padding:4px;border:1px solid var(--line2);border-radius:var(--r-m,8px);background:var(--card1);box-shadow:0 8px 24px #0008}
@@ -9168,7 +9377,7 @@ function item(it, compact, agent, tag) {
   // the badges open the text's first line, and its later lines run the full width beneath them (not a live line's)
   const inline = !!heads && it.kind !== "live";
   const said = it.kind === "said" && agent ? ` data-said="${esc(agent)}"` : "";
-  return `<div class="it ${it.kind}${it.summary ? " summary" : ""}${it._guess ? " guess" : ""}${it._ask && !it.past ? " thasked" : ""}${it.kind === "ask" || it.kind === "live" ? "" : " l-" + it.lane}${pics ? " pics" : ""}"${pc}${tag ? ` data-agent="${esc(agent)}"` : ""}${said}>${inline ? "" : heads}<span class="tx">${inline ? `<span class="heads">${heads}</span>` : ""}${compact === true ? md(it.text.replace(/\n\s*\n+/g, "\n"), true) : md(it.text)}${it.term && compact !== true ? `<button class="shbring" data-shbring="${esc(it.term)}">${PANE_ICON.shell}Show the terminal</button>` : ""}${it.summary ? ` <span class="sumtag" title="Written by Claude Code from what the agent is doing, not a message of the agent's">· summary</span>` : ""}</span>${it.kind === "ask" ? askButtons(it, agent) : ""}<span class="ago" data-ts="${esc(it.ts || "")}">${since(it.ts)}</span>${pics}</div>`;
+  return `<div class="it ${it.kind}${it.summary ? " summary" : ""}${it._guess ? " guess" : ""}${it._ask && !it.past ? " thasked" : ""}${it.kind === "ask" || it.kind === "live" ? "" : " l-" + it.lane}${pics ? " pics" : ""}"${pc}${tag ? ` data-agent="${esc(agent)}"` : ""}${said}>${inline ? "" : heads}<span class="tx">${inline ? `<span class="heads">${heads}</span>` : ""}${compact === true ? md(it.text.replace(/\n\s*\n+/g, "\n"), true) : md(it.text)}${it.termCmd && compact !== true ? termOutHtml(it) : ""}${it.term && compact !== true ? `<button class="shbring" data-shbring="${esc(it.term)}">${PANE_ICON.shell}Show the terminal</button>` : ""}${it.summary ? ` <span class="sumtag" title="Written by Claude Code from what the agent is doing, not a message of the agent's">· summary</span>` : ""}</span>${it.kind === "ask" ? askButtons(it, agent) : ""}<span class="ago" data-ts="${esc(it.ts || "")}">${since(it.ts)}</span>${pics}</div>`;
 }
 // An open prompt's options in the order shown, one under another, each naming its option by number and label so that it
 // answers only the prompt it was drawn for: a button for each, and for a Type something option a box to write the answer
@@ -9425,12 +9634,13 @@ const seekWrap = html => {
 // the same thread before the owner has written there, or marked it dealt with, is folded into the first, which keeps the times it was asked (_asked).
 // An ask in other words is a new message and is shown: the owner wrote elsewhere and the agent answered him in the open
 // thread, so folding it hid every word of it (owner, 2026-11-23: "I can't see your messages").
-const THREAD_TAG = /^\s*\[([^\]\n]{1,60}?)(\s*·\s*ask)?\]\s*/, THREAD_RE = /^Re ([^:\n]{1,60}): /, THREAD_KEY = /^\s*\[([A-Z][A-Z0-9]+-\d+|#[1-9]\d*)\]/;
+const THREAD_TAG = /^\s*\[([^\]\n]{1,60}?)(\s*·\s*ask)?\]\s*/, THREAD_RE = /^Re ([^:\n]{1,60}): /, RAW_LINE = /^[!/]/, THREAD_KEY = /^\s*\[([A-Z][A-Z0-9]+-\d+|#[1-9]\d*)\]/;
 // A message whose later paragraphs open with their own tags is several, one a thread: each part from its tag to the next.
 const THREAD_PARA = /(?:^|\n)\s*\[[^\]\n]{1,60}?(?:\s*·\s*ask)?\]/g;
 const splitThreads = it => {
   if (it.kind !== "said") return [it];
-  const text = String(it.text || ""), at = [...text.matchAll(THREAD_PARA)].map(m => m.index + (m[0].startsWith("\n") ? 1 : 0));
+  const text = String(it.text || ""), fences = [...text.matchAll(/^\s*```[^\n]*\n[\s\S]*?(?:\n\s*```|$)/gm)].map(m => [m.index, m.index + m[0].length]);
+  const at = [...text.matchAll(THREAD_PARA)].map(m => m.index + (m[0].startsWith("\n") ? 1 : 0)).filter(i => !fences.some(([a, b]) => i > a && i < b));   // never a line inside a code block
   if (at.length < 2 && !(at.length === 1 && at[0] > 0)) return [it];
   const cuts = at[0] > 0 && text.slice(0, at[0]).trim() ? [0, ...at] : at;
   return cuts.map((c, i) => ({...it, text: text.slice(c, cuts[i + 1] ?? text.length).trim()}));
@@ -9829,7 +10039,7 @@ const shells = {}, shellEnc = new TextEncoder();
 // shows, and Send, which puts the command in the terminal and presses Enter. Nothing else sends it: Enter in the box
 // is a line break, and the agent has no way to type there. A command the owner has changed is not replaced by the
 // agent's next, which waits behind "New command".
-const shDraft = {};   // terminal id -> {n, base: the agent's command as last taken into the box, value: the box}
+const shDraft = {};   // terminal id -> {n, base: the agent's command as last taken into the box, value: the box, keep: its height held after Send}
 const SH_TELL = `<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 2.5h10a1.5 1.5 0 0 1 1.5 1.5v6a1.5 1.5 0 0 1-1.5 1.5H7l-3 2.5v-2.5H3A1.5 1.5 0 0 1 1.5 10V4A1.5 1.5 0 0 1 3 2.5z"/><path d="M5.5 7l1.8 1.8L10.5 5.5"/></svg>`;   // a message saying done
 const SH_RETURN = `<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M13 3.5v4a2 2 0 0 1-2 2H3M6 6.5l-3 3 3 3"/></svg>`;
 const shellAgentRow = (id, t) => `<div class="shagentat"><div class="shagent" data-name="~shagent:${id}" data-shagent="${id}" style="--c:${t.a.colour}"><div class="shwho">${face(t.a, `data-shopen data-menu-name="${esc(t.agent)}"`)}` +
@@ -9854,20 +10064,22 @@ function shellAgents() {   // each row's box and buttons as the agent's command 
     const d = shDraft[id] ||= {n: -1, base: "", value: ""}, box = row.querySelector(".shcmd");
     if (d.agent !== t.agent) Object.assign(d, {agent: t.agent, n: -1, base: "", value: ""});
     const newer = d.n !== t.n || d.base !== t.text;
-    if (newer && (d.value === d.base || !d.value.trim())) Object.assign(d, {n: t.n, base: t.text, value: t.text});
+    if (newer && (d.value === d.base || !d.value.trim())) Object.assign(d, {n: t.n, base: t.text, value: t.text, keep: 0});
     if (box.value !== d.value) box.value = d.value;
     row.querySelector(".shnewer").hidden = !(newer && t.text && t.text !== d.value && d.n !== t.n);
     shellAgentFit(row);
   });
 }
+// After Send the box keeps its height (keep) until it is typed in or the agent's next command comes: a box that shrank
+// would grow the terminal as the command runs, and a shell's output in the seconds after a resize is taken for its repaint.
 function shellAgentFit(row) {
   const box = row.querySelector(".shcmd"), s = shells[row.dataset.shagent];
-  box.style.height = "auto"; box.style.height = box.scrollHeight + 2 + "px"; box.style.overflowY = box.scrollHeight > 200 ? "auto" : "hidden";
+  box.style.height = "auto"; box.style.height = Math.max(box.scrollHeight + 2, shDraft[row.dataset.shagent]?.keep || 0) + "px"; box.style.overflowY = box.scrollHeight > 200 ? "auto" : "hidden";
   row.querySelector(".shsubmit").disabled = !box.value.trim() || !s || s.ended || s.ws?.readyState !== 1;
 }
 document.addEventListener("input", e => {
   const row = e.target.closest?.(".shcmd") && e.target.closest("[data-shagent]"); if (!row) return;
-  const d = shDraft[row.dataset.shagent]; if (d) d.value = e.target.value;
+  const d = shDraft[row.dataset.shagent]; if (d) Object.assign(d, {value: e.target.value, keep: 0});
   shellAgents();
 });
 for (const ev of ["keydown", "paste", "drop"]) document.addEventListener(ev, e => { if (e.target.closest?.(".shcmd")) e.stopPropagation(); }, true);
@@ -9888,8 +10100,8 @@ document.addEventListener("click", e => {
   const text = row.querySelector(".shcmd").value.replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/g, "").replace(/\s+$/, "");
   if (!text.trim() || !s || s.ended || s.ws?.readyState !== 1) return;
   s.pin = ""; s.term.paste(text); s.term.input("\r"); s.term.scrollToBottom(); s.term.focus();
-  Object.assign(d, {base: "", value: ""}); if (d.n === t.n) t.text = ""; else d.n = -1;
-  shellPost(id + "/submitted", {n: d.n}).catch(() => {});
+  Object.assign(d, {base: "", value: "", keep: row.querySelector(".shcmd").offsetHeight}); if (d.n === t.n) t.text = ""; else d.n = -1;
+  shellPost(id + "/submitted", {n: d.n, cmd: text}).catch(() => {});
   shellAgents();
 }, true);
 function shellAttachMenu(btn) {
@@ -9958,6 +10170,23 @@ const SH_THEMES = {
   light: {background: "#fafafa", foreground: "#383a42", cursor: "#4f525d", selectionBackground: "#0000002a", black: "#383a42", red: "#e45649", green: "#50a14f", yellow: "#c18301",
     blue: "#0184bc", magenta: "#a626a4", cyan: "#0997b3", white: "#a0a1a7", brightBlack: "#4f525d", brightRed: "#df6c75", brightGreen: "#4d8f3a",
     brightYellow: "#986801", brightBlue: "#4078f2", brightMagenta: "#a626a4", brightCyan: "#0e7c8b", brightWhite: "#383a42"}};
+// A command's last lines in the conversation (term_runs' termOut), drawn as its terminal draws them: that terminal's
+// theme, light or dark, and its colours.
+const SH_ANSI = ["black", "red", "green", "yellow", "blue", "magenta", "cyan", "white", "brightBlack", "brightRed", "brightGreen", "brightYellow", "brightBlue", "brightMagenta", "brightCyan", "brightWhite"];
+function shColour(T, c) {
+  if (c == null || typeof c === "string") return c;
+  if (c < 16) return T[SH_ANSI[c]];
+  if (c >= 232) { const g = 8 + 10 * (c - 232); return `rgb(${g},${g},${g})`; }
+  const v = [0, 95, 135, 175, 215, 255], n = c - 16;
+  return `rgb(${v[Math.floor(n / 36)]},${v[Math.floor(n / 6) % 6]},${v[n % 6]})`;
+}
+function termOutHtml(it) {
+  const T = SH_THEMES[shells[it.term]?.theme || "dark"];
+  return `<pre class="termcmd">${esc(it.termCmd)}</pre>` + (!it.termOut?.length ? "" : `<pre class="termout" style="background:${T.background};color:${T.foreground}">${it.termOut.map(line => line.map(([t, fg, bg, bold]) => {
+    const f = shColour(T, bold && typeof fg === "number" && fg < 8 ? fg + 8 : fg), b = shColour(T, bg);
+    return f || b || bold ? `<span style="${f ? `color:${f};` : ""}${b ? `background:${b};` : ""}${bold ? "font-weight:700" : ""}">${esc(t)}</span>` : esc(t);
+  }).join("")).join("\n")}</pre>`);
+}
 const shellTheme = n => n.shtheme || (document.documentElement.classList.contains("light") ? "light" : "dark");
 const SH_SUN = `<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><circle cx="8" cy="8" r="3"/><path d="M8 1v1.5M8 13.5V15M1 8h1.5M13.5 8H15M3 3l1 1M12 12l1 1M3 13l1-1M12 4l1-1"/></svg>`;
 const SH_MOON = `<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"><path d="M13.5 9.5A5.5 5.5 0 0 1 6.5 2.5a5.5 5.5 0 1 0 7 7z"/></svg>`;
@@ -12131,7 +12360,7 @@ async function wkCardSay(name, input) {
   const bad = [];
   for (const n of wkCardTo) {
     const r = await fetch("/api/agent/" + encodeURIComponent(n) + "/say", {method: "POST", headers: {"Content-Type": "application/json", "X-Team-Say": "1"},
-      body: JSON.stringify({text: `Re ${key}: ${text}`, images: sent.map(i => i.path)})}).catch(() => null);
+      body: JSON.stringify({text: RAW_LINE.test(text) ? text : `Re ${key}: ${text}`, images: sent.map(i => i.path)})}).catch(() => null);
     if (r?.ok) chase(n, text); else bad.push(shown(n));
   }
   if (bad.length) { input.value = text; grow(input); keep(input); input.title = `Not sent to ${bad.join(", ")}`; }
@@ -14932,7 +15161,7 @@ async function say(name, input) {
   const view = input.id === "dsay" && name === open;
   const comb = thPane(input)?.dataset.name, re = comb && combOpen(comb) == null ? combRe[comb]?.agent === name ? combRe[comb].th : "" : null;
   const th = re != null ? re : view && phThOpen(name) && phTh[name] !== EVERY ? phTh[name] : view && reShown() ? reTarget(name) : !thBox(input) || thSel[thKey(input, name)]?.name === EVERY ? "" : thSel[thKey(input, name)]?.name || "";
-  const typed = input.value.trim(), sent = atts[name] || [], text = th && (typed || sent.length) && !THREAD_RE.test(typed) ? `Re ${th}: ${typed}` : typed;   // an image sent alone still names its thread
+  const typed = input.value.trim(), sent = atts[name] || [], text = th && (typed || sent.length) && !THREAD_RE.test(typed) && !RAW_LINE.test(typed) ? `Re ${th}: ${typed}` : typed;   // an image sent alone still names its thread
   if (!text && !sent.length || input.disabled || saying.has(name)) return;
   thFollowFrom(name, input, view, th, text);
   // The box empties before the echo redraws the page, so neither the redraw nor the kept draft can bring the text
@@ -16750,7 +16979,7 @@ function phMixBox(el, d, t) {
     i.onkeydown = e => {
       if (emoKey(e, i)) return;
       const v = i.value.trim(), th = i.dataset.re;
-      if (e.key === "Enter" && !e.shiftKey && !e.ctrlKey && !e.isComposing && th && v && !v.startsWith("/") && !THREAD_RE.test(v)) i.value = `Re ${th}: ${v}`;
+      if (e.key === "Enter" && !e.shiftKey && !e.ctrlKey && !e.isComposing && th && v && !RAW_LINE.test(v) && !THREAD_RE.test(v)) i.value = `Re ${th}: ${v}`;
       keys(e, i, to);
       if (e.key === "Enter" && !i.value) phMixTo = phMixRe = null;   // sent: the flat feed's box goes back to the newest ask
     };

@@ -23,4 +23,6 @@ message it writes to the owner in its own pane with that message's thread, in sq
 
 The page hides the tag and files the message under it. The tag is the only place a ticket key may open a question to
 the owner. A message from the owner that starts "Re <thread>: " is about that thread: answer it under the same tag.
-Developers and testers write no tag: their thread is the ticket they hold.
+Developers and testers write no tag for the ticket they hold: that is their thread. A paragraph about any other ticket
+(one the delivery lead has them help with, say) opens with that ticket's tag, `[SE-2741]`, and the paragraphs after it
+are that ticket's until one opens with another tag; back on their own ticket, they open the paragraph with its tag.
