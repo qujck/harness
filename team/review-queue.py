@@ -19,6 +19,8 @@ before. The team page's Work pane draws it.
   team/review-queue.py passed ID               (the delivery lead: a findings verdict decided and passed on)
   team/review-queue.py drop ID [--taken]      (the requester or the delivery lead: no longer wanted; a request a
                                               reviewer has taken needs --taken, and the reviewer is told to stop)
+  team/review-queue.py untake ID           (whoever took it, or the delivery lead: a request taken by mistake goes back
+                                              to waiting, where it was in the order; the taker is told)
   team/review-queue.py list [code|test]
 
 Who is next after a clean verdict: after the code reviewer's, the delivery lead to arm it when a tester has signed the
@@ -405,6 +407,21 @@ def main(argv):
                 notify(q, item["by"], f"{who}, as test reviewer, cleared your request on {item['key']} with nothing to change: {words} "
                                       f"Carry on.")
                 out = f"#{item['id']} closed clean; {item['by']} is told"
+        elif cmd == "untake":
+            if len(args) != 1:
+                die("untake needs a request id")
+            item = find(q, args[0])
+            if who != item.get("taken_by"):
+                need(who, LEAD)
+            if item["state"] != "taken":
+                die(f"#{item['id']} is not taken")
+            was = item.get("taken_by", "")
+            for k in ("taken_by", "taken"):
+                item.pop(k, None)
+            item["state"] = "waiting"
+            if was and was != who:
+                notify(q, was, f"{who} gave #{item['id']} ({item['key']}) back to the queue: it is not yours. Leave it.")
+            out = f"#{item['id']} back to waiting" + (f"; {was} is told" if was and was != who else "")
         elif cmd in ("up", "down", "hold", "release", "passed"):
             if len(args) != 1:
                 die(f"{cmd} needs a request id")

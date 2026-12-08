@@ -139,6 +139,18 @@ expect("with --taken it is dropped and the taker told", (r.returncode, r.stdout.
 expect("the taker's notice says stop", len(notices("Rev")) == before + 1 and "Stop reviewing it" in notices("Rev")[-1], True)
 expect("a waiting request still drops with no flag", (add("code", "AB-7", "abc7777").returncode, rq("drop", "7", who="Dev").returncode), (0, 0))
 expect("drop refuses a stray flag", rq("drop", "7", "--force", who="Dev").returncode, 1)
+add("code", "AB-6b", "abc6b66")
+n6 = q()["items"][-1]["id"]
+rq("take", "code", who="Rev")
+expect("someone else cannot untake a request", rq("untake", str(n6), who="Tess").returncode, 1)
+r = rq("untake", str(n6), who="Lead")
+it = next(i for i in q()["items"] if i["id"] == n6)
+expect("the lead untakes one taken by mistake: back to waiting, its taker told",
+       (r.stdout.strip(), it["state"], "taken_by" in it, f"gave #{n6} (AB-6b) back" in notices("Rev")[-1]), (f"#{n6} back to waiting; Rev is told", "waiting", False, True))
+expect("  and one not taken is refused", rq("untake", str(n6), who="Lead").returncode, 1)
+rq("take", "code", who="Rev")
+expect("the taker can untake its own", rq("untake", str(n6), who="Rev").stdout.strip(), f"#{n6} back to waiting")
+rq("drop", str(n6), who="Dev")
 expect("an unnamed session is refused", subprocess.run([os.path.join(here, "review-queue.py"), "take", "code"], capture_output=True,
        env={k: v for k, v in os.environ.items() if k not in ("AGENT_NAME", "CLAUDE_CODE_SESSION_ID")} | ENV).returncode, 1)
 
