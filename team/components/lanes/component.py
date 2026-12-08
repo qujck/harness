@@ -77,7 +77,8 @@ def lanes_on():
         return v == "1"
     inside = False
     try:
-        with open(os.path.join(WEB.ROOT, ".claude", "local", "delivery-lead.md"), encoding="utf-8") as f:
+        local = os.path.expanduser(WEB.setting("ROLE_LOCAL_DIR") or os.path.join(WEB.ROOT, ".claude", "local"))
+        with open(os.path.join(local, "delivery-lead.md"), encoding="utf-8") as f:
             for line in f:
                 if line.startswith("<!-- optionals:start"):
                     inside = True

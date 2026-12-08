@@ -246,5 +246,23 @@ expect("tell sends one message to each agent behind, naming the shared file and 
        (code, json.loads(body)["told"], [n for n, _ in said], "~/repo/.claude/local/AGENTS.md" in said[1][1] and "~/repo/.claude/local/tester.md" in said[1][1], "tester.md" in said[0][1]),
        (200, ["A", "G"], ["A", "G"], True, False))
 
+# ROLE_LOCAL_DIR: the rules switched on go to the folder the agents read, not the checkout's .claude/local
+AWAY = os.path.join(T, "away")
+os.makedirs(AWAY)
+def ro_at(*args, **more):
+    return subprocess.run([os.path.join(here, "role-optionals.py"), *args], capture_output=True, text=True,
+                          env={**os.environ, "HOME": T, "HARNESS_ROOT": ROOT, "HARNESS_PROJECT": "proj",
+                               "ROSTER_FILE": os.path.join(ROOT, "agents", "roster.json"), **more})
+before = rd(os.path.join(L, "delivery-lead.md")) if os.path.exists(os.path.join(L, "delivery-lead.md")) else None
+r = ro_at("on", "delivery-lead", "lanes", ROLE_LOCAL_DIR=AWAY)
+expect("ROLE_LOCAL_DIR: on writes the rule there", (r.returncode, "<!-- optional: lanes -->" in (rd(os.path.join(AWAY, "delivery-lead.md")) if os.path.exists(os.path.join(AWAY, "delivery-lead.md")) else "")), (0, True))
+expect("  and leaves .claude/local as it was", rd(os.path.join(L, "delivery-lead.md")) if os.path.exists(os.path.join(L, "delivery-lead.md")) else None, before)
+lead = [x for x in json.loads(ro_at("list", "--json", ROLE_LOCAL_DIR=AWAY).stdout)["roles"] if x["role"] == "delivery-lead"][0]
+expect("  list reads it there and names that file", (lead["local"], {o["id"]: o["state"] for o in lead["optionals"]}.get("lanes")), (os.path.join(AWAY, "delivery-lead.md"), "on"))
+wr(os.path.join(ROOT, "harness.env"), "ROLE_LOCAL_DIR=" + AWAY + "\n")
+lead = [x for x in json.loads(ro_at("list", "--json").stdout)["roles"] if x["role"] == "delivery-lead"][0]
+expect("  harness.env sets it too", lead["local"], os.path.join(AWAY, "delivery-lead.md"))
+os.remove(os.path.join(ROOT, "harness.env"))
+
 sys.exit(1 if fails else 0)
 EOF

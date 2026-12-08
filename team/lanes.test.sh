@@ -68,6 +68,16 @@ expect("the delivery lead's lanes rule switched on turns them on", wq("lane", "n
 open(local, "w").write("<!-- optionals:start: ... -->\n<!-- optional-off: lanes -->\n<!-- optionals:end -->\n")
 expect("  switched off, they are off", wq("lane", "new", "Other", lanes=None).returncode, 1)
 expect("AGENT_LANES=1 turns them on whatever the rule says", wq("lane", "new", "Other").returncode, 0)
+elsewhere = os.path.join(ROOT, "elsewhere")
+os.makedirs(elsewhere, exist_ok=True)
+open(os.path.join(elsewhere, "delivery-lead.md"), "w").write("<!-- optionals:start: ... -->\n<!-- optional: lanes -->\nthe rule\n<!-- optionals:end -->\n")
+def wq_at(*args, **more):
+    return subprocess.run([sys.executable, os.path.join(here, "work-queue.py"), *args], capture_output=True, text=True, env={**env(None), **more})
+expect("ROLE_LOCAL_DIR: the rule is read there, not in .claude/local", wq_at("lane", "new", "Elsewhere", ROLE_LOCAL_DIR=elsewhere).returncode, 0)
+open(os.path.join(ROOT, "harness.env"), "w").write(f"ROLE_LOCAL_DIR={elsewhere}\n")
+expect("  and from harness.env", wq_at("lane", "new", "Elsewhere2").returncode, 0)
+os.remove(os.path.join(ROOT, "harness.env"))
+expect("  unset, .claude/local again (switched off there)", wq_at("lane", "new", "Elsewhere3").returncode, 1)
 
 # --- the lanes kept by the command
 fresh()

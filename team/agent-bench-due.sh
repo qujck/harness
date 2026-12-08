@@ -69,7 +69,7 @@ due_holders() { # <id>
 due_lanes_on() {
   if [[ -n "${AGENT_LANES+x}" ]]; then [[ "$AGENT_LANES" == 1 ]]; return; fi
   awk '/^<!-- optionals:start/ { b = 1; next } /^<!-- optionals:end -->/ { b = 0 } b && $0 == "<!-- optional: lanes -->" { f = 1 }
-    END { exit !f }' "$HARNESS_ROOT/.claude/local/delivery-lead.md" 2>/dev/null
+    END { exit !f }' "${ROLE_LOCAL_DIR:-$HARNESS_ROOT/.claude/local}/delivery-lead.md" 2>/dev/null
 }
 
 # One pass: bench whoever is still due once the ledger says the ticket is done.
