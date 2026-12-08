@@ -1,6 +1,8 @@
 """The Lanes component: the Lanes pane's data and its edits. Each lane comes from the work queue
 (`team/work-queue.py lane list --json`), with what is in hand on each ticket in Doing from the review queue's open
-requests: building until one is open, then the code review or the test review, and since when.
+requests: building until one is open, then the code review or the test review, and since when. With
+AGENT_TICKET_LOOKUP_CMD set, work-queue.py reads the ledger on each list: each ticket has its number ("ref") and the
+ledger's title, and a ticket the ledger has finished is gone from its lane (work-queue.py --help).
 
   GET  /api/state's "worklanes"  {"lanes": [lane, ...], "site": "", "error"}; {"off": true, "lanes": []} while lanes are
                                  off (the delivery lead's `lanes` optional rule, or AGENT_LANES)

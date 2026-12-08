@@ -313,6 +313,72 @@ expect("a refused start tells the lead the command to run with the owner's words
 r = ln("--added", "op-2")
 expect("--added tells the lane's lead the owner put a ticket in it", any(t == "Otto" and "put op-2" in x for t, x in notices()), True)
 
+# --- the ledger drives the lanes (AGENT_TICKET_LOOKUP_CMD)
+LEDGER = os.path.join(T, "ledger.tsv")
+with open(os.path.join(T, "lookup.sh"), "w") as f:
+    f.write("""[ -e "$(dirname "$0")/ledger.down" ] && { echo "ledger down" >&2; exit 2; }
+for a in "$@"; do
+  n="${a#\\#}"
+  r=$(awk -F'\\t' -v a="$a" -v n="$n" '$1 == a || $2 == n' "$(dirname "$0")/ledger.tsv" | head -1)
+  if [ -n "$r" ]; then IFS=$'\\t' read -r id ref st ti <<<"$r"; printf '%s\\t%s\\t%s\\t%s\\t%s\\n' "$a" "$id" "$ref" "$st" "$ti"
+  else printf '%s\\t\\t\\t\\t\\n' "$a"; fi
+done
+""")
+with open(LEDGER, "w") as f:
+    f.write("live_one\t101\topen\tThe live one, as the ledger has it\n"
+            "gone_one\t102\tarchived\tLong done\n"
+            "next_one\t103\topen\tReady after it\n"
+            "spare_one\t104\topen\tA spare\n"
+            "dead_one\t105\twont_do\tNot doing it\n")
+
+
+def lwq(*args, lookup=True):
+    e = env()
+    if lookup:
+        e["AGENT_TICKET_LOOKUP_CMD"] = "bash " + os.path.join(T, "lookup.sh")
+    return subprocess.run([sys.executable, os.path.join(here, "work-queue.py"), *args], capture_output=True, text=True, env=e)
+
+
+def ledger_lanes(lookup=True):
+    r = lwq("lane", "list", "--json", lookup=lookup)
+    return {l["name"]: l for l in json.loads(r.stdout)}, r.stderr
+
+
+fresh({"later": [{"key": "gone_one", "title": "stale copy"}, {"key": "live_one", "title": "stale copy"},
+                 {"key": "label-only", "title": "typed in by hand"}, {"key": "dead_one", "title": "x"}]})
+ls, _ = ledger_lanes()
+items = ls["Later"]["items"]
+expect("a ticket the ledger has finished (archived, wont_do) is gone from its lane", [i["key"] for i in items], ["live_one", "label-only"])
+expect("  each ticket shows the ledger's number and title, not the queue's copy", (items[0].get("ref"), items[0]["title"]),
+       ("101", "The live one, as the ledger has it"))
+expect("  a key the ledger has no row for is shown as not in the ledger", items[1]["state"], "not in the ledger")
+expect("  and the lane's counts leave the finished ones out", ls["Later"]["total"], 2)
+ls, _ = ledger_lanes(lookup=False)
+expect("unset: the queue's own keys and titles, as before",
+       ([i["key"] for i in ls["Later"]["items"]], ls["Later"]["items"][0].get("ref")), (["gone_one", "live_one", "label-only", "dead_one"], None))
+fresh({"later": [{"key": "gone_one"}, {"key": "label-only"}, {"key": "live_one"}]})
+r = lwq("lane", "pick", "Tim", "--json")
+expect("pick passes a finished ticket and one not in the ledger", (json.loads(r.stdout)["key"], json.loads(r.stdout)["title"]),
+       ("live_one", "The live one, as the ledger has it"))
+open(os.path.join(T, "ledger.down"), "w").close()
+ls, why = ledger_lanes()
+expect("a ledger that cannot be read leaves the lanes as the queue holds them, and says so",
+       ([i["key"] for i in ls["Later"]["items"]], "could not be read" in why and "ledger down" in why), (["gone_one", "label-only", "live_one"], True))
+os.remove(os.path.join(T, "ledger.down"))
+fresh()
+wq("lane", "new", "Mail")
+r = lwq("lane", "add", "Mail", "no_such_ticket")
+expect("lane add refuses a ticket the ledger has not got", (r.returncode, "has no ticket no_such_ticket" in r.stderr), (1, True))
+r = lwq("lane", "add", "Mail", "102")
+expect("  and one it has finished", (r.returncode, "archived" in r.stderr), (1, True))
+r = lwq("lane", "add", "Mail", "#103")
+expect("  and takes the number, keeping the ledger's id and title", (r.returncode, r.stdout.strip(), [(i["key"], i["title"]) for i in lanes()["Mail"]["items"]]),
+       (0, "#103 into Mail", [("next_one", "Ready after it")]))
+r = lwq("lane", "hold", "103", "later")
+expect("  the other lane commands take the number too", (r.returncode, lanes()["Mail"]["items"][0].get("hold")), (0, "later"))
+r = lwq("lane", "add", "Mail", "anything_at_all", lookup=False)
+expect("  unset: add takes any id, as before", r.returncode, 0)
+
 sys.exit(1 if fails else 0)
 EOF
 rc=$?
