@@ -6224,7 +6224,7 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         if self.component_pass():
             return
-        m = re.fullmatch(r"/api/agent/([A-Za-z][A-Za-z0-9_-]*)/(say|answer|stop|start|halt|compact)", self.path)
+        m = re.fullmatch(r"/api/agent/([A-Za-z][A-Za-z0-9_-]*)/(say|answer|stop|start|halt|compact|unwant)", self.path)
         team = re.fullmatch(r"/api/team/(start|stop)", self.path)
         repos = self.path == "/api/repos/update"
         nudger = re.fullmatch(r"/api/nudger/(pause|resume)", self.path)
@@ -6279,6 +6279,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.stop(m.group(1))
         if m.group(2) == "compact":
             return self.compact(m.group(1))
+        if m.group(2) == "unwant":
+            return self.unwant(m.group(1))
         if m.group(2) in ("start", "halt"):
             return self.standing(m.group(1), m.group(2))
         if m.group(2) == "answer":
@@ -6499,6 +6501,21 @@ class Handler(BaseHTTPRequestHandler):
         with _lock:
             _state["at"] = 0
         self.send(200, json.dumps({"nudgerPaused": pause}).encode(), "application/json")
+
+    def unwant(self, name):
+        """Drops the flag owner-wanted raised for a running agent, as the owner's own reply in its pane would: the owner
+        marked what it asked dealt with on the page."""
+        sid = (live_sessions().get(name) or {}).get("sessionId")
+        if not sid or not re.fullmatch(r"[0-9a-f-]{36}", sid):
+            return self.send(409, b"that agent is not running\n", "text/plain")
+        try:
+            os.remove(os.path.join(WANTED, sid))
+        except FileNotFoundError:
+            pass
+        except OSError as e:
+            return self.send(500, str(e).encode(), "text/plain")
+        _state["at"] = 0
+        self.send(200, b'{"wanted": false}', "application/json")
 
     def compact(self, name):
         """Compacts a running agent's conversation once it is not working: /compact typed into its pane."""
@@ -6838,12 +6855,15 @@ html.phone #menu .wbtns button{min-height:44px}
 #menu .mi.wmi{align-items:flex-start}
 #menu .wmi .wtxt{min-width:0;display:flex;flex-direction:column;gap:2px;max-width:340px}
 #menu .wmi .wtxt b{font-weight:650}
-#menu .wmi .wtxt span{color:var(--mute);font-size:calc(var(--t-s)*var(--fs,1));overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
+#menu .wmi .wtxt span{color:var(--mute);font-size:calc(var(--t-s)*var(--fs,1));white-space:normal}
 /* a one-line row (the attach menu): the name, then the role's icon and name beside it */
 #menu .mi.wmi.one{align-items:center}
 #menu .wmi.one .wtxt{flex-direction:row;align-items:center;gap:8px;max-width:none}
 #menu .wmi.one .wtxt b{min-width:6.5em}
 #menu .wmi.one .wtxt span{display:inline-flex;align-items:center;white-space:nowrap;-webkit-line-clamp:unset}
+#menu .wmi.wask{flex-wrap:wrap;cursor:default}
+#menu .wmi.wask .wtxt b{cursor:pointer}
+#menu .wmi.wask .phqa.dqa{flex-basis:100%;margin:4px 0 0 30px}
 #menu .wmi .wago{margin-left:auto;padding-left:10px;color:var(--amber);font:600 calc(var(--t-s)*var(--fs,1)) var(--mono);white-space:nowrap}
 .bench{flex:1;min-width:0;display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 6px;align-items:center;color:var(--faint);font-size:calc(var(--t-s)*var(--fs,1))}
 .bench .rrow{display:flex;gap:5px;min-width:0;overflow:hidden;padding:1px}   /* one row, overlapped to fit: fitBench; room for a stacked card's rim */
@@ -7726,8 +7746,8 @@ table.md th{background:var(--line);font-weight:650}
    characters long, centred in the space: the room for its name badges and age is the 10em */
 .card.full .feed > *,.teamlog.combined .feed > *,#detail .conv > *{width:100%;max-width:calc((90ch + 10em) * var(--conv,1));margin-left:auto;margin-right:auto}
 .teamlog .it .who.to::before{content:"→ "}
-.teamlog .it .who.ag{background:var(--pc);color:var(--ownerfg)}
-.teamlog .it .who.ag:not(.to)::before{content:none}
+:is(.teamlog, #detail) .it .who.ag{background:var(--pc);color:var(--ownerfg)}
+:is(.teamlog, #detail) .it .who.ag:not(.to)::before{content:none}
 .teamlog .it.tools .who.ag{margin-right:6px}
 .teamlog .clanes{flex:none;margin-left:auto;font-weight:400}
 .thtools .troles{flex:none;margin-right:auto;font-weight:400}
@@ -9194,11 +9214,18 @@ const gauge = p => p == null ? "var(--faint)" : p >= 85 ? "var(--red)" : p >= 60
 const STATE = {busy: "working", waiting: "waiting", wanted: "wants you", idle: "idle", shell: "in shell", off: "not running", compacting: "compacting", bench: "on the bench"};
 // what an agent is doing, for its classes and words: not running, compacting, its session's own status, or - when it
 // is not blocked on a prompt and has raised owner-wanted - wanting the owner
-const stOf = a => !a.live ? "off" : a.compacting ? "compacting" : a.status !== "waiting" && a.wanted ? "wanted" : a.status;
+// owner-wanted's flag is read (a.wanted) but no longer shown as a state: what waits on the owner is waitCount's
+const stOf = a => !a.live ? "off" : a.compacting ? "compacting" : a.status;
 // how long an agent has been in the state stOf gives it
 const heldOf = a => stOf(a) === "wanted" ? a.wantedHeld : a.held;
-// waiting on a prompt or wanting the owner: the agents the header's badge and Alt+W lead to, longest first
-const needing = () => S.agents.filter(a => ["waiting", "wanted"].includes(stOf(a))).sort((x, y) => (heldOf(y) || 0) - (heldOf(x) || 0));
+// What waits on the owner, and the only things the Waiting badge counts: a prompt open in an agent's pane, and each
+// question an agent has asked in one of its threads and the owner has neither answered nor marked dealt with (phAsks).
+// owner-wanted's flag is not one: it goes at any word typed to the agent, question answered or not.
+const waitAsks = () => S.agents.filter(a => a.live && a.status !== "waiting").flatMap(a => phAsks(a).map(t => ({a, t, at: Date.parse(t.ask._asked.at(-1)) || 0})))
+  .filter(w => !((phAnswered[w.a.name + "\n" + w.t.name] || 0) > w.at)).sort((x, y) => x.at - y.at);   // one answered from a button goes at once
+const waitCount = () => S.agents.filter(a => stOf(a) === "waiting").length + waitAsks().length;
+// the agents the badge and Alt+W lead to, longest waiting first
+const needing = () => [...S.agents.filter(a => stOf(a) === "waiting").sort((x, y) => (y.held || 0) - (x.held || 0)), ...new Set(waitAsks().map(w => w.a))];
 let S = null, colours = {}, paintKey = "", open = null;
 
 function since(ts) { return ts ? ago(Math.max(0, Math.round(Date.now() / 1000 - Date.parse(ts) / 1000))) : ""; }
@@ -10440,7 +10467,7 @@ function draw() {
   if (!barDrag) placeBar();
   const n = st => S.agents.filter(a => a.status === st).length;
   // Working and idle as a dot and a number each, with a flashing badge on top when any agent is waiting.
-  const waiting = needing().length;
+  const waiting = waitCount();
   // the badge opens the agent that has been waiting longest, on a prompt or on the owner
   const longest = needing()[0]?.name || "";
   // the working dot pulses while any agent works; the counts are rewritten only when they change, so the pulse runs on.
@@ -14341,9 +14368,13 @@ const thChosen = key => { const n = combNode(key); return n ? combinedAgents(n).
 const thAll = (el, agent) => agent.startsWith(COMB) ? combinedThreads(agent) : threadsOf(thFeed(el, agent), agent);
 const thLines = (el, agent) => agent.startsWith(COMB) ? combinedLines(thChosen(agent)) : paneThreadItems(thFeed(el, agent), agent);
 const thRedraw = () => { thFlip = true; if (open) renderConv(); wkRedraw(); thFlip = false; };
+// An ask marked dealt with: its thread stops asking, and the agent's "wants you" flag (owner-wanted) goes with it
 function thDealt(agent, t) {
   if (t.parts) { for (const [a, p] of t.parts) if (p.ask) thDealt(a, p); return; }
   (thCleared[agent] ||= {})[t.name] = t.ask._asked.at(-1) || ""; seenSave();
+  const a = S.agents.find(x => x.name === agent);
+  if (a?.wanted) { a.wanted = null; fetch("/api/agent/" + encodeURIComponent(agent) + "/unwant", {method: "POST", headers: {"X-Team-Say": "1"}}).catch(() => {}); }
+  draw();
 }
 function thRead(agent, t) {
   if (t.parts) { for (const [a, p] of t.parts) thRead(a, p); return; }
@@ -16156,20 +16187,39 @@ const waitLine = a => !a ? "" : stOf(a) === "wanted" ? a.wanted || "" : [...(a.f
 let waitAsk = null, waitHtml = "";   // the agent whose question the menu shows, and the question as drawn
 function waitMenu(anchor, again, name) {
   if (!again && menuOn("waiting")) return menuOff(true);
-  const them = needing();
-  if (!again) waitAsk = them.length === 1 && openAsk(them[0]) ? them[0].name : null;
+  const them = needing(), prompts = them.filter(a => stOf(a) === "waiting"), asks = waitAsks();
+  if (!again) waitAsk = prompts.length === 1 && !asks.length && openAsk(prompts[0]) ? prompts[0].name : null;
   if (name !== undefined) waitAsk = name;
   if (waitAsk) return waitQuestion(anchor, them, again && name === undefined);
   const perm = "Notification" in window ? Notification.permission : "";
   const note = perm === "default" ? `<div class="mi" data-notify>${MENU_ICON.bell}Notify me when an agent starts waiting</div>`
     : perm === "granted" ? `<div class="mi off">Notifications are on: one shows when an agent starts waiting while this page is not in front</div>`
     : perm === "denied" ? `<div class="mi off">Notifications are blocked for this page in the browser's settings</div>` : "";
-  menuAt(anchor, "waiting", `<div class="hd"><div>Waiting on you</div></div>` + (them.length ? them.map(a => `<div class="mi wmi" ${openAsk(a) ? "data-question" : "data-open"}="${esc(a.name)}">${face(a, "")}` +
-    `<span class="wtxt"><b>${esc(shown(a.name))} · ${stOf(a) === "wanted" ? "wants you" : "a prompt is open"}</b><span>${esc(waitLine(a))}</span></span><span class="wago">${ago(heldOf(a))}</span></div>`).join("")
+  const rows = prompts.map(a => `<div class="mi wmi" ${openAsk(a) ? "data-question" : "data-open"}="${esc(a.name)}">${face(a, "")}` +
+      `<span class="wtxt"><b>${esc(shown(a.name))} · a prompt is open in its pane</b><span>${esc(waitLine(a))}</span></span><span class="wago">${ago(a.held)}</span></div>`)
+    .concat(asks.map(({a, t, at}) => { const q = t.ask._askText || t.ask.text;
+      // the question itself and its quick answers, as its thread's Open ask box has them; its name opens the thread
+      return `<div class="mi wmi wask" data-th="${esc(t.name)}">${face(a, "")}<span class="wtxt"><b data-thask="${esc(a.name)}" data-th="${esc(t.name)}" title="Open the thread">${esc(shown(a.name))} · ${esc(t.key || t.name || "General")}</b>` +
+        `<span>${inline(thAskLine(q))}</span></span><span class="wago">${thAgo(at)}</span><div class="phqa dqa">${(thYesNo(q) ? [["Yes", "Yes"], ["No", "No"], ["Why?", "Ask why"]] : [["", "Reply"]])
+        .map(([w, l]) => `<button data-mqa="${w}" data-agent="${esc(a.name)}" data-th="${esc(t.name)}">${l}</button>`).join("")}</div></div>`; }));
+  menuAt(anchor, "waiting", `<div class="hd"><div>Waiting on you</div></div>` + (rows.length ? rows.join("")
     : `<div class="mi off">Nobody is waiting on you now</div>`) + (note ? `<div class="sep"></div>${note}` : ""), false, again && name === undefined);
   menu.refresh = () => waitMenu(anchor, true);
   menu.querySelectorAll(".mi[data-question]").forEach(mi => mi.onclick = () => waitMenu(anchor, true, mi.dataset.question));
-  menu.querySelectorAll(".mi[data-open]").forEach(mi => mi.onclick = () => { menuOff(true); waitOpen(mi.dataset.open); });
+  menu.querySelectorAll(".mi[data-open]").forEach(mi => mi.onclick = () => { menuOff(true); openDetail(mi.dataset.open); });
+  menu.querySelectorAll("[data-thask]").forEach(mi => mi.onclick = () => { menuOff(true); thOpen(mi.dataset.thask, mi.dataset.th); openDetail(mi.dataset.thask); });
+  // a quick answer sent in its thread, as the thread's own buttons send it; Reply opens the thread with its box
+  menu.querySelectorAll("[data-mqa]").forEach(b => b.onclick = async e => {
+    e.stopPropagation();
+    const {agent, th, mqa: word} = b.dataset;
+    if (!word) { menuOff(true); thOpen(agent, th); await openDetail(agent); $("#dsay")?.focus(); return; }
+    b.closest(".phqa").querySelectorAll("button").forEach(x => x.disabled = true);
+    const r = await fetch("/api/agent/" + encodeURIComponent(agent) + "/say", {method: "POST", headers: {"Content-Type": "application/json", "X-Team-Say": "1"},
+      body: JSON.stringify({text: `Re ${th}: ${word}`})}).catch(() => null);
+    if (r?.ok) { phAnswered[agent + "\n" + th] = Date.now(); logSent(agent, `Re ${th}: ${word}`); combSentTo(th, agent); }
+    else b.closest(".phqa").querySelectorAll("button").forEach(x => x.disabled = false);
+    waitMenu(anchor, true);
+  });
   const ask = menu.querySelector(".mi[data-notify]");
   if (ask) ask.onclick = async () => { try { await Notification.requestPermission(); } catch (e) {} waitMenu(anchor, true); };
 }
@@ -16178,13 +16228,10 @@ function waitMenu(anchor, again, name) {
 function waitOn(anchor, name) {
   if (openAsk(S.agents.find(a => a.name === name))) waitMenu(anchor, false, name); else waitOpen(name);
 }
-// A waiting agent's conversation, opened at the thread of what it waits on: the ticket its request names when that is
-// one of its threads, else the thread of its latest words to the owner
+// An agent's conversation at what it waits on: the thread of its oldest open question, else as it was left
 function waitOpen(name) {
-  const a = S.agents.find(x => x.name === name);
-  const said = a ? threadItems(paneConv[name] || a.feed || [], name).filter(it => it.kind === "said" && !it.summary && !it._shadow) : [];
-  const named = stOf(a) === "wanted" && keysIn(a.wanted).find(k => said.some(it => it._thread === k));
-  if (named || said.length) thOpen(name, named || said.at(-1)._thread || "");
+  const a = S.agents.find(x => x.name === name), t = a && phAsks(a).at(-1);
+  if (t) thOpen(name, t.name);
   openDetail(name);
 }
 // One agent's question in that menu, with its options. A refresh draws it again only when it has changed, and never
@@ -16772,8 +16819,11 @@ function phByRole() {
 const phAsksMemo = new WeakMap();
 function phAsks(a) {
   if (!a.feed || ["dev", "tester"].includes(a.role)) return [];
-  if (!phAsksMemo.has(a.feed)) phAsksMemo.set(a.feed, threadsOf(a.feed, a.name).filter(t => t.ask && t.name !== EVERY).sort((x, y) => (y.ask._asked.at(-1) || "").localeCompare(x.ask._asked.at(-1) || "")));
-  return phAsksMemo.get(a.feed);
+  const key = JSON.stringify(thCleared[a.name] || {}), m = phAsksMemo.get(a.feed);   // kept until the feed or what is dealt with changes
+  if (m?.key === key) return m.asks;
+  const asks = threadsOf(a.feed, a.name).filter(t => t.ask && t.name !== EVERY).sort((x, y) => (y.ask._asked.at(-1) || "").localeCompare(x.ask._asked.at(-1) || ""));
+  phAsksMemo.set(a.feed, {key, asks});
+  return asks;
 }
 const phAskTag = a => { const n = phAsks(a).length; return n ? `<span class="ph-asks">${n} ask${n > 1 ? "s" : ""}</span>` : ""; };
 function phListHtml() {
