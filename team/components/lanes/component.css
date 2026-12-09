@@ -209,6 +209,8 @@
 .worklanes .wladd:focus-within{border-style:solid;border-color:var(--wlkey)}
 .worklanes :is(.wldr,.wldc)[draggable]{cursor:grab}
 .worklanes .wlcol.wldrop{box-shadow:inset 0 0 0 2px var(--wlkey)}
+.worklanes .wlcol.wldropl{box-shadow:-3px 0 0 0 var(--wlkey)} .worklanes .wlcol.wldropr{box-shadow:3px 0 0 0 var(--wlkey)}
+.worklanes [data-lanedrag]{cursor:grab}
 
 /* popovers: a lane's settings, the new lane and the reasons asked for */
 .worklanes .wlpop{position:absolute;z-index:5;overflow-y:auto;left:6px;top:96px;width:270px;max-width:calc(100% - 12px);box-sizing:border-box;display:grid;grid-template-columns:minmax(0,1fr);gap:6px;padding:8px;border:1px solid var(--line2);border-radius:var(--r-m);background:var(--box);box-shadow:0 8px 24px -8px #00000080;font-size:calc(var(--t-s)*var(--wlfs));color:var(--text2)}

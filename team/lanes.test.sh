@@ -113,6 +113,17 @@ wq("lane", "add", "Mail", "ab-11", "Eleven", "--at", "1")
 expect("--at puts it in its place", [i["key"] for i in lanes()["Mail"]["items"]], ["ab-11", "ab-9", "ab-10"])
 wq("lane", "reorder", "ab-10", "--before", "ab-11")
 expect("reorder moves it within its lane", [i["key"] for i in lanes()["Mail"]["items"]], ["ab-10", "ab-11", "ab-9"])
+names = lambda: [l["name"] for l in json.load(open(Q))["lanes"]]
+shown = lambda: [l["name"] for l in json.loads(wq("lane", "list", "--json").stdout)]
+before = names()
+expect("order puts a lane before another of its priority, as listed", (wq("lane", "order", "Other", "--before", "Mail").returncode,
+       shown().index("Other") < shown().index("Mail")), (0, True))
+expect("  and --after puts it back", (wq("lane", "order", "Other", "--after", "Mail").returncode, names()), (0, before))
+wq("lane", "edit", "Other", "--priority", "low")
+expect("  a lane of another priority is refused, saying how", "change Other's priority" in wq("lane", "order", "Other", "--before", "Mail").stderr, True)
+wq("lane", "edit", "Other", "--priority", "medium")
+expect("  as is no place, or two", (wq("lane", "order", "Other").returncode, wq("lane", "order", "Other", "--before", "Mail", "--after", "Mail").returncode), (1, 1))
+expect("  and the order is unchanged by the refusals", names(), before)
 wq("lane", "move", "ab-9", "--to", "Other")
 expect("move takes it to another lane", ([i["key"] for i in lanes()["Mail"]["items"]], [i["key"] for i in lanes()["Other"]["items"]]),
        (["ab-10", "ab-11"], ["ab-9"]))

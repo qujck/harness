@@ -224,7 +224,7 @@ function wlHead(d, l, p, cls = "wllh", strip = "") {
   const src = wlFb(l) ? `<span class="wlsrc">${MENU_ICON.list}fallback · today's ${esc(l.name)} list</span>` : `<span class="wlsrc">${MENU_ICON.list}list</span>`;
   const tot = l.total || p.items.length, dn = l.done ?? p.done.length, dg = p.doing.length;   // done counts those released
   return `<div class="${cls}">
-    <div class="wlr1">${wlIcon(l)}<span class="wlnm" title="${esc(l.name)}">${esc(l.name)}</span>${wlPrio(l.priority)}${ed ? wlBtn("edit", `${l.name} settings`, MENU_ICON.pencil, ` data-lane="${esc(l.name)}"`) : ""}${wlBtn("rail", `Fold ${l.name} to its rail`, WL_CHEV.left, ` data-lane="${esc(l.name)}"`)}</div>
+    <div class="wlr1"${cls === "wllh" && ed && !wlFb(l) ? ` draggable="true" data-lanedrag="${esc(l.name)}" title="Drag to move ${esc(l.name)} among the ${esc(l.priority)} priority lanes"` : ""}>${wlIcon(l)}<span class="wlnm" title="${esc(l.name)}">${esc(l.name)}</span>${wlPrio(l.priority)}${ed ? wlBtn("edit", `${l.name} settings`, MENU_ICON.pencil, ` data-lane="${esc(l.name)}"`) : ""}${wlBtn("rail", `Fold ${l.name} to its rail`, WL_CHEV.left, ` data-lane="${esc(l.name)}"`)}</div>
     <div class="wlr2">${src}</div>
     <div class="wlr3"><span class="wlwho" title="${esc((all ? `Any free developer takes its tickets${names ? `; assigned: ${names}` : ""}` : names || "Nobody on this lane") + " · lead: " + wlRole(l.lead))}">${who}${all || names ? `<span class="wlnames">${esc([all, names].filter(Boolean).join(" · "))}</span>` : `<span class="wlnobody">nobody</span>`}${lim ? `<span class="wllim${l.state === "below its minimum" ? " wlshort" : ""}" title="${esc(lim.why)}">${esc(lim.txt)}</span>` : ""}</span>${wlPill(l)}</div>
     <div class="wlprog" title="${dn} done, ${dg} in hand, of ${tot}"><span class="wltr"><i class="wld" style="width:${tot ? dn / tot * 100 : 0}%"></i><i class="wlg" style="width:${tot ? dg / tot * 100 : 0}%"></i></span>${dn}/${tot}</div>${strip}
@@ -292,7 +292,7 @@ function wlCol(d, l) {
   const p = wlParts(l), ed = wlEditable(l), name = esc(l.name);
   wlRailWake(l, p);
   if (wlIsRail(l, p))
-    return `<button type="button" class="wlcol wlrail wlp-${esc(l.priority)}"${wlColourStyle(l)} data-wl="rail" data-lane="${name}" title="${name}: ${p.items.length ? `${p.doing.length} doing, ${p.due.length} due` : "empty"}, ${esc(l.priority)} priority. Click to open">
+    return `<button type="button" class="wlcol wlrail wlp-${esc(l.priority)}"${wlColourStyle(l)} data-wl="rail" data-lane="${name}"${wlSettable(l) && !wlFb(l) ? ` draggable="true" data-lanedrag="${name}"` : ""} title="${name}: ${p.items.length ? `${p.doing.length} doing, ${p.due.length} due` : "empty"}, ${esc(l.priority)} priority. Click to open${wlSettable(l) && !wlFb(l) ? ", or drag to move it" : ""}">
       <span class="wlrch">${WL_CHEV.right}</span>${wlIcon(l)}${wlPrio(l.priority)}<span class="wlvn">${name}</span><span class="wlvs">${p.items.length ? `${p.due.length} due` : "empty"}</span></button>`;
   const last = p.done[0], open = wlFold.has(l.name);
   const done = p.done.length ? `<div class="wldone${open ? " on" : ""}" role="button" tabindex="0" data-wl="fold" data-lane="${name}" aria-expanded="${open}" title="Merged, not yet live in production (each leaves its lane once it is). Latest: ${esc(last.key)} ${esc(last.title)}">${MENU_ICON.check}<b>Done ${p.done.length}</b><span>· last ${wlDay(last.done_at)}</span><span class="wlchev">${MENU_ICON.down}</span></div>`
@@ -716,14 +716,40 @@ const wlDropLane = e => {
   return l && wlEditable(l) ? c : null;
 };
 const wlDropMark = c => document.querySelectorAll(".worklanes .wlcol.wldrop").forEach(x => x !== c && x.classList.remove("wldrop")) || c?.classList.add("wldrop");
+// Dragging a lane by its head: onto another lane of its priority puts it before that one, or after it when dropped on
+// its right half. Lanes go by priority first, and Next and Later stay last, so no other lane takes it.
+const wlLaneDrop = e => {
+  const c = wlDrag?.whole && e.target.closest?.(".worklanes .wlcol[data-lane]"), l = c && wlLanes().find(x => x.name === c.dataset.lane);
+  const me = wlDrag?.whole && wlLanes().find(x => x.name === wlDrag.lane);
+  if (!l || !me || l === me || wlFb(l) || l.priority !== me.priority) return null;
+  const r = c.getBoundingClientRect();
+  return {c, lane: l.name, after: e.clientX > r.left + r.width / 2};
+};
+const wlLaneMark = t => document.querySelectorAll(".worklanes .wlcol:is(.wldropl,.wldropr)").forEach(x => x.classList.remove("wldropl", "wldropr")) ||
+  t?.c.classList.add(t.after ? "wldropr" : "wldropl");
 document.addEventListener("dragstart", e => {
+  const h = e.target.closest?.(".worklanes [data-lanedrag]");
+  if (h) {
+    wlDrag = {lane: h.dataset.lanedrag, whole: true};
+    e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", h.dataset.lanedrag);
+    return;
+  }
   const g = e.target.closest?.(".worklanes :is(.wlgrip,.wldr,.wldc)[draggable]");
   if (!g) return;
   wlDrag = {key: g.dataset.key, lane: g.dataset.lane};
   e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", g.dataset.key);
 });
-document.addEventListener("dragover", e => { const c = wlDropLane(e); if (wlDrag) wlDropMark(c); if (c) e.preventDefault(); });
+document.addEventListener("dragover", e => {
+  if (wlDrag?.whole) { const t = wlLaneDrop(e); wlLaneMark(t); if (t) e.preventDefault(); return; }
+  const c = wlDropLane(e); if (wlDrag) wlDropMark(c); if (c) e.preventDefault();
+});
 document.addEventListener("drop", e => {
+  if (wlDrag?.whole) {
+    const t = wlLaneDrop(e), lane = wlDrag.lane;
+    wlLaneMark(null); wlDrag = null;
+    if (t) { e.preventDefault(); wlDo("order", lane, t.after ? "--after" : "--before", t.lane); }
+    return;
+  }
   const c = wlDropLane(e);
   wlDropMark(null);
   if (!c) return;
@@ -736,5 +762,5 @@ document.addEventListener("drop", e => {
   if (to === drag.lane) { if (on) wlDo("reorder", drag.key, ...at); }
   else wlDo("move", drag.key, "--to", to, ...at);
 });
-document.addEventListener("dragend", () => { wlDrag = null; wlDropMark(null); });
+document.addEventListener("dragend", () => { wlDrag = null; wlDropMark(null); wlLaneMark(null); });
 COMPONENT_PANES.worklanes = {...COMPONENT_PANES.worklanes, html: big => wlHtml(big), phone: {tab: "lanes", html: () => wlPhone()}};
