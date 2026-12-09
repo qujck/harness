@@ -24,7 +24,7 @@ wq AGENT_WORK_QUEUE="$T/from-shell.json"; check "the environment wins over both"
 printf 'HARNESS_PROJECT=named\n' > "$T/p/harness.env"
 wq; check "the project's name in harness.env names the state directory" '[ -f "$T/home/.local/state/named/work-queue.json" ]'
 
-# start, reopen and unwho: the scripts' moves
+# start, reopen, unwho and stop: the scripts' moves
 Q="$T/s.json"
 w() { env -u HARNESS_ENV_FILE HOME="$T/home" AGENT_NAME=t AGENT_WORK_QUEUE="$Q" python3 "$T/p/team/work-queue.py" "$@" 2>&1; }
 j() { python3 -c "import json,sys; q=json.load(open('$Q')); print($1)"; }
@@ -46,5 +46,10 @@ check "done again the same day replaces that day's entry, keeping its fix line" 
 out="$(w unwho Bo)"
 check "unwho takes a name off what it holds in Now" '[ "$out" = "Bo taken off B-2 in Now" ] && [ "$(j "q[\"now\"][0][\"who\"]")" = "" ]'
 out="$(w unwho Bo)"; check "  and says nothing when it holds nothing" '[ -z "$out" ]'
+w start C-3 --who Cy >/dev/null
+out="$(w stop C-3 --who Di)"; check "stop --who leaves one another holds in Now" '[ -z "$out" ] && [ "$(j "[i[\"key\"] for i in q[\"now\"]]")" = "['"'"'B-2'"'"', '"'"'C-3'"'"']" ]'
+out="$(w stop C-3 --who Cy)"; check "  and takes one its holder let go out of Now" '[ "$out" = "C-3: out of Now" ] && [ "$(j "[i[\"key\"] for i in q[\"now\"]]")" = "['"'"'B-2'"'"']" ]'
+out="$(w stop B-2)"; check "stop with no --who takes it out, whoever holds it" '[ "$out" = "B-2: out of Now" ]'
+out="$(w stop B-2)"; check "  and says nothing when it is not there" '[ -z "$out" ]'
 
 [ "$fails" -eq 0 ] && echo "all passed" || { echo "$fails failed"; exit 1; }

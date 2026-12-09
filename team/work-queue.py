@@ -24,6 +24,9 @@ and Done. Each prints one line, and the scripts that call them warn and carry on
   team/work-queue.py reopen ID                               (review-queue.py add: one only in Done back to Now, as
                                                              start does, keeping who; anything else is left alone)
   team/work-queue.py unwho NAME                              (agent-bench.sh: NAME taken off every Now item it holds)
+  team/work-queue.py stop ID [--who NAME]                    (team/work-marker-hook.sh, on a release or a park: out of
+                                                             Now, so its lane shows it ready again; with --who, only
+                                                             while NAME, or nobody, holds it there)
 
 With lanes on, a developer's ticket is in a lane before it starts: start refuses one in none (exit 2) unless --lane
 NAME puts it in that lane first. Once lanes-migrate has run, Next, Later and Parked are lanes, and the commands above
@@ -368,7 +371,7 @@ def to_now(q, key, who=None, title=None):
 
 
 def scripted(cmd, args):
-    """start, reopen and unwho: the commands the scripts run. Returns the line to print, or None for nothing changed."""
+    """start, reopen, unwho and stop: the commands the scripts run. Returns the line to print, or None for nothing changed."""
     os.makedirs(os.path.dirname(QUEUE), exist_ok=True)
     with open(QUEUE + ".lock", "w") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
@@ -393,6 +396,11 @@ def scripted(cmd, args):
                         no_lane(key)
                     lane_change(q, "add", [o["lane"], key, *([o["title"]] if o.get("title") else [])])
                 line = f"{key}: {to_now(q, key, o['who'], o.get('title'))}, {o['who']}'s"
+            elif cmd == "stop":
+                o = options(args[1:], ("who",))
+                mine = [i for i in q["now"] if i.get("key") == key and (not o.get("who") or i.get("who") in ("", o["who"]))]
+                q["now"] = [i for i in q["now"] if not any(i is m for m in mine)]
+                line = f"{key}: out of Now" if mine else None
             else:
                 line = f"{key}: {to_now(q, key)}" if where(q, key) == ["done"] else None
         if line:
@@ -1001,7 +1009,7 @@ def main(argv):
         print(__doc__)
         return
     cmd, args = argv[0], argv[1:]
-    if cmd in ("start", "reopen", "unwho"):
+    if cmd in ("start", "reopen", "unwho", "stop"):
         line = scripted(cmd, args)
         if line:
             print(line)
