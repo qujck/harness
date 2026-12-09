@@ -208,8 +208,10 @@ expect("a developer with no lane takes from a lane below its minimum", picked("D
 wq("lane", "new", "Mail2")
 wq("lane", "add", "Mail2", "m2-1")
 wq("lane", "assign", "Mail2", "Tim")
-expect("several of its own at the same priority with a ticket ready: it asks the lead",
-       "ask the lead" in json.loads(wq("lane", "pick", "Tim", "--json").stdout)["why"], True)
+expect("several of its own at the same priority with a ticket ready: the first in the lanes' order", picked("Tim"), ("ml-2", "Mail"))
+wq("lane", "order", "Mail2", "--before", "Mail")
+expect("  and the lanes' order, as the page shows it, decides which", picked("Tim"), ("m2-1", "Mail2"))
+wq("lane", "order", "Mail2", "--after", "Mail")
 L = {l["name"]: l for l in json.loads(wq("lane", "list", "--json").stdout)}
 expect("list: before lanes-migrate, Next and Later stand in", (L["Next"].get("standin"), L["Later"]["priority"]), (True, "low"))
 expect("  the high lane first, the fallbacks last", [l["name"] for l in json.loads(wq("lane", "list", "--json").stdout)][:2], ["Ops", "Hot"])

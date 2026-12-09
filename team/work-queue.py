@@ -78,8 +78,8 @@ the owner, the lane below its minimum) go to its lead; starting and benching dev
 
 A free developer's next ticket, from the first of these that has one ready ("high trumps any medium"):
   1. for each priority, high, then medium, then low: its own lane (several of its own with one ready at the same
-     priority: it asks the lead), then a lane below its minimum and not at its maximum, then, for high only, any lane
-     not at its maximum;
+     priority: the first in the lanes' order, as the page shows them), then a lane below its minimum and not at its
+     maximum, then, for high only, any lane not at its maximum;
   2. the Next lane, then the Later lane;
   3. none: it stays benched and tells the lead.
 A ticket is ready when it is the first in its lane's order that is not in Now or Done, not held, not after a ticket not
@@ -549,12 +549,9 @@ def pick(q, dev):
                 "why": why, "chase": chase}
     for prio in PRIORITIES:
         mine = [(l, it) for l in own if l["priority"] == prio for it in [first_ready(q, l, chase)] if it]
-        if len(mine) > 1:
-            return {"key": None, "lane": None, "chase": chase,
-                    "why": f"several lanes of its own have a {prio} ticket ready ({', '.join(l['name'] for l, _ in mine)}): ask the lead"}
-        if mine:
+        if mine:   # the first in the lanes' order, the order the page shows them in: that is their running order
             l, it = mine[0]
-            return found(l, it, f"its own {prio} lane")
+            return found(l, it, f"its own {prio} lane" + (f", the first of {len(mine)} with one ready in the lanes' order" if len(mine) > 1 else ""))
         for l in lanes:
             if l["priority"] == prio and l not in own and below_min(q, l, dev) and not at_max(q, l, dev):
                 it = first_ready(q, l, chase)
