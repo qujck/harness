@@ -367,3 +367,4 @@
 .wlph .wlphx{overflow-x:auto;padding:0 8px 12px}
 .wlph .wlphx .wlagrid{min-width:560px}
 .wlph .wlday{padding:4px 8px 12px}
+.worklanes .wladding{margin:4px 0 2px;padding:6px 8px;border:1px dashed var(--amber);border-radius:6px;color:var(--mute);font-size:.9em}
