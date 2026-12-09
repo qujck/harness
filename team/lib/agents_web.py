@@ -5010,6 +5010,7 @@ def term_bare(line):
 
 TERM_RUNS = 100          # the commands run, and "it has finished"s, kept for each attached agent's conversation (a day's worth)
 TERM_RUN_KEEP = 262_144  # bytes kept of one command's output, the newest
+TERM_RUN_SAVED = 16_384  # of them, those written with the attachment, so a restart of the page keeps its run lines
 TERM_RUN_QUIET = 8       # seconds of nothing, with the cursor after some text, that end a command without its prompt
 TERM_RUN_MAX = 4 * 3600  # a command still running after this is no longer followed
 TERM_FAIL = re.compile(r"\bFAILED\b|\bfatal\b|\b[Ee]rror\b|\bERROR\b|\bfailed=[1-9]|\bunreachable=[1-9]")
@@ -5592,7 +5593,7 @@ class TermAgent:
         or a question, such as sudo's for a password). One that went quiet is followed still: when more comes (the question
         answered), it is running again, and the agent is told again when it ends. The page is told as its lines come, and
         the agent once it has finished."""
-        kicked, shown = 0, None
+        kicked, shown, saved = 0, None, 0
         latest = lambda: next((x for x in reversed(self.runs) if x["kind"] == "run"), None)   # the owner's "it has finished" between does not end it
         while not self.gone and latest() is r and time.time() - r["at"] < TERM_RUN_MAX:
             time.sleep(1)
@@ -5620,6 +5621,9 @@ class TermAgent:
                     continue
             if r["lines"][-6:] != shown and time.time() - kicked > 3:
                 shown, kicked = r["lines"][-6:], time.time()
+                if time.time() - saved > 15:   # its newest lines kept for a restart of the page, now and then
+                    saved = time.time()
+                    term_agents_save()
                 with _lock:
                     _state["at"] = 0
                 live_kick()
@@ -5661,7 +5665,9 @@ def term_agents():
 
 def term_agents_save():
     with _term_agents_lock:
-        keep = [{k: getattr(t, k) for k in ("tid", "kind", "label", "agent", "sid", "cols", "rows", "suggest", "n", "mark", "thread", "at")} for t in _term_agents.values()]
+        keep = [{**{k: getattr(t, k) for k in ("tid", "kind", "label", "agent", "sid", "cols", "rows", "suggest", "n", "mark", "thread", "at")},
+                 "runs": [{**{k: v for k, v in r.items() if k not in ("raw", "lines")}, **({"raw": base64.b64encode(r["raw"][-TERM_RUN_SAVED:]).decode()} if "raw" in r else {})}
+                          for r in t.runs]} for t in _term_agents.values()]
         try:
             if keep:
                 fd = os.open(TERM_AGENTS + ".new", os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
@@ -5817,12 +5823,17 @@ def term_agents_start():
         for k in kept:
             t = TermAgent(k["tid"], k["kind"], k["label"], k["agent"], k["sid"], k["cols"], k["rows"])
             t.suggest, t.n, t.thread, t.at = k["suggest"], k["n"], k.get("thread") or "", k.get("at") or ""
+            t.runs = [{**r, **({"raw": base64.b64decode(r["raw"]), "lines": term_run_lines(base64.b64decode(r["raw"]), r["cmd"])} if "raw" in r else {})}
+                      for r in k.get("runs") or []]
             with _term_agents_lock:
                 _term_agents[t.tid] = t
             if not t.join(k["mark"]):
                 term_detach(t.tid, "the terminal has ended", t)
             else:
                 t.resize(t.cols, t.rows, True)   # its size may not be what it was when that was written
+                run = next((r for r in reversed(t.runs) if r["kind"] == "run"), None)
+                if run and not run["done"]:   # still running when the page stopped: followed again
+                    threading.Thread(target=t.watch_run, args=(run,), daemon=True).start()
     except (OSError, ValueError, KeyError, TypeError):
         pass
 
@@ -7871,7 +7882,7 @@ html.phembed.phone #detail .box > .head,html.phembed.phone #detail .box .rail{di
 .shtab i:hover{background:var(--line2);color:var(--text)}
 .shadd{display:grid;place-items:center;width:26px;height:26px;flex:none;border-radius:var(--r-s);color:var(--mute);font:400 18px/1 var(--sans);cursor:pointer}
 .shadd:hover{background:var(--on);color:var(--text)}
-.it .termcmd{margin:6px 0 0;padding:6px 10px;border-radius:var(--r-s);font:12px/1.45 var(--mono);white-space:pre-wrap;overflow-wrap:anywhere;background:var(--code,var(--track))}
+.it .termcmd{clear:left;margin:6px 0 0;padding:6px 10px;border-radius:var(--r-s);font:12px/1.45 var(--mono);white-space:pre-wrap;overflow-wrap:anywhere;background:var(--code,var(--track))}
 .it .termout{margin:6px 0 2px;padding:8px 10px;border-radius:var(--r-s);font:12px/1.45 var(--mono);white-space:pre-wrap;overflow-wrap:anywhere;max-height:12em;overflow:auto}
 .shthemebtn{display:grid;place-items:center;width:26px;height:26px;flex:none;margin-left:auto;border-radius:13px;color:var(--mute);cursor:pointer}
 .shthemebtn:hover{background:var(--on);color:var(--text)}
@@ -7883,6 +7894,7 @@ html.phembed.phone #detail .box > .head,html.phembed.phone #detail .box .rail{di
 .shattach:hover,.shattach.on{background:var(--on);color:var(--text)}
 .shattach + .shthemebtn{margin-left:0}
 .termmark{display:inline-flex;align-items:center;gap:6px;min-width:0;margin-left:auto;padding:2px 10px;border:1px solid var(--c);border-radius:10px;background:color-mix(in srgb,var(--c) 22%,transparent);color:var(--text);font:650 calc(var(--t-s)*var(--fs,1)) var(--sans);white-space:nowrap}
+.termmark[data-shbring]{cursor:pointer}
 .termmark svg{flex:none;width:13px;height:13px}
 .termmark span{overflow:hidden;text-overflow:ellipsis}
 .teamlog .chead .termmark + .x{margin-left:0}
@@ -7897,8 +7909,6 @@ html.phembed.phone #detail .box > .head,html.phembed.phone #detail .box .rail{di
 .shagent .shcmd{flex:1;min-width:0;min-height:64px;max-height:200px;margin:0;padding:4px 8px;box-sizing:border-box;resize:none;overflow-y:hidden;border:1px solid var(--line2);border-radius:var(--r-s);
   background:var(--soft);color:var(--text);font:calc(var(--t-s)*var(--fs,1))/18px var(--mono);white-space:pre-wrap;overflow-wrap:anywhere;outline:none}
 .shagent .shcmd:focus{border-color:var(--c)}
-.it .shbring{display:inline-flex;align-items:center;gap:6px;margin:6px 0 0;padding:3px 10px;border:1px solid var(--line2);border-radius:var(--r-m);background:var(--card1);color:var(--text);font:inherit;font-size:calc(var(--t-s)*var(--fs,1));cursor:pointer}
-.it .shbring svg{width:14px;height:14px}
 .shagent .shcmd::placeholder{color:var(--faint);font-family:var(--sans);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .shagent button{flex:none;height:28px;padding:0 12px;border:1px solid var(--line2);border-radius:var(--r-s);background:var(--soft);color:var(--text);font:650 calc(var(--t-s)*var(--fs,1)) var(--sans);cursor:pointer}
 .shagent button:hover:not(:disabled){border-color:var(--hover)}
@@ -9375,9 +9385,10 @@ function item(it, compact, agent, tag) {
   const pics = thumbs(it.text, it.images, agent), own = who ? `<span class="who">${esc(shown(who))}</span>` : "";
   const heads = it.kind === "said" ? own : ["owner", "shell", "peer"].includes(it.kind) ? own + ag(true) : ag(false) + own;
   // the badges open the text's first line, and its later lines run the full width beneath them (not a live line's)
+  // a command run from a terminal's box: the command and its last lines first, then how long it has run or took
   const inline = !!heads && it.kind !== "live";
   const said = it.kind === "said" && agent ? ` data-said="${esc(agent)}"` : "";
-  return `<div class="it ${it.kind}${it.summary ? " summary" : ""}${it._guess ? " guess" : ""}${it._ask && !it.past ? " thasked" : ""}${it.kind === "ask" || it.kind === "live" ? "" : " l-" + it.lane}${pics ? " pics" : ""}"${pc}${tag ? ` data-agent="${esc(agent)}"` : ""}${said}>${inline ? "" : heads}<span class="tx">${inline ? `<span class="heads">${heads}</span>` : ""}${compact === true ? md(it.text.replace(/\n\s*\n+/g, "\n"), true) : md(it.text)}${it.termCmd && compact !== true ? termOutHtml(it) : ""}${it.term && compact !== true ? `<button class="shbring" data-shbring="${esc(it.term)}">${PANE_ICON.shell}Show the terminal</button>` : ""}${it.summary ? ` <span class="sumtag" title="Written by Claude Code from what the agent is doing, not a message of the agent's">· summary</span>` : ""}</span>${it.kind === "ask" ? askButtons(it, agent) : ""}<span class="ago" data-ts="${esc(it.ts || "")}">${since(it.ts)}</span>${pics}</div>`;
+  return `<div class="it ${it.kind}${it.summary ? " summary" : ""}${it._guess ? " guess" : ""}${it._ask && !it.past ? " thasked" : ""}${it.kind === "ask" || it.kind === "live" ? "" : " l-" + it.lane}${pics ? " pics" : ""}"${pc}${tag ? ` data-agent="${esc(agent)}"` : ""}${said}>${inline ? "" : heads}<span class="tx">${inline ? `<span class="heads">${heads}</span>` : ""}${it.termCmd && compact !== true ? termOutHtml(it) : ""}${compact === true ? md(it.text.replace(/\n\s*\n+/g, "\n"), true) : md(it.text)}${it.summary ? ` <span class="sumtag" title="Written by Claude Code from what the agent is doing, not a message of the agent's">· summary</span>` : ""}</span>${it.kind === "ask" ? askButtons(it, agent) : ""}<span class="ago" data-ts="${esc(it.ts || "")}">${since(it.ts)}</span>${pics}</div>`;
 }
 // An open prompt's options in the order shown, one under another, each naming its option by number and label so that it
 // answers only the prompt it was drawn for: a button for each, and for a Type something option a box to write the answer
@@ -10050,7 +10061,7 @@ const shellAgentRow = (id, t) => `<div class="shagentat"><div class="shagent" da
 // the terminal an agent is attached to, over the right of its message box, wherever that is
 function termMark(name) {
   const [id, t] = Object.entries(S?.termAgents || {}).find(([, v]) => v.agent === name) || [];
-  return id ? `<span class="termmark" title="It reads what this terminal prints">${PANE_ICON.shell}<span>Attached to ${esc(termOf(id)?.name || t.label || "a terminal")}</span></span>` : "";
+  return id ? `<span class="termmark" data-shbring="${esc(id)}" title="It reads what this terminal prints; click to show the terminal">${PANE_ICON.shell}<span>Attached to ${esc(termOf(id)?.name || t.label || "a terminal")}</span></span>` : "";
 }
 const shellPost = (path, body) => fetch("/api/terminal/" + path, {method: "POST", headers: {"Content-Type": "application/json", "X-Team-Say": "1"}, body: JSON.stringify(body)});
 function shellAgents() {   // each row's box and buttons as the agent's command and the owner's changes to it have them
@@ -10132,13 +10143,13 @@ function viewTerms() {
     });
   return out;
 }
-// A line asking the owner to run an agent's command: Show the terminal brings its pane tab and terminal tab into view
-// and puts the cursor in the command's box.
+// An agent's "Attached to" badge brings the terminal it is attached to into view, its pane tab and terminal tab, and
+// puts the cursor in the command's box.
 document.addEventListener("click", e => {
   const b = e.target.closest?.("[data-shbring]"); if (!b) return;
   e.stopPropagation();
   const id = b.dataset.shbring, t = viewTerms().find(x => x.id === id);
-  if (!t) { b.textContent = "That terminal is not in this view"; return; }
+  if (!t) { b.title = "That terminal is not in this view"; return; }
   const l = layout(), n = nodeAt(l.root, t.path);
   if (t.tab != null) toTab(n, t.tab);
   n.termAt = t.at; saveLayout(l); draw();
@@ -12976,13 +12987,17 @@ function combinedUnseen(lines) {
   }
   return out;
 }
-// Who a message from a Combined pane's open thread goes to: whoever was picked for it, else the agent whose ask is open in
-// it, else the last of its agents to speak that is running, else its chat's. It stays as it is while the thread is
-// shown, so that nobody's speaking changes it under a message being written.
+// Who a message from a Combined pane's open thread goes to: whoever was picked for it, else the agent the owner last
+// wrote to in it, else the delivery lead, else the agent whose ask is open in it, else the last of its agents to speak
+// that is running, else its chat's. It stays as it is while the thread is shown, so that nobody's speaking changes it
+// under a message being written.
 const combPick = {};   // pane + thread -> agent
 function combTo(key, t, n, chosen) {
   const k = key + "\n" + t.name, can = x => x && chosen.includes(x) && S.agents.some(a => a.name === x && a.live);
-  if (!can(combPick[k])) combPick[k] = [t.asks[0]?.agent, ...t.agents, n.chat].find(can) || "";
+  if (!can(combPick[k])) {
+    const wrote = combinedLines(chosen).filter(it => it.kind === "owner" && (it._in ?? it._thread ?? "") === t.name).pop()?._agent;
+    combPick[k] = [wrote, S.lead, t.asks[0]?.agent, ...t.agents, n.chat].find(can) || "";
+  }
   return combPick[k];
 }
 // a reply to a turn of the whole conversation is in that turn's thread: pane -> {agent, th}, until it is sent
@@ -16952,7 +16967,8 @@ function phMixFeed(of, only, full, key) {
   }
   return {html: out.join("") || `<div class="empty">nothing here lately</div>`, log};
 }
-// The message box: to whoever asked in the thread open, else its last to speak (combTo), in that thread; in the flat feed
+// The message box: to whoever combTo says for the thread open (whom the owner last wrote to there, else the delivery
+// lead), in that thread; in the flat feed
 // to whoever was picked, else whoever asks in the thread picked, else the last to speak, in the thread picked, else the
 // one with the newest ask open (General: none). It is built again only when whom it is to changes.
 let phMixTo = null, phMixRe = null;   // the flat feed's picks, until a message is sent

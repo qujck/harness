@@ -165,6 +165,11 @@ ok("  and the agent is told how it went, under the command's thread", (told[-1][
 items = aw.term_runs("Bob", [])
 ok("  and the conversation has it in the thread, finished, with its failure counted", (items[-1]["text"].startswith('[MS-180] Finished in "Two" after'), items[-1]["text"].endswith("· 2 lines · 1 name a failure"), items[-1]["termCmd"]), (True, True, "echo run-$((5+5)); echo fatal: boom"))
 ok("  with its last lines as the terminal drew them, the prompt left out", ["".join(x[0] for x in ln) for ln in items[-1]["termOut"]], ["run-10", "fatal: boom"])
+was = [(x["text"], x["termCmd"], x["termOut"]) for x in aw.term_runs("Bob", []) if x.get("termCmd")]
+aw._term_agents.clear(); t.close(); time.sleep(.3)
+aw.term_agents_start(); t = aw._term_agents["shell2"]; time.sleep(4)
+ok("a restart keeps the commands run, their lines and their threads", [(x["text"], x["termCmd"], x["termOut"]) for x in aw.term_runs("Bob", []) if x.get("termCmd")], was)
+ok("  and what is on disk is still the owner's alone", oct(os.stat(aw.TERM_AGENTS).st_mode & 0o777), "0o600")
 st = aw.term_run_styled(b"x\r\n\x1b[1;32mok:\x1b[0m done\r\nbar 1\rbar 2\r\n\x1b[38;5;208mw\x1b[39m\r\n$ ", "x", 6)
 ok("  its colours kept, a line written over as it ended", st, [[["ok:", 2, None, True], [" done", None, None, False]], [["bar 2", None, None, False]], [["w", 208, None, False]]])
 aw.term_finished("shell2"); time.sleep(.4)
