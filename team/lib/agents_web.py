@@ -9659,7 +9659,7 @@ const splitThreads = it => {
 // The thread of a line that carries no tag is worked out (_guess: labelled in italics): an agent's words to the owner,
 // the thread of the last it named in the same turn, else the one ticket they name (a developer's or tester's, the ticket
 // held, unless they name one other it has held); a message between two agents, the
-// ticket it opens with or the one it names, else of several the one held then by a developer or tester at either end (the receiver's first) or
+// ticket it opens with (after the name it is addressed to, if any) or the one it names, else of several the one held then by a developer or tester at either end (the receiver's first) or
 // the first, else, naming none, the ticket held there.
 const NOT_KEY = /^(UTF|SHA|ISO|MD|RFC|CVE|PEP|ES|TLS|HTTP|GPT|COVID)-/;
 // the ledger numbers known: the work queue's and those of the tickets agents hold ("#12" alone may be a pull request)
@@ -9705,7 +9705,7 @@ function heldAt(name, ts) {
   return was ? idThread(was[1]) : tk(a);
 }
 function peerThread(it, ag) {
-  const opens = String(it.text || "").match(/^[\s*_\[]*(?:#+\s+)?([A-Z][A-Z0-9]+-\d+|#[1-9]\d*)\b/);
+  const opens = String(it.text || "").match(/^[\s*_\[]*(?:#+\s+)?(?:[A-Z][a-z]+,\s*)?([A-Z][A-Z0-9]+-\d+|#[1-9]\d*)\b/);   // "LFE-1 ..." or "Dan, LFE-1: ..."
   if (opens && isTicketKey(opens[1])) return opens[1];
   const keys = keysIn(it.text), to = it.kind === "peer" ? ag : it.who, from = it.kind === "peer" ? it.who : ag;
   if (keys.length === 1) return keys[0];
@@ -12242,9 +12242,14 @@ function wkCardThread(key, names) {
   const seen = new Set(), out = [], re = wkCardRe(key);
   for (const a of S.agents.filter(a => names.includes(a.name))) {
     let answering = false;
-    for (const it of a.feed || []) {
+    // a message filed under another ticket's thread (its tag, or as threadItems works it out, such as a message between
+    // agents about the ticket one of them holds) is that ticket's, however it mentions this one; a line in this
+    // ticket's own thread, or a reply to the owner's message about it, is kept when it names no ticket
+    for (const it of threadItems(paneConv[a.name] || a.feed || [], a.name)) {
+      if (it._shadow) continue;
       if (it.kind === "owner") answering = re.test(it.text || "");
-      if (it.summary || !["said", "owner", "peer", "sent"].includes(it.kind) || !(re.test(it.text || "") || answering && it.kind === "said")) continue;
+      const th = it._thread || "", elsewhere = /^([A-Z][A-Z0-9]+-\d+|#[1-9]\d*)$/.test(th) && isTicketKey(th) && th !== key;
+      if (it.summary || !["said", "owner", "peer", "sent"].includes(it.kind) || elsewhere || !(re.test(it.text || "") || (th === key || answering && it.kind === "said") && !keysIn(it.text).length)) continue;
       // a message between two agents is in both their feeds: kept once
       const from = it.kind === "said" ? a.name : it.kind === "owner" ? "you" : it.kind === "peer" ? it.who : a.name;
       const to = it.kind === "said" ? "you" : it.kind === "owner" ? a.name : it.kind === "peer" ? a.name : it.who;
@@ -12965,7 +12970,8 @@ function combinedThreads(key, chosen = thChosen(key), out = [], lines = combined
   }
   // (a message between two agents is drawn once, in its recipient's thread)
   const pins = new Set([...wkPins(), ...thPins()]);
-  const all = [...by.values()].filter(t => t.asks.length || drawn.has(t.name) || t.name === sel || pins.has(t.name));
+  // with lanes on, a ticket being worked on is listed even when none of the roles counted has spoken in it
+  const all = [...by.values()].filter(t => t.asks.length || drawn.has(t.name) || t.name === sel || pins.has(t.name) || window.wlTicketDoing?.(t.name));
   for (const t of all) {
     const at = a => t.parts.find(p => p[0] === a)[1].any;
     t.last ||= t.any;
