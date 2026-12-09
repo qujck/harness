@@ -204,6 +204,7 @@ function wlPill(l) {
   if (wlFb(l)) return `<span class="wlpill">fallback</span>`;
   if (l.state === "flowing") return `<span class="wlpill wlgo"><i></i>Flowing</span>`;
   if (l.state === "below its minimum") return `<span class="wlpill wlwarn"><i></i>Below min</span>`;
+  if (l.state === "idle") return `<span class="wlpill" title="Developers on it and a ticket ready, but nothing in it started">Idle</span>`;
   if (l.state === "starved") return `<span class="wlpill wlwarn"><i></i>Starved</span>`;
   if (l.state === "finished") return `<span class="wlpill">Finished</span>`;
   return "";

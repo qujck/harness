@@ -583,10 +583,14 @@ def lane_summary(q, l):
         state = "below its minimum"
     elif states and all(s == "done" for s in states):
         state = "finished"
-    elif st and "ready" not in states and "doing" not in states:
+    elif "doing" in states:
+        state = "flowing"   # something in it is being worked on: staffed or not, it moves
+    elif st and "ready" in states:
+        state = "idle"      # developers on it and a ticket ready, but nobody has started one: not flowing
+    elif st:
         state = "starved"   # developers on it, and nothing in it being worked on or ready to start
     else:
-        state = "flowing" if st else ""
+        state = ""
     return {"done": states.count("done"), "doing": states.count("doing"), "due": len(states) - states.count("done") - states.count("doing"),
             "total": len(states), "state": state,
             "anyone": takes_anyone(l) and (l.get("max") is None or len(st) < l["max"]), "lead": lane_lead(l)}   # a full lane takes nobody else

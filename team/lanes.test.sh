@@ -203,6 +203,10 @@ L = {l["name"]: l for l in json.loads(wq("lane", "list", "--json").stdout)}
 expect("list: before lanes-migrate, Next and Later stand in", (L["Next"].get("standin"), L["Later"]["priority"]), (True, "low"))
 expect("  the high lane first, the fallbacks last", [l["name"] for l in json.loads(wq("lane", "list", "--json").stdout)][:2], ["Ops", "Hot"])
 expect("  Camp is below its minimum", L["Camp"]["state"], "below its minimum")
+expect("a staffed lane with a ticket ready and none started is idle, not flowing", L["Mail2"]["state"], "idle")
+wq("start", "m2-1", "--who", "Tim")
+expect("  and flows once one of its tickets is being worked on",
+       next(l for l in json.loads(wq("lane", "list", "--json").stdout) if l["name"] == "Mail2")["state"], "flowing")
 expect("the Ops lane's lead is the head of operations, every other lane's the delivery lead", (L["Ops"]["lead"], L["Mail"]["lead"]),
        ("head-of-operations", "delivery-lead"))
 expect("  a lane's lead is set by role or by name, anything else refused",
