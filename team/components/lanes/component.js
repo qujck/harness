@@ -499,12 +499,19 @@ function wlHtml(big) {
   const head = `<div class="thead"><span>Lanes</span>${lanes.length ? `<span class="tsum wlsum">${wlSum(lanes)}</span>` : ""}${lanes.length ? wlViewSeg() : ""}<span class="wlsp"></span>${lanes.length && wlView === "lane" ? wlLegend() : ""}${newBtn ? `<button type="button" class="wlbtn wlnewb" data-wl="new" title="New lane" aria-label="New lane">${MENU_ICON.plus}</button>` : ""}${maxButton(big)}</div>`;
   if (d.off) return `<div class="teamlog worklanes" data-name="~worklanes">${head}<div class="blank">Lanes are off: the delivery lead's Lanes rule, on the Roles pane, turns them on</div></div>`;
   if (!lanes.length) return `<div class="teamlog worklanes" data-name="~worklanes">${head}<div class="blank">${esc(d.error || "Reading the lanes…")}</div></div>`;
-  requestAnimationFrame(wlFit);
   const pl = wlPop && lanes.find(l => l.name === wlPop.lane), pop = !wlPop ? ""
     : wlPop.kind === "edit" ? (pl && wlSettable(pl) ? wlForm(pl) : "") : wlPop.kind === "new" ? (newBtn ? wlAsk() : "") : !pl || !wlEditable(pl) ? "" : wlAsk();
-  return `<div class="teamlog worklanes" data-name="~worklanes">${head}${pop}${wlSaid ? `<div class="wlsaid" role="alert">${esc(wlSaid)}${wlBtn("unsay", "Dismiss", MENU_ICON.close)}</div>` : ""}
+  const html = `<div class="teamlog worklanes" data-name="~worklanes">${head}${pop}${wlSaid ? `<div class="wlsaid" role="alert">${esc(wlSaid)}${wlBtn("unsay", "Dismiss", MENU_ICON.close)}</div>` : ""}
     ${wlView === "agent" ? wlByAgent(lanes) : wlView === "day" ? wlByDay(lanes) : `<div class="wlcols">${lanes.map(l => wlCol(d, l)).join("")}</div>`}</div>`;
+  // fitted again only when the lanes are drawn differently, or a Lanes pane is new or resized (harness#558): fitting reads
+  // every lane body's size, which had each of the page's redraws lay the whole page out again
+  if (html !== wlLastHtml) { wlLastHtml = html; requestAnimationFrame(wlFit); }
+  else requestAnimationFrame(() => { if ([...document.querySelectorAll(".worklanes")].some(p => !wlFitted.has(p))) wlFit(); });
+  return html;
 }
+let wlLastHtml = "";
+const wlFitted = new WeakSet();   // the Lanes panes fitted, and watched for a change of size
+const wlSized = new ResizeObserver(() => requestAnimationFrame(wlFit));
 // Where each lane, and the columns, were scrolled to: a redraw puts them back. Each lane's body carries its own data-key
 // ("lane:NAME") as well, because the page's own scroll keeper (scrollKey) tells scrolled parts apart by pane, class and key.
 const wlScroll = new Map();
@@ -520,6 +527,7 @@ document.addEventListener("scroll", e => {
   else if (t.matches?.(".worklanes .wlcols")) wlScroll.set("", t.scrollLeft);
 }, true);
 function wlFit() {
+  document.querySelectorAll(".worklanes").forEach(p => { if (!wlFitted.has(p)) { wlFitted.add(p); wlSized.observe(p); } });
   document.querySelectorAll(".worklanes .wlcols").forEach(c => { if (wlScroll.has("")) c.scrollLeft = wlScroll.get(""); });
   // a popover for one lane sits under that lane's head, kept inside the pane
   document.querySelectorAll(".worklanes > .wlpop[data-lane]").forEach(pop => {
