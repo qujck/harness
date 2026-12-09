@@ -138,6 +138,7 @@ const wlLine = l => WL_LINES.includes(l?.line) ? l.line : "solid";
 const wlLineVars = s => `--ls:${s};--lw:${s === "double" ? 5 : 3}px`;   // a double line needs the room for its two
 const wlColourStyle = l => wlColour(l) ? ` data-lc style="--wlprio:${wlColour(l)};${wlLineVars(wlLine(l))}"` : "";
 window.wlTicketOpen = key => wlLanes().some(l => (l.items || []).some(i => i.key === key && i.state !== "done"));   // a thread is not closed while it is
+window.wlTicketDoing = key => wlLanes().some(l => (l.items || []).some(i => i.key === key && i.state === "doing"));   // a ticket being worked on: its thread is listed whoever spoke in it
 const wlLaneOf = key => wlLanes().find(x => [...x.items || [], ...x.released || []].some(i => i.key === key));   // released ones keep their lane's colour
 window.wlTicketColour = key => { const l = wlLaneOf(key); return l ? wlColour(l) : ""; };
 window.wlTicketLine = key => wlLineVars(wlLine(wlLaneOf(key)));
@@ -379,8 +380,15 @@ const WL_SYM = {on: `<svg viewBox="0 0 16 16"><path d="M5 3.2v9.6L13 8z" fill="c
   past: `<svg viewBox="0 0 16 16"><rect x="4" y="4" width="8" height="8" rx="1.2" fill="currentColor"/></svg>`};
 WL_SYM.stale = WL_SYM.past;
 const WL_HOW = {on: "on it", wait: "waiting: holds it", past: "worked on it, its part done", stale: "done, but still set as the ticket it is on"};
-const wlViewSeg = () => `<span class="seg wlviews" role="radiogroup" aria-label="View">${[["lane", "By lane"], ["agent", "By agent"], ["day", "By day"]].map(([v, t]) =>
-  `<b role="radio" aria-checked="${wlView === v}" class="${wlView === v ? "on" : ""}" data-wl="view" data-v="${v}">${t}</b>`).join("")}</span>`;
+// The three views as icons beside the title: rows for By lane, two people for By agent, a calendar for By day
+const WL_ROWS = `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"><path d="M2.5 4h11M2.5 8h11M2.5 12h11"/></svg>`;
+const wlViewSeg = () => `<span class="seg wlviews" role="radiogroup" aria-label="View">${[["lane", "By lane", WL_ROWS], ["agent", "By agent", MENU_ICON.team], ["day", "By day", MENU_ICON.calendar]].map(([v, t, i]) =>
+  `<b role="radio" aria-checked="${wlView === v}" class="${wlView === v ? "on" : ""}" data-wl="view" data-v="${v}" title="${t}" aria-label="${t}">${i}</b>`).join("")}</span>`;
+// By agent's key: the four symbols in one small button, each naming itself on hover; a click opens their words
+let wlKeyOpen = false;
+const wlAKey = () => { const syms = ["on", "wait", "past", "stale"];
+  return `<div class="wlakey${wlKeyOpen ? " open" : ""}"><button type="button" class="wlakb" data-wl="akey" aria-expanded="${wlKeyOpen}" title="${wlKeyOpen ? "Hide" : "Show"} what the symbols mean">${syms.map(v => `<span class="wlsym ${v}">${WL_SYM[v]}</span>`).join("")}<span>Key</span></button>` +
+    (wlKeyOpen ? syms.map(v => `<span><span class="wlsym ${v}">${WL_SYM[v]}</span>${WL_HOW[v]}</span>`).join("") : "") + `</div>`; };
 function wlByAgent(lanes) {
   const skip = a => ["pa", "process"].includes(a.role) || (typeof ppIsOwner === "function" && ppIsOwner(a.name));
   const live = S.agents.filter(a => !skip(a)), all = new Map([...S.agents, ...S.bench || []].filter(a => !skip(a)).map(a => [a.name, a]));
@@ -415,7 +423,7 @@ function wlByAgent(lanes) {
     return head + `<div class="wlar" data-key="${esc(k)}" tabindex="0"${c ? ` style="--lc:${c};${wlLineVars(wlLine(l))}"` : ""}><b>${esc(k)}</b><span title="${esc(title(k))}">${esc(title(k))}</span><span class="wldst">${wlDayStage(lanes, k)}</span></div>` +
       cols.map(a => { const v = marks.get(k).get(a.name), how = v === "stale" && info.get(k)?.gone ? "released, but still set as the ticket it is on" : WL_HOW[v];
         return `<div class="wlac">${v ? `<span class="wlsym ${v}" title="${esc(`${shown(a.name)}: ${how}`)}">${WL_SYM[v]}</span>` : ""}</div>`; }).join(""); }).join("");
-  return `<div class="wlagent"><div class="wlakey">${["on", "wait", "past", "stale"].map(v => `<span><span class="wlsym ${v}">${WL_SYM[v]}</span>${WL_HOW[v]}</span>`).join("")}</div>` +
+  return `<div class="wlagent">${wlAKey()}` +
     `<div class="wlagrid" style="grid-template-columns:minmax(220px,1fr) repeat(${cols.length},28px)"><div></div>` +
     cols.map(a => `<div class="wlaf" style="--pc:${a.colour}" title="${esc(`${shown(a.name)}, ${a.roleName || a.role}`)}">${face(a, "")}</div>`).join("") + rows + `</div>` +
     (free.length ? `<div class="wlafree">Nothing in hand: ${free.map(a => `<span style="--pc:${a.colour}">${face(a, "")}${esc(shown(a.name))}</span>`).join("")}</div>` : "") + `</div>`;
@@ -436,8 +444,10 @@ async function wlDaysLoad() {
     WL_DAYS.events = (await r.json()).events || []; WL_DAYS.error = "";
   } catch (e) { WL_DAYS.error = String(e.message || e).trim() || "the days did not load"; }
   WL_DAYS.at = Date.now(); WL_DAYS.busy = false;
-  if (wlView === "day" || wlView === "agent") draw();
+  if (wlView === "day" || wlView === "agent") wlRedraw();
 }
+// the page drawn again: the phone's, when the phone is what is shown
+const wlRedraw = () => typeof phoneOn === "function" && phoneOn() ? phoneDraw() : draw();
 // Where a ticket is now, for its By day card: Released or Done when finished, else the lane cards' stage drawings, the
 // stage it is at lit (the Work pane's pipeline, else its lane's step) and those to come left out, or nothing for a
 // ticket in neither.
@@ -469,7 +479,10 @@ function wlByDay(lanes) {
   const hm = t => new Date(t * 1000).toLocaleTimeString("en-GB", {hour: "2-digit", minute: "2-digit"});
   const dayOf = t => new Date(t * 1000).toDateString(), today = new Date().toDateString(), yday = new Date(Date.now() - 864e5).toDateString();
   const days = new Map();
-  WL_DAYS.events.forEach(e => { const d = dayOf(e.at); if (!days.has(d)) days.set(d, new Map()); const m = days.get(d); (m.get(e.key) || m.set(e.key, []).get(e.key)).push(e); });
+  // a ticket released is shown once, on the day it went live, with all that happened to it before under it
+  const live = new Map();
+  WL_DAYS.events.forEach(e => { if (e.kind === "released" && !(live.get(e.key) > e.at)) live.set(e.key, e.at); });
+  WL_DAYS.events.forEach(e => { const d = dayOf(live.has(e.key) && e.at <= live.get(e.key) ? live.get(e.key) : e.at); if (!days.has(d)) days.set(d, new Map()); const m = days.get(d); (m.get(e.key) || m.set(e.key, []).get(e.key)).push(e); });
   return `<div class="wlday">` + [...days].map(([d, tickets]) => {
     const dt = new Date(d), name = d === today ? "Today" : d === yday ? "Yesterday" : dt.toLocaleDateString("en-GB", {weekday: "long"});
     return `<div class="wldh"><b>${name}</b><span>${dt.toLocaleDateString("en-GB", {day: "numeric", month: "short"})} · ${tickets.size} ticket${tickets.size === 1 ? "" : "s"}</span></div>` +
@@ -524,7 +537,7 @@ function wlFit() {
 }
 addEventListener("resize", () => requestAnimationFrame(wlFit));
 
-// The phone's Lanes tab: a card per lane, highest priority first.
+// The phone's Lanes tab: the desktop's three views, by lane as a card per lane, highest priority first.
 function wlPhone() {
   const d = S?.worklanes || {}, lanes = d.lanes || [];
   if (d.off) return `<div class="ph-pane worklanes wlph"><div class="blank">Lanes are off</div></div>`;
@@ -539,7 +552,7 @@ function wlPhone() {
     const body = open ? `<div class="wlpopen">${wlDueRows(d, l, p, false)}</div>` : "";
     return `<div class="wlpc wlp-${esc(l.priority)}${wlFb(l) ? " wlfb" : ""}${open ? " on" : ""}"${wlColourStyle(l)} data-wl="phopen" data-lane="${name}" role="button" tabindex="0" aria-expanded="${open}">${wlHead(d, l, p, "wlplh")}${lines.join("")}${body}</div>`;
   };
-  return `<div class="ph-pane worklanes wlph"><div class="wlphh"><b>Lanes</b><span class="wlsum">${wlSum(lanes)}</span></div>${wlSaid ? `<div class="wlsaid" role="alert">${esc(wlSaid)}</div>` : ""}<div class="wlpcs">${lanes.map(card).join("")}</div></div>`;
+  return `<div class="ph-pane worklanes wlph"><div class="wlphh"><b>Lanes</b><span class="wlsum">${wlSum(lanes)}</span>${wlViewSeg()}</div>${wlSaid ? `<div class="wlsaid" role="alert">${esc(wlSaid)}</div>` : ""}${wlView === "agent" ? `<div class="wlphx">${wlByAgent(lanes)}</div>` : wlView === "day" ? wlByDay(lanes) : `<div class="wlpcs">${lanes.map(card).join("")}</div>`}</div>`;
 }
 
 // one `work-queue lane` command, through the page; a refusal shows above the lanes
@@ -582,8 +595,9 @@ async function wlAct(b) {
   if (w === "blkonly") { wlBlkOnly.has(lane) ? wlBlkOnly.delete(lane) : wlBlkOnly.add(lane); wlShut.delete(lane + "\tDue"); return draw(); }
   if (w === "secfold") { const k = lane + "\t" + b.dataset.sec; wlShut.has(k) ? wlShut.delete(k) : wlShut.add(k); return draw(); }
   if (w === "fold") { wlFold.has(lane) ? wlFold.delete(lane) : wlFold.add(lane); return draw(); }
-  if (w === "dayfold") { const k = b.dataset.fk; wlDayOpen.has(k) ? wlDayOpen.delete(k) : wlDayOpen.add(k); return draw(); }
-  if (w === "view") { wlView = b.dataset.v; localStorage.setItem("wlview", wlView); return draw(); }
+  if (w === "dayfold") { const k = b.dataset.fk; wlDayOpen.has(k) ? wlDayOpen.delete(k) : wlDayOpen.add(k); return wlRedraw(); }
+  if (w === "akey") { wlKeyOpen = !wlKeyOpen; return wlRedraw(); }
+  if (w === "view") { wlView = b.dataset.v; localStorage.setItem("wlview", wlView); return wlRedraw(); }
   if (w === "jump") { const bd = b.closest(".wlscr")?.querySelector(".wlbody"); return bd?.scrollTo({top: b.dataset.to === "top" ? 0 : bd.scrollHeight, behavior: "smooth"}); }
   if (w === "rail") {
     const l = wlLanes().find(x => x.name === lane);

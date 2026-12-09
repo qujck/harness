@@ -254,8 +254,11 @@
 
 /* the phone's Lanes tab: a card per lane */
 .wlph{display:flex;flex-direction:column;gap:8px;padding:0 12px 12px}
-.wlph .wlphh{display:flex;align-items:baseline;gap:8px;padding:8px 2px 0}
-.wlph .wlphh b{font-size:calc(var(--t-xxl)*var(--wlfs));font-weight:650}
+.wlph .wlphh{display:flex;flex-wrap:wrap;align-items:baseline;gap:6px;padding:8px 2px 8px}
+.wlph .wlphh .wlviews{align-self:center;margin-left:auto}
+.wlph .wlphh .wlsum{order:1;flex-basis:100%}
+.wlph .wlphh .wlviews b{padding:3px 5px}
+.wlph .wlphh > b{font-size:calc(var(--t-xxl)*var(--wlfs));font-weight:650}
 .wlph .wlsum{font:calc(var(--t-m)*var(--wlfs)) var(--mono);color:var(--mute)}
 .wlph .wlsum b{color:var(--text);font-size:inherit;font-weight:650}
 .wlph .wlpcs{display:grid;gap:8px}
@@ -304,10 +307,15 @@
 /* By agent: a row for each ticket, its lane's name over its first, its lane's colour down its left; a column for each
    agent on one, its face at the head; a symbol where an agent has the ticket */
 .worklanes .wlviews{margin-left:10px;font-size:calc(var(--t-s)*var(--wlfs,1))}
-.worklanes .wlviews b{padding:1px 9px;cursor:pointer;font-weight:500}
+.worklanes .wlviews{flex:none}
+.worklanes .wlviews b{display:inline-flex;align-items:center;padding:3px 7px;cursor:pointer}
+.worklanes .wlviews svg{width:14px;height:14px}
 .worklanes .wlagent{flex:1;min-height:0;overflow:auto;padding:4px 2px 8px}
 .worklanes .wlakey{display:flex;flex-wrap:wrap;gap:14px;color:var(--mute);font-size:var(--t-xs);margin:0 0 10px 2px}
 .worklanes .wlakey > span{display:inline-flex;gap:4px;align-items:center}
+.worklanes .wlakey:not(.open){margin-bottom:6px}
+.worklanes .wlakb{display:inline-flex;gap:5px;align-items:center;height:20px;padding:0 7px;border:1px solid var(--line2);border-radius:var(--r-s);background:transparent;color:var(--mute);font:inherit;cursor:pointer}
+.worklanes .wlakb:hover{color:var(--text2)}
 .worklanes .wlagrid{display:grid;width:100%;box-sizing:border-box;column-gap:0;row-gap:0;align-items:stretch;--wlgl:color-mix(in srgb,var(--line) 70%,transparent);background:var(--card1);border-radius:var(--r-m);padding:10px 12px;box-shadow:var(--wlraise)}
 .worklanes .wlaf{display:flex;justify-content:center;padding-bottom:6px}
 .worklanes .wlaf .face{width:20px!important;height:20px!important;border-radius:50%;box-shadow:0 0 0 1.5px var(--pc)}
@@ -353,3 +361,7 @@
 .worklanes .wldst .wlsd{justify-content:flex-start} .worklanes .wldst .wlsd i{flex:0 0 20px}
 .worklanes .wldst .wlarst{margin-left:0}
 .worklanes .wlagrid .wlar .wldst{margin-left:auto;padding-left:12px;width:144px;box-sizing:border-box}   /* By agent: at the end of the ticket's cell */
+/* the phone: the views' switch under the head; By agent scrolls sideways where its stages do not fit */
+.wlph .wlphx{overflow-x:auto;padding:0 8px 12px}
+.wlph .wlphx .wlagrid{min-width:560px}
+.wlph .wlday{padding:4px 8px 12px}

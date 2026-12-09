@@ -96,5 +96,24 @@ expect("  nor one in a code block never closed",
        threads(said("[AB-1] first\n```\nline one\n[AB-2] in the block")), [("said", "AB-1")])
 expect("  and a tag after the block still opens its thread",
        threads(said("[AB-1] first\n```\nline one\n```\n\n[AB-2] after")), [("said", "AB-1"), ("said", "AB-2")])
+# a Work card's conversation (wkCardThread): the lines naming its ticket, but not those filed under another ticket's thread
+card_js = "\n".join(["const S = {owner: 'Ann', agents: [{name: 'Bruce'}]}, ppAgent = n => n === 'Dan' ? {role: 'dev', ticket: 'AB-2', tickets: [['2026-11-15T09:00:00Z', 'AB-2']]} : null,",
+                      "  earlier = {}, thCleared = {}, paneConv = {}, wkData = () => ({tickets: [], history: []}), wkTicketPrs = () => [];",
+                      part("const THREAD_TAG =", "\n  return out;\n}\n"),
+                      part("const THREAD_WITHDRAWN =", "\n"), part("function thWaitsOnOwner(", "\n}\n"), part("function thAskLine(", "\n}\n"),
+                      part("function wkCardRe(", "\n}\n"), part("function wkCardThread(", "\n}\n"),
+                      "S.agents[0].feed = JSON.parse(require('fs').readFileSync(0, 'utf8'));",
+                      "console.log(JSON.stringify(wkCardThread('AB-1', ['Bruce']).map(x => x.text)))"])
+with open(os.path.join(T, "card.js"), "w") as f:
+    f.write(card_js)
+feed = [{"kind": "peer", "who": "Dan", "ts": "2026-11-15T10:00:01Z", "text": "Dan, AB-2: the plan is ready. AB-1 still comes first."},
+        {"kind": "peer", "who": "Dan", "ts": "2026-11-15T10:00:02Z", "text": "AB-1: started on the retirement"},
+        {"kind": "said", "ts": "2026-11-15T10:00:03Z", "text": "[AB-2] its plan names AB-1 in passing"},
+        {"kind": "said", "ts": "2026-11-15T10:00:04Z", "text": "[AB-1] the host goes on Friday"},
+        {"kind": "peer", "who": "Dan", "ts": "2026-11-15T10:00:05Z", "text": "Dan, CD-3: live and Done, after AB-1 and AB-2"}]
+r = subprocess.run(["node", os.path.join(T, "card.js")], input=json.dumps(feed), capture_output=True, text=True)
+expect("a ticket's card leaves out lines of another ticket's thread that mention it, and keeps its own",
+       json.loads(r.stdout or "null") if r.returncode == 0 else r.stderr[:300],
+       ["AB-1: started on the retirement", "the host goes on Friday"])   # its tag shown as the card is that thread
 sys.exit(1 if fails else 0)
 EOP
