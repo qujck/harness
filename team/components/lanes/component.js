@@ -75,6 +75,7 @@ function wlRailWake(l, p) {
 const WL_CHEV = Object.fromEntries(Object.entries({left: "M10 3.5 5.5 8l4.5 4.5", right: "M6 3.5 10.5 8 6 12.5"}).map(([k, d]) =>
   [k, `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="${d}"/></svg>`]));
 const wlPhOpen = new Set();   // lanes opened on the phone
+const wlAdding = {};          // lane -> the ticket keys being added to it, shown while the queue takes them
 let wlDropAsk = "";          // the lane whose Remove is being confirmed in its settings
 let wlPop = null;             // the popover open: {kind: "edit"|"new"|"hold"|"wait-owner", lane, key}
 const wlDraft = {};           // what has been typed in the popover and the add lines, by field, kept across redraws
@@ -307,7 +308,7 @@ function wlCol(d, l) {
       + `<div class="wldn" tabindex="0" data-key="${esc(i.key)}">${wlKey(d, i.key)}<span class="wlttl" title="${esc(i.title)}">${esc(i.title)}</span><span class="wlday">${wlDay(i.released)}</span><span class="wlfix" title="${esc(i.live || "")}">${esc(i.fix || i.live || "")}</span></div>`).join("")}</div>` : "") : "";
   const doing = p.doing.length ? `<div class="wlsec">${wlSec("Doing", shownDoing.length, you ? `<span class="wlyoun">${you} needs you</span>` : "", l.name)}</div>${wlShut.has(l.name + "\tDoing") ? "" : `<div class="wldoing">${shownDoing.map(i => wlCard(d, i, yours(i), pipe[i.key]?.stage, wlEditable(l) ? l.name : "")).join("")}</div>`}` : "";
   const blocked = p.due.filter(wlBlock).length, bOnly = !!blocked && wlBlkOnly.has(l.name);
-  const add = ed ? `<div class="wladd">${MENU_ICON.plus}<input class="wladdin" data-lane="${name}" data-draft="add:${name}" value="${esc(wlDraft["add:" + l.name] || "")}" placeholder="Paste a ticket link or key" aria-label="A ticket to add to ${name}"></div>` : "";
+  const add = ed ? `<div class="wladd">${MENU_ICON.plus}<input class="wladdin" data-lane="${name}" data-draft="add:${name}" value="${esc(wlDraft["add:" + l.name] || "")}" placeholder="Paste a ticket link or key" aria-label="A ticket to add to ${name}"></div>${wlAdding[l.name] ? `<div class="wladding" role="status">Adding ${esc(wlAdding[l.name].join(", "))}…</div>` : ""}` : "";
   const dueShut = p.due.length && wlShut.has(l.name + "\tDue");
   const due = `<div class="wldue${dueShut ? " wlshut" : ""}" data-lane="${name}">${p.due.length ? `<div class="wlsec">${wlSec("Due", p.due.length, blocked ? `<span class="wlblkn${bOnly ? " on" : ""}" role="button" tabindex="0" data-wl="blkonly" data-lane="${name}" aria-pressed="${bOnly}" title="${bOnly ? "Show every due ticket" : "Show only the blocked ones"}">${WL_NOENTRY}${blocked}<span class="wlbw"> blocked</span></span>` : "", l.name)}</div>` : ""}${add}
       <div class="wldl">${wlDueList(d, l, bOnly ? {...p, due: p.due.filter(wlBlock)} : p, ed)}</div></div>`;
@@ -707,8 +708,9 @@ async function wlAddFrom(i, v) {
   const got = wlKeysIn(v.trim()), lane = i.dataset.lane;
   if (!got.length) { wlSaid = v.trim() ? `Not changed: no ticket id in "${v.trim().slice(0, 80)}"` : ""; return draw(); }
   i.value = ""; delete wlDraft[i.dataset.draft];
-  for (const [k, title] of got) if (!await wlDo("add", lane, k, ...(title ? [title] : []))) return;
-  draw();
+  wlAdding[lane] = got.map(([k]) => k); draw();   // shown under the box until the queue has them, which takes a few seconds
+  try { for (const [k, title] of got) if (!await wlDo("add", lane, k, ...(title ? [title] : []))) return; }
+  finally { delete wlAdding[lane]; draw(); }
 }
 document.addEventListener("paste", e => {
   const i = e.target.closest?.(".worklanes input.wladdin");
