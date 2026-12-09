@@ -10441,8 +10441,10 @@ function patchKeyed(a, b) {
 function keepFeeds(a, b) {
   if (a.nodeType !== 1 || b.nodeType !== 1 && b.nodeType !== 11) return;
   b.querySelectorAll(".feed[data-kept]").forEach(f => { const old = a.querySelector(`.feed[data-key="${CSS.escape(f.dataset.key)}"]`); if (old) f.replaceWith(old); });
+  b.querySelectorAll(".pbody[data-kept]").forEach(f => { const old = a.querySelector(`.pbody[data-pk="${CSS.escape(f.dataset.pk)}"]`); if (old) f.replaceWith(old); });
 }
 function patchNode(a, b) {
+  if (b.nodeType === 1 && b.dataset.pk && "kept" in b.dataset && a.dataset?.pk === b.dataset.pk) return;   // a pane's body unchanged (paneKeep)
   if (a.isEqualNode(b)) return;
   if (b.nodeType === 1 && "kept" in b.dataset && a.dataset?.key === b.dataset.key) return;
   if (a.nodeType !== b.nodeType || a.nodeName !== b.nodeName || a.nodeType === 1 && a.dataset.name !== b.dataset.name) { keepFeeds(a, b); a.replaceWith(b); return; }
@@ -10580,6 +10582,8 @@ function draw() {
   main.querySelectorAll(".colgrip").forEach(g => g.remove());
   const ends = paneEnds(), scrolled = scrolls(main);
   patch(main, html);
+  // a placeholder left on the page (its pane's body was not there to keep after all): every pane is drawn whole again
+  if (main.querySelector(".pbody[data-kept]")) { paneBodies.clear(); patch(main, customHtml(ceil, tabRow)); }
   unscroll(main, scrolled);
   toPaneEnds(ends);
   dock(pageMode === "tabs" && (tabs.flatMap(t => t.agents).find(a => a.name === localStorage.getItem("tab:page")) || S.agents[0]));
@@ -12225,8 +12229,9 @@ let wkCardKey = "", wkCardTo = [], wkCardPane = 0, wkCardMore = true;    // wkCa
 // (a Work pane in #main: the card is drawn as one too, and must never sit over itself)
 const wkCardTint = () => $("#wkcard .wkc-chat")?.style.setProperty("--c", colours[wkCardTo[0]] || "var(--line2)");
 function wkCardPlace() {
-  const box = $("#wkcard"), pane = [...document.querySelectorAll("#main .teamlog.wk")].filter(e => e.offsetParent)[wkCardPane];
-  if (!box?.classList.contains("on")) return;
+  const box = $("#wkcard");
+  if (!box?.classList.contains("on")) return;   // first: finding the pane lays the page out, on every redraw (harness#558)
+  const pane = [...document.querySelectorAll("#main .teamlog.wk")].filter(e => e.offsetParent)[wkCardPane];
   box.querySelectorAll(".wkc-thread, .wkc-more").forEach(edges);   // their fades, as their size or content changes
   if (!pane && !wkCardFloat) return wkCardClose();
   box.classList.toggle("float", wkCardFloat && !wkCardMax);
@@ -12453,8 +12458,8 @@ const meetRow = path => `<div class="att" data-name="${esc(MEET + path)}"></div>
 const meetTeam = () => [...S.agents, ...S.bench];
 const meetChips = (path, n) => { const all = n.who === "all", full = r => meetTeam().filter(a => a.role === r.role).every(a => inMeeting(n, a));
   return `<span class="chips"><b class="chip${all ? " on" : ""}" data-invite-role="" title="Invite the whole team, or leave everyone out once it is">Invite all</b>${roleList().map(r =>
-    `<b class="chip${!all && full(r) ? " on" : ""}" data-invite-role="${esc(r.role)}" data-role="${esc(r.role)}" title="Invite every ${esc(r.name)}, or leave them all out">${roleMark(r)}${esc(r.name)}</b>`).join("")}` +
-    `<b class="chip more" data-menu="chips:${path}" hidden></b></span>`; };
+    `<b class="chip${!all && full(r) ? " on" : ""}" data-invite-role="${esc(r.role)}" data-role="${esc(r.role)}"${chipHid(path, r.role)} title="Invite every ${esc(r.name)}, or leave them all out">${roleMark(r)}${esc(r.name)}</b>`).join("")}` +
+    `${chipMore(path, role => { const r = roleList().find(x => x.role === role); return !!r && !all && full(r); })}</span>`; };
 // invites or leaves out these agents; the whole team invited is kept as "all"
 function meetInvite(n, names, on) {
   const now = new Set(meetTeam().filter(a => inMeeting(n, a)).map(a => a.name));
@@ -12568,8 +12573,8 @@ const roleItems = () => roleList().map(r => [r.role, r.name, `<span class="dot" 
 const roleChips = (path, n) => { const on = rolesPicked(n), pickView = PICK_VIEWS.includes(n.show);
   const lit = r => pickView ? pickedAny(n) && roleLit(n, r.role) : on.includes(r.role);
   return `<span class="chips"><b class="chip${(pickView ? pickedAny(n) : on.length) ? "" : " on"}" data-role="" title="Every role">All</b>${roleList().map(r =>
-    `<b class="chip${lit(r) ? " on" : ""}" data-role="${esc(r.role)}" title="Show or leave out the ${esc(r.name)}">${roleMark(r)}${esc(r.name)}</b>`).join("")}` +
-    `<b class="chip more" data-menu="chips:${path}" hidden></b></span>`; };
+    `<b class="chip${lit(r) ? " on" : ""}" data-role="${esc(r.role)}"${chipHid(path, r.role)} title="Show or leave out the ${esc(r.name)}">${roleMark(r)}${esc(r.name)}</b>`).join("")}` +
+    `${chipMore(path, role => { const r = roleList().find(x => x.role === role); return !!r && !!lit(r); })}</span>`; };
 // A tab's name: the one given it (n.title), else one from what it shows: the agent an Agent view shows, the role when
 // one role is picked, else the view.
 const plural = w => /s$/.test(w) ? w : w + "s";
@@ -12683,6 +12688,18 @@ function renameView(el, i, after) {
   box.onclick = e => e.stopPropagation();
   box.onblur = () => end(true);
   label.textContent = ""; label.append(box); box.focus(); box.select();
+}
+// A pane whose body would be drawn exactly as it is on the page is not drawn again (owner, 2026-12-09: the page hung on a
+// click while it redrew every pane, ~250ms a draw with the Lanes pane; harness#558): its body goes into the page's HTML as
+// an empty placeholder (data-kept, with the same data-pk as the body on the page), which patch leaves the body in place for,
+// so it is neither parsed nor compared. data-pk is the pane's path and its body's version, bumped whenever the body changes.
+const paneBodies = new Map();   // path -> {html, ver}: each pane's body as last drawn
+function paneKeep(path, html) {
+  let b = paneBodies.get(path);
+  if (b && b.html === html && $(`#main .pane[data-path="${CSS.escape(path)}"] > .pbody`)?.dataset.pk === `${path}|${b.ver}`)
+    return `<div class="pbody" data-pk="${esc(`${path}|${b.ver}`)}" data-kept></div>`;
+  if (!b || b.html !== html) paneBodies.set(path, b = {html, ver: (b?.ver || 0) + 1});
+  return `<div class="pbody" data-pk="${esc(`${path}|${b.ver}`)}">${html}</div>`;
 }
 function customHtml(ceil, tabRow) {
   const l = layout();
@@ -12802,7 +12819,7 @@ function customHtml(ceil, tabRow) {
       ${n.show ? paneTabs(n, false, path) + `<b class="fbtn cadd" title="Add a tab">${MENU_ICON.plus}</b>` : ""}
       <b class="fbtn pmore" data-menu="pane:${path}" title="Split or remove this pane">${MENU_ICON.more}</b>
       ${own ? `<div class="pown">${own}</div>` : ""}</div>`;
-    return `<div class="pane" data-path="${path}">${bar}<div class="pbody">${locked ? paneTabs(n, true, path) : ""}${body}</div></div>`;
+    return `<div class="pane" data-path="${path}">${bar}${paneKeep(path, (locked ? paneTabs(n, true, path) : "") + body)}</div>`;
   };
   const node = (n, path) => {
     if (!n.split) return pane(n, path);
@@ -13520,13 +13537,28 @@ function viewPicker(btn, path, picked) {
 // while one of them is picked, whose menu ticks and flips them as the chips do.
 // A row is fitted again whenever its width changes, as a Characters pane's does once its tiles are measured.
 // Only a change of width refits it: fitting hides chips, which must not set off another fit.
+// A row is drawn as it was last fitted (chipFit: the chips hidden and the +N, so a redraw does not undo the fit), and is
+// not fitted again while its width and chips are as it left them: fitting reads the row's width, which after a redraw
+// laid the whole page out again, and each chip hidden read it again (harness#558).
 const chipRows = new ResizeObserver(es => es.forEach(e => { const w = Math.round(e.contentRect.width);
-  if (e.target.fitW !== w) { e.target.fitW = w; e.target.fit?.(); } }));
+  if (e.target.fitW !== w) { e.target.fitW = w; e.target.fitSig = ""; e.target.fit?.(); } }));
+const chipFit = new Map();   // pane path -> {gone: the roles its row last hid behind its +N}
+const chipHid = (path, role) => chipFit.get(path)?.gone.includes(role) ? " hidden" : "";
+const chipMore = (path, lit) => { const gone = chipFit.get(path)?.gone || [];
+  return `<b class="chip more${gone.some(lit) ? " on" : ""}" data-menu="chips:${path}"${gone.length ? `>+${gone.length}` : " hidden>"}</b>`; };
+const chipSig = (row, chips, more) => [row.fitW, more.hidden, more.textContent, more.classList.contains("on"),
+  ...chips.map(c => c.dataset.role + (c.classList.contains("on") ? "+" : "") + (c.hidden ? "h" : ""))].join();
 function fitChips(row, path, flip) {
   if (!row.fit) { row.fit = () => fitChips(row, path, flip); chipRows.observe(row); }
   const chips = [...row.querySelectorAll('.chip[data-role]:not([data-role=""])')], more = row.querySelector(".chip.more");
   if (!row.isConnected || !more) { chipRows.unobserve(row); return; }   // a row a redraw has replaced
-  chips.forEach(c => c.hidden = false); more.hidden = true;
+  if (row.fitW != null && row.fitSig && row.fitSig === chipSig(row, chips, more)) return;
+  fitRow(row, path, flip, chips, more);
+  chipFit.set(path, {gone: chips.filter(c => c.hidden).map(c => c.dataset.role)});
+  row.fitSig = chipSig(row, chips, more);
+}
+function fitRow(row, path, flip, chips, more) {
+  chips.forEach(c => c.hidden = false); more.hidden = true; more.textContent = ""; more.classList.remove("on");
   if (row.scrollWidth <= row.clientWidth) return;
   more.hidden = false;
   const gone = [];
