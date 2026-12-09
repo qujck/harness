@@ -49,6 +49,9 @@ so nobody hands it out. Only the lane command and the team page's Lanes pane (te
   team/work-queue.py lane add NAME ID ["title"] [--at N] [--note N]  (into the lane's order, at the end unless --at says; 1 is first)
   team/work-queue.py lane move ID --to NAME [--at N | --before K | --after K]   (to another lane; at the end unless said)
   team/work-queue.py lane reorder ID --at N | --before K | --after K            (its place within its lane)
+  team/work-queue.py lane order NAME --before L | --after L   (the lane's place among the lanes of its priority: the
+                                                       order the page shows and a free developer takes them in; Next
+                                                       and Later keep theirs)
   team/work-queue.py lane remove ID                    (out of its lane)
   team/work-queue.py lane hold ID "reason" | release ID        (held, which is parked: skipped until released, never
                                                        chased; park and unpark say the same)
@@ -846,6 +849,21 @@ def lane_change(q, sub, args):
         l["items"].remove(it)
         lane_place(l, it, o.get("at"), o.get("before"), o.get("after"))
         return f"{args[0]} at {l['items'].index(it) + 1} in {l['name']}"
+    if sub == "order":
+        need(1, "order NAME --before L | --after L")
+        o = options(args[1:], ("before", "after"))
+        if bool(o.get("before")) == bool(o.get("after")):
+            die(f"order needs one place: work-queue.py lane order {args[0]!r} --before or --after another lane")
+        l, other = lane_named(q, args[0]), lane_named(q, o.get("before") or o.get("after"))
+        if l is other:
+            die(f"{l['name']} cannot go before or after itself")
+        if l.get("fallback") or other.get("fallback"):
+            die(f"{(l if l.get('fallback') else other)['name']} keeps its place, after the other lanes")
+        if l["priority"] != other["priority"]:
+            die(f"{l['name']} is {l['priority']} priority and {other['name']} {other['priority']}: lanes go by priority first, so change {l['name']}'s priority to put it there")
+        q["lanes"].remove(l)
+        q["lanes"].insert(q["lanes"].index(other) + (1 if o.get("after") else 0), l)
+        return f"lane {l['name']} {'after' if o.get('after') else 'before'} {other['name']}"
     if sub == "remove":
         need(1, "remove ID")
         l, it = lane_ticket(q, args[0])

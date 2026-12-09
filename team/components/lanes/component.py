@@ -29,7 +29,7 @@ _cache = {"at": 0, "data": None}
 _lock = threading.Lock()
 TTL = 10
 EDITS = ("new", "edit", "assign", "unassign", "add", "move", "reorder", "hold", "release", "wait-owner", "unwait", "after",
-         "remove", "drop")
+         "remove", "drop", "order")
 STEP = {"code": "code review", "test": "test review"}
 
 

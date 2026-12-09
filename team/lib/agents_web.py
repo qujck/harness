@@ -12998,10 +12998,19 @@ function combinedUnseen(lines) {
 // that is running, else its chat's. It stays as it is while the thread is shown, so that nobody's speaking changes it
 // under a message being written.
 const combPick = {};   // pane + thread -> agent
+// whom this browser last sent to in each thread, and when: thread -> [agent, ms]. An agent's feed holds only its newest
+// lines, so after a long turn of tool calls the owner's last message to it there may not be in it.
+const combSent = JSON.parse(localStorage.getItem("combsent") || "{}");
+function combSentTo(th, name) {
+  if (!th || th === EVERY) return;
+  combSent[th] = [name, Date.now()];
+  localStorage.setItem("combsent", JSON.stringify(Object.fromEntries(Object.entries(combSent).sort((x, y) => y[1][1] - x[1][1]).slice(0, 300))));
+}
 function combTo(key, t, n, chosen) {
   const k = key + "\n" + t.name, can = x => x && chosen.includes(x) && S.agents.some(a => a.name === x && a.live);
   if (!can(combPick[k])) {
-    const wrote = combinedLines(chosen).filter(it => it.kind === "owner" && (it._in ?? it._thread ?? "") === t.name).pop()?._agent;
+    const line = combinedLines(chosen).filter(it => it.kind === "owner" && (it._in ?? it._thread ?? "") === t.name).pop(), sent = combSent[t.name];
+    const wrote = sent && can(sent[0]) && !(line && Date.parse(line.ts) > sent[1]) ? sent[0] : line?._agent;
     combPick[k] = [wrote, S.lead, t.asks[0]?.agent, ...t.agents, n.chat].find(can) || "";
   }
   return combPick[k];
@@ -15199,6 +15208,7 @@ async function say(name, input) {
     if (!r.ok) throw new Error(await r.text());
     if (echo) { echo.state = "sent"; echoed(name); setTimeout(() => { if ((echoes[name] || []).includes(echo)) { echo.state = "waiting"; echoed(name); } }, ECHO_WAIT); }
     if (text) logSent(name, text);
+    combSentTo(th, name);
     atts[name] = (atts[name] || []).filter(i => !sent.includes(i)); showAtt(name);
     flash(box(), "sent");
     chase(name, text);
@@ -16159,14 +16169,23 @@ function waitMenu(anchor, again, name) {
     : `<div class="mi off">Nobody is waiting on you now</div>`) + (note ? `<div class="sep"></div>${note}` : ""), false, again && name === undefined);
   menu.refresh = () => waitMenu(anchor, true);
   menu.querySelectorAll(".mi[data-question]").forEach(mi => mi.onclick = () => waitMenu(anchor, true, mi.dataset.question));
-  menu.querySelectorAll(".mi[data-open]").forEach(mi => mi.onclick = () => { menuOff(true); openDetail(mi.dataset.open); });
+  menu.querySelectorAll(".mi[data-open]").forEach(mi => mi.onclick = () => { menuOff(true); waitOpen(mi.dataset.open); });
   const ask = menu.querySelector(".mi[data-notify]");
   if (ask) ask.onclick = async () => { try { await Notification.requestPermission(); } catch (e) {} waitMenu(anchor, true); };
 }
 // One waiting agent from a flag that names it (the logo): its question in that menu when it has one with options, as
 // the Waiting badge shows it; else, with nothing to choose from, its conversation.
 function waitOn(anchor, name) {
-  if (openAsk(S.agents.find(a => a.name === name))) waitMenu(anchor, false, name); else openDetail(name);
+  if (openAsk(S.agents.find(a => a.name === name))) waitMenu(anchor, false, name); else waitOpen(name);
+}
+// A waiting agent's conversation, opened at the thread of what it waits on: the ticket its request names when that is
+// one of its threads, else the thread of its latest words to the owner
+function waitOpen(name) {
+  const a = S.agents.find(x => x.name === name);
+  const said = a ? threadItems(paneConv[name] || a.feed || [], name).filter(it => it.kind === "said" && !it.summary && !it._shadow) : [];
+  const named = stOf(a) === "wanted" && keysIn(a.wanted).find(k => said.some(it => it._thread === k));
+  if (named || said.length) thOpen(name, named || said.at(-1)._thread || "");
+  openDetail(name);
 }
 // One agent's question in that menu, with its options. A refresh draws it again only when it has changed, and never
 // while an answer is on its way, so a button is not replaced under the pointer.
@@ -16226,7 +16245,7 @@ function chatWith(path, name) {
   if (!n) return;
   const th = combOpen(COMB + path);
   getSelection().removeAllRanges();   // a redraw waits while text on the page is selected
-  if (th != null && name) { combPick[COMB + path + "\n" + th] = name; draw(); }
+  if (th != null && name) { combPick[COMB + path + "\n" + th] = name; combSentTo(th, name); draw(); }
   else { if (name) n.chat = name; else delete n.chat; saveLayout(l); draw(); }
   const box = name && $(`#main .pane[data-path="${path}"] .chat .say`);
   if (!box) return;
@@ -17011,7 +17030,7 @@ function phMixBox(el, d, t) {
   el.querySelector("textarea.say").dataset.re = re;
   const h = el.querySelector(".phmto");
   if (h.dataset.html !== head) { h.dataset.html = head; h.innerHTML = head; }
-  h.querySelector(".phmtosel").onchange = e => { if (t) combPick[PH_MIX + "\n" + t.name] = e.target.value; else phMixTo = e.target.value; phoneDraw(); };
+  h.querySelector(".phmtosel").onchange = e => { if (t) { combPick[PH_MIX + "\n" + t.name] = e.target.value; combSentTo(t.name, e.target.value); } else phMixTo = e.target.value; phoneDraw(); };
   const rs = h.querySelector(".phmresel"); if (rs) rs.onchange = e => { phMixRe = e.target.value; if (!phMixRe) phMixTo ??= to; phoneDraw(); };   // General keeps whom it was to
 }
 // The tab drawn: its list, its flat feed, or the thread open (phMixTh), full screen with no header or toolbar; a feed
