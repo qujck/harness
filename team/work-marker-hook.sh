@@ -26,6 +26,10 @@
 #   release | park <id>   (ledger-db.sh, feature-ticket.sh)             work-queue.py stop N               (ready again)
 #   ledger-db.sh hand-over <id> <to>                                    work-queue.py start N --who TO
 #   ledger-db.sh archive | merged | wont-do <id>                        work-queue.py done N               (done)
+# The command only says which ticket to look at; the ledger says what happened (`ref --bare`, `ticket-row`,
+# `ticket-owner`). A start needs the ticket in_progress and NAME's, a stop needs it not in_progress, a done needs it
+# archived or wont_do; a ticket the ledger has not got, or cannot answer for, changes nothing. A refused claim, a
+# self-test's fixture id and a claim quoted in an edit all look like claims (2026-12-10: five fixture ids in Now).
 # The queue failing changes nothing else, and says nothing.
 #
 # It writes through the tree's own scripts/ledger-db.sh, so the ledger checks who is asking (the session identity)
@@ -133,11 +137,30 @@ queue() {
   HARNESS_ENV_FILE="${HARNESS_ENV_FILE:-$top/harness.env}" timeout "$WORK_MARKER_TIMEOUT" "$run" "$wq" "$@" 2>/dev/null | head -1
 }
 
-# number <top> <id> -> the ticket's ledger number, as the lanes key it; the id as given when the ledger cannot say
+# ledger <top> <verb...> -> the ledger's answer, one line; nothing when it refuses or cannot say
+ledger() {
+  local top="$1" out; shift
+  out="$(cd "$top" && timeout "$WORK_MARKER_TIMEOUT" bash "${WORK_MARKER_LEDGER:-$top/scripts/ledger-db.sh}" "$@" 2>/dev/null)" || return 0
+  printf '%s' "${out%%$'\n'*}"
+}
+
+# number <top> <id> -> the ticket's ledger number, as the lanes key it; nothing for a ticket the ledger has not got
 number() {
-  local led="${WORK_MARKER_LEDGER:-$1/scripts/ledger-db.sh}" n=""
-  [[ "$2" =~ ^[1-9][0-9]*$ ]] || n="$(cd "$1" && timeout "$WORK_MARKER_TIMEOUT" bash "$led" ref --bare "$2" 2>/dev/null | head -1)"
-  [[ "$n" =~ ^[1-9][0-9]*$ ]] && printf '%s' "$n" || printf '%s' "$2"
+  local n; n="$(ledger "$1" ref --bare "$2")"
+  [[ "$n" =~ ^[1-9][0-9]*$ ]] && printf '%s' "$n"
+}
+
+# happened <top> <kind> <n> <name>: does the ledger agree the ticket is now started by name, stopped or done?
+happened() {
+  local st own; st="$(ledger "$1" ticket-row "$3")"
+  case "$2" in
+    start|pass) [[ "$st" == in_progress ]] || return 1
+                own="$(ledger "$1" ticket-owner "$3")"; own="${own%%$'\t'*}"; own="${own#owner:}"
+                [[ -n "$own" && "${own,,}" == "${4,,}" ]] ;;
+    stop)       [[ -n "$st" && "$st" != in_progress ]] ;;
+    done)       [[ "$st" == archived || "$st" == wont_do ]] ;;
+    *)          return 1 ;;
+  esac
 }
 
 run() {
@@ -174,7 +197,8 @@ run() {
     local who="${GIT_AUTHOR_NAME:-}" n to
     while read -r kind id to; do
       [[ "$kind" == start && ( "$role" != developer || -z "$who" ) ]] && continue   # a tester's claim is not the work
-      n="$(number "$top" "$id")"
+      n="$(number "$top" "$id")"; [[ -n "$n" ]] || continue
+      happened "$top" "$kind" "$n" "${to:-$who}" || continue
       case "$kind" in
         start) ans="$(queue "$top" start "$n" --who "$who")" && [[ -n "$ans" ]] && said+=("$n doing in the work queue") ;;
         stop)  ans="$(queue "$top" stop "$n")" && [[ -n "$ans" ]] && said+=("$n out of the work queue's Now") ;;
@@ -227,7 +251,20 @@ branch x_y-pt1"
   d="$(mktemp -d)"
   git -C "$d" init -q -b main && git -C "$d" -c user.name=t -c user.email=t@t commit -q --allow-empty -m 0
   mkdir -p "$d/scripts"
-  printf '#!/usr/bin/env bash\n[[ "$1" == ref ]] && { [[ "$3" == fix_a_thing ]] && echo 7001; exit; }\necho "$*" >> %q/calls\ncase "$2" in on|switch) echo "ok:on:$3" ;; off) echo "ok:off${3:+:$3}" ;; esac\n' "$d" > "$d/scripts/ledger-db.sh"
+  cat > "$d/scripts/ledger-db.sh" <<EOS
+#!/usr/bin/env bash
+row() { grep -E "^([^ ]+ )?\$1( |\$)" "$d/tickets" | head -1; }
+case "\$1" in
+  ref) r="\$(row "\$3")"; [[ -n "\$r" ]] || exit 1; cut -d' ' -f2 <<<"\$r"; exit ;;
+  ticket-row) r="\$(row "\$2")"; [[ -n "\$r" ]] || exit 1; cut -d' ' -f3 <<<"\$r"; exit ;;
+  ticket-owner) printf 'owner:%s\tstood-down-by:\n' "\$(row "\$2" | cut -d' ' -f4)"; exit ;;
+esac
+echo "\$*" >> "$d/calls"
+case "\$2" in on|switch) echo "ok:on:\$3" ;; off) echo "ok:off\${3:+:\$3}" ;; esac
+EOS
+  # what the ledger holds: <text id> <number> <status> <owner>
+  tickets() { printf '%s\n' "$@" > "$d/tickets"; }
+  tickets 'fix_a_thing 7001 in_progress Ada'
   # the work queue: a stand-in that records each change, never the real queue
   printf '#!/usr/bin/env bash\necho "$*" >> %q/queue\n[[ "$1" == done ]] || echo "$2: changed"\n' "$d" > "$d/wq.sh"
   export WORK_MARKER_QUEUE="$d/wq.sh"
@@ -287,15 +324,30 @@ done 7003"
   out="$(p 'bash scripts/feature-ticket.sh claim fix_a_thing' | GIT_AUTHOR_NAME=Ada bash "$HERE/work-marker-hook.sh" PostToolUse)"
   _t "a developer's claim puts its number in Now, theirs" "$(cat "$d/queue")" "start 7001 --who Ada"
   _t "  and tells them" "$(jq -r .hookSpecificOutput.additionalContext <<<"$out" | grep -o '7001 doing in the work queue')" "7001 doing in the work queue"
-  : > "$d/queue"
+  : > "$d/queue"; tickets 'fix_a_thing 7001 selected '
+  p 'bash scripts/feature-ticket.sh claim fix_a_thing' | GIT_AUTHOR_NAME=Ada bash "$HERE/work-marker-hook.sh" PostToolUse >/dev/null
+  tickets 'fix_a_thing 7001 in_progress Lisa'
+  p 'bash scripts/feature-ticket.sh claim 7001' | GIT_AUTHOR_NAME=Ada bash "$HERE/work-marker-hook.sh" PostToolUse >/dev/null
+  _t "  a claim the ledger refused does not, nor one on someone else's ticket" "$(cat "$d/queue")" ""
+  p 'bash scripts/feature-ticket.sh claim t_stale_claim' | GIT_AUTHOR_NAME=Ada bash "$HERE/work-marker-hook.sh" PostToolUse >/dev/null
+  p 'bash scripts/feature-ticket.sh claim 900001' | GIT_AUTHOR_NAME=Ada bash "$HERE/work-marker-hook.sh" PostToolUse >/dev/null
+  _t "  nor one on a ticket the ledger has not got: a self-test's fixture" "$(cat "$d/queue")" ""
+  tickets 'fix_a_thing 7001 in_progress Ada' 'fix_b_thing 7002 in_progress Lisa'
+  p 'grep -n "ledger-db.sh release 7001" x; grep -n "ledger-db.sh archive 7002" x' | GIT_AUTHOR_NAME=Ada bash "$HERE/work-marker-hook.sh" PostToolUse >/dev/null
+  _t "  a release or an archive only quoted changes nothing" "$(cat "$d/queue")" ""
   p 'bash scripts/feature-ticket.sh claim fix_a_thing' | GIT_AUTHOR_NAME=Boozer bash "$HERE/work-marker-hook.sh" PostToolUse >/dev/null
   _t "  anyone else's claim does not" "$(cat "$d/queue")" ""
+  tickets 'fix_a_thing 7001 selected ' 'fix_b_thing 7002 archived '
   p 'bash scripts/ledger-db.sh release fix_a_thing done; bash scripts/ledger-db.sh archive 7002 merged' | GIT_AUTHOR_NAME= bash "$HERE/work-marker-hook.sh" PostToolUse >/dev/null
   _t "a release takes it out of Now, an archive moves it to Done, whoever runs them" "$(cat "$d/queue")" "stop 7001
 done 7002"
   : > "$d/queue"
+  tickets 'fix_a_thing 7001 in_progress Lisa'
   p 'bash scripts/ledger-db.sh hand-over 7001 Lisa why' | GIT_AUTHOR_NAME=Ada bash "$HERE/work-marker-hook.sh" PostToolUse >/dev/null
   _t "a hand-over makes it the new holder's" "$(cat "$d/queue")" "start 7001 --who Lisa"
+  : > "$d/queue"; rm -f "$d/tickets"
+  p 'bash scripts/feature-ticket.sh claim 7001' | GIT_AUTHOR_NAME=Ada bash "$HERE/work-marker-hook.sh" PostToolUse >/dev/null
+  _t "a ledger that cannot answer changes nothing in the queue" "$(cat "$d/queue")" ""
   rm -f "$d/scripts/ledger-db.sh"
   out="$(p 'bash scripts/feature-ticket.sh claim fix_a_thing' | bash "$HERE/work-marker-hook.sh" PostToolUse)"; rc=$?
   _t "a tree with no ledger-db.sh is skipped, exit 0" "$rc:$out" "0:"
