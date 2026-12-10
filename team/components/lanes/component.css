@@ -367,4 +367,11 @@
 .wlph .wlphx{overflow-x:auto;padding:0 8px 12px}
 .wlph .wlphx .wlagrid{min-width:560px}
 .wlph .wlday{padding:4px 8px 12px}
+/* By day: a ticket is two lines, its key, last event and stage over its title; an event's words go under its time, kind and agent */
+.worklanes.wlph .wldt .wlar{flex-wrap:wrap;gap:3px 8px}
+.worklanes.wlph .wldt .wlar > span:not(.wldst){order:1;flex:0 0 100%}
+.worklanes.wlph .wldt .wldsum{margin-left:0}
+.worklanes.wlph .wldt .wldst{width:auto;margin-left:auto}
+.worklanes.wlph .wlde{grid-template-columns:auto auto minmax(0,1fr);gap:4px 8px;padding:4px 10px}
+.worklanes.wlph .wlde .wldtx{grid-column:1/-1}
 .worklanes .wladding{margin:4px 0 2px;padding:6px 8px;border:1px dashed var(--amber);border-radius:6px;color:var(--mute);font-size:.9em}

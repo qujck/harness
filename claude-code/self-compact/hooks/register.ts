@@ -1,13 +1,15 @@
 import type { EngineInterface, Register } from 'claude-code'
-import { compactedText, compactWindowOf, configPath, guard, hardAtOf, nudgeDue, nudgeText, parseCompactAfter, parseRequest, peopleFileOf, pronounsLine, requestPath, rosterPathOf, statusText, type Window } from './compact.ts'
+import { compactedText, compactWindowOf, configPath, guard, hardAtOf, nudgeDue, nudgeText, parseCompactAfter, parseRequest, peopleFileOf, pronounsLine, requestPath, rosterPathOf, softPoint, statusText, type Window } from './compact.ts'
 
-// Store keys, per session: the token count at the last nudge (re-armed when the count drops under it),
-// the mtime of the last request file acted on (a file is acted on once; the agent may write it again),
-// and the last guard warning and config refusal logged (each is logged once, not every turn).
+// Store keys. One store serves every session on the machine, so each is kept under this session's id (`own`): the
+// token count at the last nudge (dropped once the count is under the soft point), the mtime of the last request file
+// acted on (a file is acted on once; the agent may write it again), and the last guard warning and config refusal
+// logged (each is logged once, not every turn).
 const NUDGED_AT = 'nudgedAtTokens'
 const HANDLED_MTIME = 'handledRequestMtimeMs'
 const WARNED = 'guardWarningLogged'
 const REFUSED = 'configRefusalLogged'
+const own = async ($: EngineInterface, key: string) => `${key}:${await $.session.id()}`
 
 async function envOf($: EngineInterface) {
   return {
@@ -32,7 +34,8 @@ async function compactAfterOf($: EngineInterface): Promise<number | undefined> {
   const parsed = parseCompactAfter(await $.fs.read(path), await $.env.get('GIT_AUTHOR_NAME'))
   if ('refuse' in parsed) {
     const line = `${path} ignored — ${parsed.refuse}`
-    if ((await $.store.get(REFUSED)) !== line) { await $.store.set(REFUSED, line); $.ui.log(line) }
+    const key = await own($, REFUSED)
+    if ((await $.store.get(key)) !== line) { await $.store.set(key, line); $.ui.log(line) }
     return undefined
   }
   return parsed.compactAfter
@@ -78,9 +81,11 @@ async function pronounsOf($: EngineInterface): Promise<string> {
 async function actOnRequest($: EngineInterface, path: string): Promise<boolean> {
   if (!(await $.fs.exists(path))) return false
   const { mtimeMs } = await $.fs.stat(path)
-  const handled = await $.store.get(HANDLED_MTIME)
+  // a session with no mtime of its own goes by the bare key, the last request handled before they were kept by session
+  const key = await own($, HANDLED_MTIME)
+  const handled = (await $.store.get(key)) ?? (await $.store.get(HANDLED_MTIME))
   if (typeof handled === 'number' && mtimeMs <= handled) return false
-  await $.store.set(HANDLED_MTIME, mtimeMs)
+  await $.store.set(key, mtimeMs)
   const parsed = parseRequest(await $.fs.read(path))
   if ('refuse' in parsed) {
     $.ui.log(`${path} ignored — ${parsed.refuse}`)
@@ -109,13 +114,14 @@ async function reportAndNudge($: EngineInterface): Promise<void> {
   if (!w) return
   $.ui.status(statusText(w))
   const { warning } = guard(w)
-  if (warning && (await $.store.get(WARNED)) !== warning) { await $.store.set(WARNED, warning); $.ui.log(warning) }
-  if (!warning && (await $.store.get(WARNED)) !== undefined) await $.store.delete(WARNED)
-  const nudgedAt = await $.store.get(NUDGED_AT)
+  const warnedKey = await own($, WARNED), nudgedKey = await own($, NUDGED_AT)
+  if (warning && (await $.store.get(warnedKey)) !== warning) { await $.store.set(warnedKey, warning); $.ui.log(warning) }
+  if (!warning && (await $.store.get(warnedKey)) !== undefined) await $.store.delete(warnedKey)
+  const nudgedAt = await $.store.get(nudgedKey)
   const prior = typeof nudgedAt === 'number' ? nudgedAt : undefined
-  if (prior !== undefined && w.tokens < prior) await $.store.delete(NUDGED_AT)
+  if (prior !== undefined && w.tokens < softPoint(w)) await $.store.delete(nudgedKey)
   if (!nudgeDue(w, prior)) return
-  await $.store.set(NUDGED_AT, w.tokens)
+  await $.store.set(nudgedKey, w.tokens)
   await $.prompt.submit({ text: nudgeText(w, `${$.plugin.root}/compact-me.sh`) })
 }
 
