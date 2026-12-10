@@ -20,6 +20,8 @@ type World = {
   /** A roster file the session can read: its path and text. */
   roster?: { path: string; text: string }
   store: Record<string, unknown>
+  /** The session whose turn it is; SID unless a test says otherwise. */
+  sid?: string
 }
 
 type Seen = { sent: string[]; compacted: object[]; logged: string[]; status: string[] }
@@ -36,10 +38,10 @@ type Stage = {
 // Every event the mod uses is answered here, once; the engine's own `turn.complete` beneath the
 // plugin answers `{ text }` as core does.
 function stage(on: On, w: World, seen: Seen, opts: Stage = {}) {
-  const path = opts.path ?? HOME_PATH
+  const path = () => opts.path ?? HOME_PATH.replace(SID, w.sid ?? SID)
   mock.env(on, opts.vars ?? { HOME: '/home/me' })
   on('turn.complete', ($, e) => ({ text: e.answer }))
-  on('session.id', () => v(SID))
+  on('session.id', () => v(w.sid ?? SID))
   on('session.usage', () => {
     const b = w.breakdown
     const breakdown = b && {
@@ -49,15 +51,15 @@ function stage(on: On, w: World, seen: Seen, opts: Stage = {}) {
     return v({ startedAt: 0, context: { tokens: w.tokens, window: w.window ?? 1_000_000, breakdown }, rateLimits: [] })
   })
   on('settings.read', () => v(w.settings ?? { autoCompactWindow: 250_000 }))
-  on('fs.exists', ($, e) => v((e.path === path && w.request !== undefined) || (e.path === CONFIG_PATH && w.config !== undefined) || (w.roster !== undefined && e.path === w.roster.path)))
+  on('fs.exists', ($, e) => v((e.path === path() && w.request !== undefined) || (e.path === CONFIG_PATH && w.config !== undefined) || (w.roster !== undefined && e.path === w.roster.path)))
   on('fs.stat', ($, e) => {
-    if (e.path !== path || !w.request) throw new Error(`ENOENT: ${e.path}`)
+    if (e.path !== path() || !w.request) throw new Error(`ENOENT: ${e.path}`)
     return v({ kind: 'file', size: w.request.text.length, mtimeMs: w.request.mtimeMs, isLink: false })
   })
   on('fs.read', ($, e) => {
     if (e.path === CONFIG_PATH && w.config !== undefined) return v(w.config)
     if (w.roster && e.path === w.roster.path) return v(w.roster.text)
-    if (e.path !== path || !w.request) throw new Error(`ENOENT: ${e.path}`)
+    if (e.path !== path() || !w.request) throw new Error(`ENOENT: ${e.path}`)
     return v(w.request.text)
   })
   on('store.get', ($, e) => v(w.store[e.key]))
@@ -108,6 +110,45 @@ test('with no COMPACT_AFTER, at 20% of the room ONE nudge goes out, naming the s
   await turn($ as never)
   await turn($ as never)
   expect(s.sent.length).toBe(1)
+  expect(s.compacted).toEqual([])
+})
+
+test('a count that dips but stays past the soft point does not nudge again', async ($, on) => {
+  const s = seen(); const w: World = { tokens: 215_000, store: {} }
+  stage(on, w, s)
+  await turn($ as never)
+  w.tokens = 212_000
+  await turn($ as never)
+  w.tokens = 214_000
+  await turn($ as never)
+  expect(s.sent.length).toBe(1)
+})
+
+test('sessions share one store and keep their own nudge and request: another session\'s turns neither repeat nor silence them', async ($, on) => {
+  const s = seen(); const w: World = { tokens: 205_000, store: {} }
+  stage(on, w, s)
+  await turn($ as never)
+  expect(s.sent.length).toBe(1)
+  w.sid = 'another-session'; w.tokens = 60_000      // another agent, well under its own soft point
+  await turn($ as never)
+  w.sid = SID; w.tokens = 208_000
+  await turn($ as never)
+  expect(s.sent.length).toBe(1)
+  w.sid = 'another-session'; w.tokens = 210_000     // it fills too, and has its own nudge
+  await turn($ as never)
+  expect(s.sent.length).toBe(2)
+  w.request = { text: '{"waiting":true}', mtimeMs: 2000 }
+  await turn($ as never)
+  expect(s.compacted.length).toBe(1)
+  w.sid = SID; w.request = { text: '{"waiting":true}', mtimeMs: 1000 }   // asked first, its turn ended second
+  await turn($ as never)
+  expect(s.compacted.length).toBe(2)
+})
+
+test('a request handled before the mtimes were kept by session is not acted on again', async ($, on) => {
+  const s = seen(); const w: World = { tokens: 60_000, store: { handledRequestMtimeMs: 1000 }, request: { text: '{"waiting":true}', mtimeMs: 1000 } }
+  stage(on, w, s)
+  await turn($ as never)
   expect(s.compacted).toEqual([])
 })
 

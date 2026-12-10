@@ -136,7 +136,7 @@ export function softPoint(w: Window): number {
 // the count was last under it (one nudge per fill; a compaction drops the count and re-arms it).
 export function nudgeDue(w: Window, nudgedAtTokens: number | undefined): boolean {
   if (w.tokens < softPoint(w)) return false
-  return nudgedAtTokens === undefined || w.tokens < nudgedAtTokens
+  return nudgedAtTokens === undefined
 }
 
 const n = (x: number) => Math.round(x).toLocaleString('en-GB')
