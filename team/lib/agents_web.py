@@ -16230,10 +16230,10 @@ function waitMenu(anchor, again, name) {
   const rows = prompts.map(a => `<div class="mi wmi" ${openAsk(a) ? "data-question" : "data-open"}="${esc(a.name)}">${face(a, "")}` +
       `<span class="wtxt"><b>${esc(shown(a.name))} · a prompt is open in its pane</b><span>${esc(waitLine(a))}</span></span><span class="wago">${ago(a.held)}</span></div>`)
     .concat(asks.map(({a, t, at}) => { const q = t.ask._askText || t.ask.text;
-      // the question itself and its quick answers, as its thread's Open ask box has them; its name opens the thread
-      return `<div class="mi wmi wask" data-th="${esc(t.name)}">${face(a, "")}<span class="wtxt"><b data-thask="${esc(a.name)}" data-th="${esc(t.name)}" title="Open the thread">${esc(shown(a.name))} · ${esc(t.key || t.name || "General")}</b>` +
+      // the question itself and its quick answers, as its thread's Open ask box has them; Open conversation, or a click anywhere else on the row, opens the thread
+      return `<div class="mi wmi wask" data-thask="${esc(a.name)}" data-th="${esc(t.name)}">${face(a, "")}<span class="wtxt"><b>${esc(shown(a.name))} · ${esc(t.key || t.name || "General")}</b>` +
         `<span>${inline(thAskLine(q))}</span></span><span class="wago">${thAgo(at)}</span><div class="phqa dqa">${(thYesNo(q) ? [["Yes", "Yes"], ["No", "No"], ["Why?", "Ask why"]] : [["", "Reply"]])
-        .map(([w, l]) => `<button data-mqa="${w}" data-agent="${esc(a.name)}" data-th="${esc(t.name)}">${l}</button>`).join("")}</div></div>`; }));
+        .map(([w, l]) => `<button data-mqa="${w}" data-agent="${esc(a.name)}" data-th="${esc(t.name)}">${l}</button>`).join("")}<button>Open conversation</button></div></div>`; }));
   menuAt(anchor, "waiting", `<div class="hd"><div>Waiting on you</div></div>` + (rows.length ? rows.join("")
     : `<div class="mi off">Nobody is waiting on you now</div>`) + (note ? `<div class="sep"></div>${note}` : ""), false, again && name === undefined);
   menu.refresh = () => waitMenu(anchor, true);
