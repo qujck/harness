@@ -151,6 +151,15 @@ typed(q, "echo during-$((2+2))\r"); time.sleep(.7)
 aw.term_agents_start(); t = aw._term_agents["shell2"]; time.sleep(4)
 ok("a place to go on from again", bool(t.mark))
 ok("a restart keeps the command shown, and its thread", aw.term_agents()["shell2"], {"agent": "Bob", "label": "Two", "text": "ls", "n": 4, "thread": "MS-180"})
+def submit(**body):
+    import io, types
+    raw = json.dumps(body).encode()
+    aw.Handler.terminal(types.SimpleNamespace(headers={"Content-Length": str(len(raw))}, rfile=io.BytesIO(raw), send=lambda *a: None), "shell2", "submitted")
+submit(n=3, cmd=""); ok("a command of the owner's own leaves the agent's ask open", (aw.seen_marks()["thclear"], aw.term_agents()["shell2"]["text"]), ({}, "ls"))
+submit(n=4, cmd=""); ok("the agent's command submitted marks its ask in that thread dealt with", (list(aw.seen_marks()["thclear"]["Bob"]), aw.seen_marks()["thclear"]["Bob"]["MS-180"] > "2026-11-30T10"), (["MS-180"], True))
+aw.join_threads("Billing block", "MS-181", "2026-11-30T10:00:00Z"); t.suggest = "ls"; t.n = 5; t.thread = "Billing block"
+submit(n=5, cmd=""); ok("  in the ticket's thread, for one joined to it", sorted(aw.seen_marks()["thclear"]["Bob"]), ["MS-180", "MS-181"])
+t.thread = "MS-180"
 n = len(told); aw.term_finished("shell2"); time.sleep(.4)
 ok("the owner's Finished comes under the command's thread", told[-1][1], '[team page, not the owner] Re MS-180: The owner says the command in their terminal "Two" has finished.')
 ok("  and the page files it there", aw.user_items(told[-1][1])[0], {"kind": "event", "who": "terminal", "text": 'The owner says the command in their terminal "Two" has finished.', "thread": "MS-180"})

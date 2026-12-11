@@ -22,7 +22,7 @@ page = next(v for v in vars(aw).values() if isinstance(v, str) and "function thr
 def part(start, end):
     i = page.index(start)
     return page[i:page.index(end, i) + len(end)]
-js = "\n".join(["const S = {owner: 'Ann'}, ppAgent = () => null, earlier = {}, thCleared = {};",
+js = "\n".join(["const S = {owner: 'Ann', joins: JSON.parse(process.env.JOINS || '{}')}, ppAgent = () => null, earlier = {}, thCleared = JSON.parse(process.env.CLEARED || '{}');", part("function thDealtAt(", "}\n"),
                 part("const THREAD_TAG =", "\n  return out;\n}\n"),
                 part("const THREAD_WITHDRAWN =", "\n"), part("function thWaitsOnOwner(", "\n}\n"), part("function thAskLine(", "\n}\n"),
                 'console.log(JSON.stringify(threadItems(JSON.parse(require("fs").readFileSync(0, "utf8")), "Lead")))'])
@@ -40,13 +40,16 @@ summary = lambda text: line(type="user", isCompactSummary=True, message={"conten
 PLAIN, TAGGED = "This session is being continued from a previous conversation.", "<artifact-content-authored-by-others/>\nThis session is being continued"
 COMMAND = "<command-name>/compact</command-name><command-args></command-args>"
 
-def threads(*lines):
+def threaded(*lines, cleared={}):
     items = []
     aw.parse_into(list(lines), items, [])
-    r = subprocess.run(["node", os.path.join(T, "t.js")], input=json.dumps(items), capture_output=True, text=True)
+    r = subprocess.run(["node", os.path.join(T, "t.js")], input=json.dumps(items), capture_output=True, text=True,
+                       env={**os.environ, "JOINS": json.dumps(aw.joined()), "CLEARED": json.dumps(cleared)})
     if r.returncode:
         sys.exit("node failed: " + r.stderr)
-    return [(it["kind"] if it["kind"] != "event" else it["who"], it.get("_thread", "")) for it in json.loads(r.stdout)]
+    return json.loads(r.stdout)
+def threads(*lines):
+    return [(it["kind"] if it["kind"] != "event" else it["who"], it.get("_thread", "")) for it in threaded(*lines)]
 
 fails = 0
 def expect(what, got, want):
@@ -96,6 +99,32 @@ expect("  nor one in a code block never closed",
        threads(said("[AB-1] first\n```\nline one\n[AB-2] in the block")), [("said", "AB-1")])
 expect("  and a tag after the block still opens its thread",
        threads(said("[AB-1] first\n```\nline one\n```\n\n[AB-2] after")), [("said", "AB-1"), ("said", "AB-2")])
+# joined threads: a conversation that became a ticket is the ticket's thread from its first line
+talk = [owner("Re Billing block: why?"), said("[Billing block] looking"), said("[Billing block · ask] Shall I raise it?"), owner("Re Billing block: yes"),
+        said("[AB-7 · was Billing block · ask] Raised. Start it?"), owner("Re billing block: go"), said("[AB-7] started")]
+got = threaded(*talk)
+expect("a ticket's message naming the thread it was joins the two, from the first line", [it.get("_thread") for it in got], ["AB-7"] * 7)
+expect("  its tag is not shown, and its ask is an ask", (got[4]["text"], got[4].get("_ask")), ("Raised. Start it?", True))
+expect("  each line keeps the name it was written under", [it.get("_was") for it in got],
+       ["Billing block"] * 4 + [None, "billing block", None])
+expect("  in a message's later paragraph too", (threads(said("[Other] done\n\n[AB-8 · was Second thing] raised"), said("[Second thing] more")), aw.joined()["second thing"]["to"]),
+       ([("said", "Other"), ("said", "AB-8"), ("said", "AB-8")], "AB-8"))
+ask = said("[Billing block · ask] Pay it?")
+at = json.loads(ask)["timestamp"]
+expect("an ask dealt with under the old name stays dealt with: asked after that, it is a new one",
+       [len(it["_asked"]) for it in threaded(ask, said("[Billing block · ask] Pay it?"), cleared={"Lead": {"Billing block": at}})], [1, 1])
+aw.join_threads("Billing block", "", "2026-11-16T00:00:00Z")
+expect("one the owner took out again stays out when the transcript is read again", [it.get("_thread") for it in threaded(*talk)],
+       ["Billing block"] * 4 + ["AB-7", "billing block", "AB-7"])
+aw.join_threads("Billing block", "AB-9", "2026-11-17T00:00:00Z")
+expect("  and can be joined to another ticket", aw.joined()["billing block"], {"from": "Billing block", "to": "AB-9"})
+threaded(said("[#12 · was Ledger talk] raised"))
+expect("  or to a ledger ticket's number", aw.joined()["ledger talk"]["to"], "#12")
+for what, text in (("in a code block", "```\n[AB-7 · was Fenced] x\n```"), ("mid-line", "write [AB-7 · was Inline] first"),
+                   ("of General", "[AB-7 · was General] x"), ("of another ticket", "[AB-7 · was AB-6] x"), ("to no ticket", "[Budget · was Plain] x")):
+    had = aw.joined(); threaded(said(text))
+    expect(f"no join is made {what}", aw.joined(), had)
+
 # a Work card's conversation (wkCardThread): the lines naming its ticket, but not those filed under another ticket's thread
 card_js = "\n".join(["const S = {owner: 'Ann', agents: [{name: 'Bruce'}]}, ppAgent = n => n === 'Dan' ? {role: 'dev', ticket: 'AB-2', tickets: [['2026-11-15T09:00:00Z', 'AB-2']]} : null,",
                       "  earlier = {}, thCleared = {}, paneConv = {}, wkData = () => ({tickets: [], history: []}), wkTicketPrs = () => [];",

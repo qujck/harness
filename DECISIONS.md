@@ -714,3 +714,12 @@ scripts' contracts and the page's side.
   later; Stop notes only who is still running, so the next Start brought back four agents of fifteen. The script posts the
   page's own Stop, so there is one way to stop the team however it is asked for. A Stop pressed again before the next Start
   now adds to who was running instead of starting the note afresh.
+
+- **2026-12-11 — a conversation that becomes a ticket is one thread.** The owner: "when a thread moves from a conversation to
+  a ticket we end up with 2 threads". An agent's tag `[#12 · was Billing block]`, or the thread's menu, joins the first to the
+  ticket's. The joins are a list beside the page's other state (`thread-joins.json`), not an edit of any message, so
+  one can be taken out again, and the latest word stands when a transcript is read again. A join is by name, whoever wrote
+  in the thread, as the Combined view has always shown it. Only a ticket can be joined to, so joins never chain.
+- **2026-12-11 — sending an agent's command marks its ask dealt with; the To menu moves the draft.** The owner asked for
+  both. Only a command shown with `agent-terminal suggest --thread` counts, so one of the owner's own closes nothing. Reply
+  on another agent's line leaves the draft where it is: it starts a message, and the To menu redirects one.
