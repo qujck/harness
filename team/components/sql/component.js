@@ -33,7 +33,7 @@ function sqlNew(id) {
   const el = document.createElement("div");
   el.className = "sqlin";
   el.innerHTML = `<div class="sqltop"><button class="sqlicon sqltell">${SH_TELL}</button><button class="sqlicon sqlattach">${MENU_ICON.owner}</button></div><div class="sqloffers"></div>
-    <section class="sqlbox sqlask"><div class="sqlhd"><b>Query</b><span class="sqlnote"></span><button class="sqlpick sqlclear"></button><button class="sqlpick sqlrecent" title="Statements run lately">Recent${MENU_ICON.down}</button></div>
+    <section class="sqlbox sqlask"><div class="sqlhd"><b>Query</b><span class="sqlnote"></span><button class="sqlpick sqlclear"></button><button class="sqlpick sqlreset" title="Put the panel back as it opens: the box, the rows, the server and database, the row limit and the line between them. A query still running is no longer waited for">Reset</button><button class="sqlpick sqlrecent" title="Statements run lately">Recent${MENU_ICON.down}</button></div>
       <div class="sqltextbox"><div class="sqlback" aria-hidden="true"><div></div></div><textarea class="sqltext" rows="5" spellcheck="false" autocomplete="off" autocapitalize="off" writingsuggestions="false" data-gramm="false" placeholder="select …" aria-label="SQL statement"></textarea></div>
       <div class="sqlsure" role="alertdialog" aria-label="Use this live server?" hidden><span></span><button class="sqlpick sqlno"></button><button class="sqlpick sqlyes"></button></div>
       <div class="sqlft"><button class="sqlpick sqlconn" title="The server it runs on"></button><button class="sqlpick sqldb" title="The database its table names are in"></button><span class="seg sqllimit" title="The most rows to fetch">${[100, 500, 2000, 10000].map(n => `<b data-n="${n}">${n.toLocaleString("en-GB")}</b>`).join("")}</span><i>rows at most</i>
@@ -77,15 +77,24 @@ function sqlNew(id) {
   split.ondblclick = () => { high(null); save(); };
   split.onkeydown = e => { const by = {ArrowUp: -20, ArrowDown: 20}[e.key]; if (by) { e.preventDefault(); e.stopPropagation(); high($1(".sqltext").offsetHeight + by); save(); } };
   if (p.high) $1(".sqltext").style.height = p.high + "px";
-  // empties the box and the rows; for ten seconds the same button puts them back
+  // empties the box and the rows, or with `all` puts the whole panel back as it opens (an attached agent and the
+  // statements run lately stay); for ten seconds Clear is Undo, which puts it all back
+  const empty = all => {
+    const held = p.cleared && !p.sql.trim() && !p.got ? p.cleared : p, kept = Object.fromEntries(["sql", "got", "sort", "dir", "find"].map(k => [k, held[k]]));   // a reset straight after a clear: both are undone
+    clearTimeout(p.clearOff); p.cleared = {...kept, ...(all ? {conn: p.conn, dbs: p.dbs, limit: p.limit, high: p.high, put: p.put} : {})}; p.clearOff = setTimeout(() => { p.cleared = null; sqlButtons(p); }, 10000);
+    Object.assign(p, {sql: "", got: null, sort: null, dir: 1, find: "", top: 0, left: 0});
+    if (all) Object.assign(p, {conn: "", dbs: {}, limit: 500, high: 0, put: {}, sure: null, safe: null, busy: 0, turn: (p.turn || 0) + 1});
+  };
+  const shown = () => {
+    const ta = $1(".sqltext"), err = $1(".sqlerr"); ta.value = p.sql; ta.style.height = p.high ? p.high + "px" : ""; err.hidden = true; err.textContent = ""; $1(".sqlfind").value = p.find;
+    sqlFill(p); save(); sqlSuggestOff(); sqlTable(p); sqlHoldSoon(p); ta.focus();
+  };
+  $1(".sqlreset").onclick = () => { empty(true); shown(); };
   $1(".sqlclear").onclick = () => {
-    const ta = $1(".sqltext"), err = $1(".sqlerr"), was = p.cleared; clearTimeout(p.clearOff); p.cleared = null;
-    if (was) { const since = p.sql.trim(); Object.assign(p, was); ta.value = p.sql = was.sql + (since ? (was.sql.trim().endsWith(";") || !was.sql.trim() ? "" : ";") + "\n\n" + since : ""); }   // what was typed since goes under it
-    else {
-      p.cleared = {sql: p.sql, got: p.got, sort: p.sort, dir: p.dir, find: p.find}; p.clearOff = setTimeout(() => { p.cleared = null; sqlButtons(p); }, 10000);
-      Object.assign(p, {sql: "", got: null, sort: null, dir: 1, find: "", top: 0, left: 0}); ta.value = ""; if (!p.high) ta.style.height = "";
-    }
-    err.hidden = true; err.textContent = ""; $1(".sqlfind").value = p.find; save(); sqlSuggestOff(); sqlTable(p); sqlHoldSoon(p); sqlButtons(p); ta.focus();
+    const was = p.cleared;
+    if (!was) empty(false);
+    else { const since = p.sql.trim(); clearTimeout(p.clearOff); p.cleared = null; Object.assign(p, was); p.sql = was.sql + (since ? (was.sql.trim().endsWith(";") || !was.sql.trim() ? "" : ";") + "\n\n" + since : ""); }   // what was typed since goes under it
+    shown();
   };
   $1(".sqlattach").onclick = e => sqlAttachMenu(p, e.currentTarget);
   $1(".sqltell").onclick = async e => {
@@ -257,7 +266,7 @@ function sqlButtons(p) {
   const asks = sqlAsks(p), back = sqlDb(sqlSafe(p)), sure = $1(".sqlsure");
   if (sure.hidden === asks) sure.hidden = !asks;
   if (asks) {
-    const say = `${c.name} is a live production server. Are you sure you want to use it?${c.private ? " No agent reads what you run there." : ""}`;
+    const say = `${c.name} is a live production server. Are you sure you want to use it?`;
     if (sure.firstChild.textContent !== say) sure.firstChild.textContent = say;
     $1(".sqlyes").textContent = `Use ${c.name}`; $1(".sqlno").textContent = back && back.id !== c.id ? `Go back to ${back.name}` : ""; $1(".sqlno").hidden = !back || back.id === c.id;
   }
@@ -273,6 +282,7 @@ async function sqlRun(p) {
   if (p.busy || !p.sql.trim() || !sqlDb(p.conn)) return;
   if (sqlAsks(p)) { sqlButtons(p); return p.el.querySelector(".sqlyes").focus(); }
   const {sql, from} = sqlToRun(p), conn = p.conn, db = sqlDbOf(p);
+  const turn = p.turn = (p.turn || 0) + 1;
   p.busy = Date.now(); sqlButtons(p);
   const clock = setInterval(() => sqlButtons(p), 1000);
   let got;
@@ -280,7 +290,9 @@ async function sqlRun(p) {
     const r = await sqlPost("run", {connection: conn, database: db, sql, limit: p.limit, timeout: SQL_SECONDS, pane: p.id, ...(from ? {from} : {})});
     got = r.ok ? await r.json() : {error: (await r.text()).trim() || `the page answered ${r.status}`};
   } catch (e) { got = {error: "the team page's server did not answer"}; }
-  clearInterval(clock); p.busy = 0; p.used = Date.now(); 
+  clearInterval(clock);
+  if (p.turn !== turn) return;   // the panel was reset meanwhile
+  p.busy = 0; p.used = Date.now();
   sqlKeep("sqlrecent", [{conn, db, sql}, ...sqlRead("sqlrecent", []).filter(r => r.conn !== conn || r.sql !== sql || (r.db || "") !== db)].slice(0, SQL_RECENT));
   const err = p.el.querySelector(".sqlerr");
   const missed = Object.entries(got.failed || {}).map(([d, why]) => `${d} did not answer: ${why}`).join("\n");   // of many databases, some
@@ -420,8 +432,8 @@ function sqlAcDraw() {
   el.querySelector(".on")?.scrollIntoView({block: "nearest"});
 }
 function sqlTake() {
-  const {p, got, at} = sqlAc, o = got.hits[at], ta = p.el.querySelector(".sqltext"), own = ["word", "call"].includes(o.kind), pg = sqlDb(p.conn)?.kind === "postgres";   // Postgres keeps a name's capitals only in double quotes
-  const text = own ? got.upper ? o.text.toUpperCase() : o.text : (pg ? /^[a-z_][a-z0-9_]*$/ : /^[A-Za-z_][\w$]*$/).test(o.text) && !SQL_WORDS.includes(o.text.toLowerCase()) ? o.text : pg ? `"${o.text}"` : "`" + o.text + "`";
+  const {p, got, at} = sqlAc, o = got.hits[at], ta = p.el.querySelector(".sqltext"), own = ["word", "call"].includes(o.kind);
+  const text = own ? got.upper ? o.text.toUpperCase() : o.text : /^[A-Za-z_][\w$]*$/.test(o.text) && !SQL_WORDS.includes(o.text.toLowerCase()) ? o.text : "`" + o.text + "`";
   const tail = o.tail && ta.value[ta.selectionStart] !== o.tail ? o.tail : "";
   sqlSuggestOff(); ta.focus(); ta.setSelectionRange(got.from, ta.selectionStart);
   if (!document.execCommand("insertText", false, text + tail)) { ta.setRangeText(text + tail, got.from, ta.selectionEnd, "end"); ta.dispatchEvent(new Event("input")); }   // typed, so Ctrl+Z takes it back
