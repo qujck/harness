@@ -11,7 +11,8 @@
 #
 # WHO IS DUE is fixed at the first call: each active developer or tester on the roster whose running tmux session
 # (agent-spawn.sh's) carries HARNESS_TICKET=<id>. The list is kept in <state>/<id> (AGENT_BENCH_DUE_DIR, default
-# ~/.local/state/<project>/bench-due), so a later pass benches the same people even after their sessions change.
+# ~/.local/state/<project>/bench-due). One whose session has since ended, or is now on another ticket, has left <id>
+# and is dropped: it was benched already, and benching the name now would stop its next ticket's session.
 #
 # A PASS does nothing until `ledger-db.sh ticket-row <id>` reads archived, wont_do or passing (what
 # feature-ticket.sh release accepts), then runs team/agent-bench.sh on each one still due: a developer with --lane while
@@ -52,15 +53,19 @@ HOURS="${AGENT_BENCH_DUE_HOURS:-4}"
 # PURE: is this a ticket status the ticket is finished at? $1 -> 0 | 1
 due_done_status() { case "${1-}" in archived|wont_do|passing) return 0 ;; *) return 1 ;; esac; }
 
+# Is <name>'s running session on ticket <id>? Its tmux session is up and carries HARNESS_TICKET=<id>.
+due_on() { # <name> <id>
+  local s; s="$(agent_tmux_session "$1")"
+  tmux has-session -t "=$s" 2>/dev/null || return 1
+  [[ "$(tmux show-environment -t "=$s" HARNESS_TICKET 2>/dev/null)" == "HARNESS_TICKET=$2" ]]
+}
+
 # The active developers and testers whose running session carries HARNESS_TICKET=<id>, one name per line.
 due_holders() { # <id>
-  local n r s v
+  local n r
   while IFS=$'\t' read -r n r; do
     [[ "$r" == developer || "$r" == tester ]] || continue
-    s="$(agent_tmux_session "$n")"
-    tmux has-session -t "=$s" 2>/dev/null || continue
-    v="$(tmux show-environment -t "=$s" HARNESS_TICKET 2>/dev/null)" || continue
-    [[ "$v" == "HARNESS_TICKET=$1" ]] && printf '%s\n' "$n"
+    due_on "$n" "$1" && printf '%s\n' "$n"
   done < <(_roster_json | roster_active)
   return 0
 }
@@ -83,6 +88,7 @@ due_pass() { # <id>
   fi
   while IFS= read -r n; do
     [[ -n "$n" ]] || continue
+    due_on "$n" "$id" || { echo "agent-bench-due: $n is no longer on $id, so is not due"; continue; }
     next=()
     if [[ "$(roster_lookup_role "$n")" == developer ]]; then
       if due_lanes_on; then next=(--lane); else next=(--stay "$id is $st; lanes are off, so no next ticket was started"); fi
@@ -160,6 +166,11 @@ EOF
   : > "$T/bench.args"; printf 'Ada\n' > "$T/state/feat_x"
   out="$(AGENT_LANES=1 run feat_x --check)"; rc=$?
   _t "lanes on: a developer is benched with --lane" "$rc|$(cat "$T/bench.args")" "0|Ada --lane"
+  : > "$T/bench.args"; printf 'Ada\nBen\nTess\n' > "$T/state/feat_x"; sed -i.bak /Tess/d "$T/tmux.sessions"
+  out="$(run feat_x --check)"; rc=$?
+  _t "one now on another ticket, and one with no session, are dropped, not benched" "$rc|$(cut -d' ' -f1 "$T/bench.args")" "0|Ada"
+  _has "  and it says so" "$out" "Ben is no longer on feat_x"
+  printf 'Tess\n' >> "$T/tmux.sessions"
   touch "$T/ledger.down"; printf 'Ada\n' > "$T/state/feat_x"
   out="$(run feat_x --check)"; rc=$?
   _t "a ledger it cannot read is an error, not done" "$rc" 1
