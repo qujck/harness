@@ -1,0 +1,31 @@
+/* the Pipelines pane (components/pipelines) */
+.pipelines .plsum{color:var(--mute);font-weight:400;font-size:calc(var(--t-s)*var(--fs,1))}
+.pipelines .plbody{display:flex;flex-direction:column;gap:8px}
+.pipelines .plbody > *{flex:none}
+.pipelines .plrow{display:flex;gap:10px;align-items:flex-start;border:1px solid var(--line2);border-radius:var(--r-m);background:var(--card1);padding:8px 10px}
+.pipelines .pl-running{border-color:var(--cyan)}
+.pipelines .pl-waiting{border-color:var(--amber)}
+.pipelines .pl-failed{border-color:var(--red)}
+.pipelines .plmark{flex:none;width:34px;display:flex;justify-content:center}
+.pipelines .plmark em,.pipelines .plend{font-style:normal;font-weight:700;color:var(--mute)}
+.pipelines .pl-running .plmark em{color:var(--cyan)}
+.pipelines .pl-waiting .plmark em{color:var(--amber)}
+.pipelines .pl-passed :is(.plmark em,.plend){color:var(--green)}
+.pipelines .pl-failed :is(.plmark em,.plend,.pltime){color:var(--red)}
+.pipelines .plmid{flex:1;min-width:0}
+.pipelines .pltop,.pipelines .plsub{display:flex;gap:8px;align-items:baseline}
+.pipelines .pllink{min-width:0;flex:1;color:inherit;text-decoration:none}
+.pipelines .pltop > .plttl{flex:1;min-width:0}
+.pipelines .plttl{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pipelines .pllink:hover .plttl{text-decoration:underline}
+.pipelines .pltime{flex:none;font-variant-numeric:tabular-nums;font-size:calc(var(--t-m)*var(--fs,1));color:var(--mute)}
+.pipelines b.pltime{color:var(--text)}
+.pipelines b.pltime.over{color:var(--amber)}
+.pipelines .plsub{color:var(--mute);font-size:calc(var(--t-s)*var(--fs,1))}
+.pipelines .pldoing{flex:1;min-width:0;overflow-wrap:anywhere;color:var(--text2)}
+.pipelines .plusual{flex:none}
+.pipelines .plbar{height:4px;margin-top:6px;border-radius:2px;background:var(--track);overflow:hidden}
+.pipelines .plbar i{display:block;height:100%;background:var(--cyan);border-radius:2px}
+.pipelines .plh{margin:6px 0 0;font-size:calc(var(--t-s)*var(--fs,1));color:var(--mute);font-weight:600}
+.pipelines .plerr{border:1px solid var(--amber);border-radius:var(--r-m);padding:6px 10px;color:var(--text)}
+@media (max-width:600px){.pipelines .plttl{white-space:normal}}
