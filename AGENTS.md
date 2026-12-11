@@ -167,7 +167,8 @@ measure that passing requests and clean verdicts on cost the lead 29% of its tok
   clearance, and wakes no lead. A verdict with a finding, a cut or a question goes to the delivery lead, who
   decides each and passes it on.
 - The delivery lead orders and holds requests (a P1 first) with `team/review-queue.py up|down|hold|release`, and
-  marks findings passed on with `team/review-queue.py passed`. The team page's Work pane shows the queue under
+  marks findings passed on with `team/review-queue.py passed`, saying how many of each grade were not
+  (`--declined`). The team page's Work pane shows the queue under
   Reviews.
 
 **Developers and testers reach the owner through the delivery lead.** Don't put questions, approvals,
