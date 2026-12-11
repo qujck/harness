@@ -3392,6 +3392,7 @@ def tool_json(name, tid):
 SEPARATOR = re.compile(r"^\s*[╌─━]{10,}\s*$")
 TOP_RULE = re.compile(r"^\s*[─━]{10,}\s*$")
 OPTION = re.compile(r"^\s*(?:[❯↑↓]\s*)*(\d+)\.\s+(.*\S)")   # "↓ 2." / "↑ 3.": a scrolled list marks its edge rows
+DESCRIBED = re.compile(r"\s{2,}\S.*$")   # an unnumbered option's description, in a column of its own after its label
 CURSOR_ROW = re.compile(r"^(\s*❯\s+)(\S.*)$")   # an unnumbered choice's cursor row ("❯ No, exit"); its label starts where the text does
 SUBMIT_ROW = re.compile(r"^\s*(?:❯\s*)?Submit$")   # the unnumbered row that ends a multi-select question
 PREVIEW = re.compile(r"\s{2,}[┌│└].*$")   # a question with previews draws the cursor's option's preview to the right of the options
@@ -3450,8 +3451,9 @@ def screen_ask(pane):
     above that footer - are its own: a numbered list higher up, in the conversation or a prompt already answered, is
     not. Some prompts (trusting a folder, confirming a tool's action) list their options unnumbered, the cursor's row
     marked ❯ and the others lined up with its text; those are numbered here in order and answered by moving the cursor
-    ("select", with "cursor" the option it is on). A prompt with no options at all (signing in again: a web address
-    and a field for the code) is its text alone, with none. A screen that only waits for Enter ("Press Enter to
+    ("select", with "cursor" the option it is on). A dialog with no footer whose unnumbered options end the screen
+    (offering the browser as the claude-in-chrome skill starts) is read the same way. A prompt with no options at all
+    (signing in again: a web address and a field for the code) is its text alone, with none. A screen that only waits for Enter ("Press Enter to
     continue", as /login ends) has no Esc footer: it is read as one option, Continue ("enter"), answered with Enter.
     None when no prompt is on screen."""
     lines = [l.rstrip() for l in run("tmux", "capture-pane", "-p", "-t", pane).splitlines()]
@@ -3462,6 +3464,12 @@ def screen_ask(pane):
         top = next((i + 1 for i in range(last - 1, max(-1, last - 40), -1) if WAIT_RULE.match(lines[i])), max(0, last - 8))
         text = "\n".join(l.strip() for l in lines[top:last + 1]).strip()
         return {"text": text, "options": [{"n": 1, "label": "Continue", "typed": False}], "enter": True}
+    if foot is None and last is not None:
+        # a dialog with no footer and unnumbered choices at the foot of the screen ("Claude wants to use your browser")
+        rule = next((i for i in range(last, max(-1, last - 40), -1) if TOP_RULE.match(lines[i])), None)
+        ask = None if rule is None else select_of(lines, rule + 1, None, pane_width(pane))
+        if ask and len(ask["options"]) > 1:
+            return ask
     # A rule with a later option under it ("5. Chat about this", below "4. Type something.") splits the options; it does
     # not open the prompt, which would leave option 1 above it and the prompt unread (Deacon's, 2026-11-10). A question
     # with previews draws it unnumbered ("  Chat about this"), and that rule hid the whole question (owner's phone, 2026-11-14).
@@ -3563,8 +3571,11 @@ def text_of(pane):
 
 def select_of(lines, top, foot, width=0):
     """An unnumbered prompt between its rule (top) and its footer (foot): the cursor's row and the rows whose text lines
-    up with its label, as options numbered in order; None when the prompt has no cursor row."""
-    rows = [(i, ESCAPES.sub("", l)) for i, l in enumerate(lines[top:foot], top)]
+    up with its label, as options numbered in order; None when the prompt has no cursor row. A dialog with no footer
+    (foot None) runs to the last row on screen, and is one only when its options end there. A description set off in a
+    column of its own ("Not now            Continue without browser tools") stays in the text, not the label."""
+    bottom = len(lines) if foot is None else foot
+    rows = [(i, ESCAPES.sub("", l)) for i, l in enumerate(lines[top:bottom], top)]
     at = next((k for k, (_, l) in enumerate(rows) if CURSOR_ROW.match(l)), None)
     if at is None:
         return None
@@ -3576,11 +3587,14 @@ def select_of(lines, top, foot, width=0):
     hi = at
     while hi + 1 < len(rows) and lined(rows[hi + 1][1]):
         hi += 1
-    options = [{"n": k + 1, "label": (CURSOR_ROW.match(l).group(2) if CURSOR_ROW.match(l) else l.strip()), "typed": False}
-               for k, (_, l) in enumerate(rows[lo:hi + 1])]
-    block = unwrapped([l for _, l in rows[:lo] if l.strip() and not SEPARATOR.match(l)], width) + [lines[foot]]
-    pad = min((len(l) - len(l.lstrip()) for l in block), default=0)
-    text = "\n".join([l[pad:] for l in block[:-1]] + [r[1].strip() for r in rows[lo:hi + 1]] + [block[-1].strip()])
+    if foot is None and any(l.strip() for _, l in rows[hi + 1:]):
+        return None
+    label = lambda l: DESCRIBED.sub("", CURSOR_ROW.match(l).group(2) if CURSOR_ROW.match(l) else l.strip())
+    options = [{"n": k + 1, "label": label(l), "typed": False} for k, (_, l) in enumerate(rows[lo:hi + 1])]
+    body = unwrapped([l for _, l in rows[:lo] if l.strip() and not SEPARATOR.match(l)], width)
+    tail = [] if foot is None else [lines[foot]]
+    pad = min((len(l) - len(l.lstrip()) for l in body + tail), default=0)
+    text = "\n".join([l[pad:] for l in body] + [r[1].strip() for r in rows[lo:hi + 1]] + [l.strip() for l in tail])
     return {"text": text, "options": options, "select": True, "cursor": at - lo + 1}
 
 
@@ -7751,13 +7765,10 @@ code.flat{padding:0;background:none;color:var(--mute)}
 #wkcard .wkc-row{cursor:default}
 #wkcard .wkc-thread{flex:1;min-height:0;overflow:auto;padding:8px 12px}
 #wkcard .wkc-thread > .it + .it{margin-top:10px}
-#wkcard .wkc-tos{flex:none;display:flex;flex-wrap:wrap;gap:6px;padding:8px 12px;border-top:1px solid var(--line)}
-#wkcard .wkc-to{cursor:pointer}   /* only a benched agent's face is greyed (ppFace); who is picked is outlined */
-#wkcard .wkc-tolabel{align-self:center;margin-right:4px;color:var(--text);font-weight:600}
-#wkcard .wkc-to:not(.on){opacity:.45}   /* who it goes to stands out: the rest dimmed, the picked outlined */
-#wkcard .wkc-to:not(.on):hover{opacity:.8}
+#wkcard .wkc-tos{flex:none;padding:8px 2px 0;border-top:1px solid var(--line)}   /* "To", whom, and the thread, as a Combined pane's box has them */
+#wkcard .wkc-tos .chead .wkface{cursor:pointer}
+#wkcard .wkc-tos .calm{margin:0 12px 6px}
   background:color-mix(in srgb,var(--amber) 12%,transparent);color:var(--amber);font:calc(var(--t-s)*var(--fs,1)) var(--mono)}
-#wkcard .wkc-to.on > :is(.ph-por,.pp-ini){outline:2px solid var(--c, var(--text));outline-offset:2px;border-radius:var(--r-s)}   /* rounded, as the Work strip's picked face is */
 #wkcard .sayrow{margin:0 12px 10px}
 #docbox{position:fixed;inset:0;z-index:40;display:none;align-items:center;justify-content:center;padding:40px;background:#000c;backdrop-filter:blur(3px)}
 #docbox.on{display:flex}
@@ -7820,6 +7831,8 @@ table.md th{background:var(--line);font-weight:650}
 .filelog .ftools .fdirty{color:var(--amber)}
 .filelog .ftools .fmsg{color:var(--mute)}
 .filelog .ftools .fmsg.bad{color:var(--red)}
+.filelog .thead > input.fpath{flex:1 1 220px;min-width:0;padding:1px 6px;border:1px solid var(--line2);border-radius:6px;background:var(--soft);color:var(--text);font:calc(var(--t-s)*var(--fs,1)) var(--mono);font-weight:400;outline:none}
+.filelog .thead > input.fpath:focus{border-color:var(--mute)}
 .filelog textarea.fedit{flex:1;min-height:0;resize:none;margin:0;padding:12px 16px;border:0;border-top:1px solid var(--line2);outline:none;background:var(--soft);color:var(--text);font:calc(var(--t-s)*var(--fs,1))/1.5 var(--mono);tab-size:4}
 .teamlog .thead > span:nth-child(2){flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font:calc(var(--t-s)*var(--fs,1)) var(--mono);font-weight:400;color:var(--mute)}
 .teamlog:not(.summary) .feed{overflow:auto;scrollbar-gutter:stable;justify-content:flex-start;mask-image:none}
@@ -11867,7 +11880,7 @@ const wkFace = n => { const all = wkNames(n); return all.length > 1 ? `<span cla
 // a ticket's faces, all one size: those who supported it, first seen first (faded once off it), then whose it is, rightmost
 const wkTicketFaces = (d, key, who) => { const {own, sup} = wkOn(d, key, who);
   return sup.length ? `<span class="wkfaces">${sup.map(x => wkFace1(x.name, x.now ? " sup" : " sup gone")).join("")}${own.map(x => wkFace1(x)).join("")}</span>` : wkFace(who); };
-document.addEventListener("click", e => { const f = e.target.closest(".wk [data-wkagent]:not([data-wkcto])");
+document.addEventListener("click", e => { const f = e.target.closest(".wk [data-wkagent]");
   if (f) { e.stopPropagation(); e.preventDefault(); openDetail(f.dataset.wkagent); } }, true);
 // and a right-click on it, or on the face of an agent attached to a terminal, gives the agent's menu, as a portrait does elsewhere (on the phone a held press does, through PH_HOLD)
 const WK_MENU = ".wk [data-wkagent], .wkpeople [data-wkfilter]:not([data-wkfilter='']), .shagent [data-menu-name]";
@@ -12313,7 +12326,7 @@ document.addEventListener("click", e => {
   if (pin) { wkPin(pin.dataset.wkpin); return wkRedraw(); }
   const row = e.target.closest(".wkrow[data-wkkey]");
   if (row && !e.target.closest("a,button,input,[data-wkagent]")) {
-    if (!phoneOn()) { wkCardPane = Math.max(0, [...document.querySelectorAll("#main .teamlog.wk")].filter(e => e.offsetParent).indexOf(row.closest(".teamlog.wk"))); return wkCardOpen(row.dataset.wkkey); }
+    if (!phoneOn()) { wkCardHost = ""; wkCardPane = Math.max(0, [...document.querySelectorAll("#main .teamlog.wk")].filter(e => e.offsetParent).indexOf(row.closest(".teamlog.wk"))); return wkCardOpen(row.dataset.wkkey); }
     wkSet("open", wkGet("open") === row.dataset.wkkey ? "" : row.dataset.wkkey); wkRedraw();
   }
 });
@@ -12336,6 +12349,11 @@ document.addEventListener("input", e => {
 const CARD = "~card:";   // a Work item card's message box: say() sends it to whoever is picked in the card
 let wkCardSeen = null;   // watches the card's conversation change size, to keep it at its newest line
 let wkCardFloat = false;   // the card in the middle of the window, opened from elsewhere with no Work pane in view
+let wkCardHost = "";       // the other pane the card covers (a selector, such as the Lanes pane's), else a Work pane
+// the pane the card covers: the host pane in view, else the Work pane it was opened from
+const wkCardPaneEl = () => wkCardHost ? [...document.querySelectorAll(wkCardHost)].find(e => e.offsetParent)
+  : [...document.querySelectorAll("#main .teamlog.wk")].filter(e => e.offsetParent)[wkCardPane];
+let wkCardPeopleTo = [];   // whom the card's box can send to
 let wkCardKey = "", wkCardTo = [], wkCardPane = 0, wkCardMore = true;    // wkCardMore: the details card open   // wkCardPane: which Work pane on the page (0 the first) the card covers
 // the card sits over the Work pane it came from, kept on it as the page redraws, resizes or the pane moves
 // (a Work pane in #main: the card is drawn as one too, and must never sit over itself)
@@ -12343,7 +12361,7 @@ const wkCardTint = () => $("#wkcard .wkc-chat")?.style.setProperty("--c", colour
 function wkCardPlace() {
   const box = $("#wkcard");
   if (!box?.classList.contains("on")) return;   // first: finding the pane lays the page out, on every redraw (harness#558)
-  const pane = [...document.querySelectorAll("#main .teamlog.wk")].filter(e => e.offsetParent)[wkCardPane];
+  const pane = wkCardPaneEl();
   box.querySelectorAll(".wkc-thread, .wkc-more").forEach(edges);   // their fades, as their size or content changes
   if (!pane && !wkCardFloat) return wkCardClose();
   box.classList.toggle("float", wkCardFloat && !wkCardMax);
@@ -12426,11 +12444,14 @@ function wkCardBody(d, key) {
   // (a developer gone on to another ticket leaves it unassigned: then the developer who has worked on it)
   const dev = wkNames(t?.who || qi?.who || lt?.who || "").find(n => to.includes(n)) || to.find(n => ppAgent(n)?.role === "dev");
   if (!wkCardTo.length || !wkCardTo.every(n => to.includes(n))) wkCardTo = [dev || to[0]].filter(Boolean);
-  // a face alone, as everywhere else: a click picks who it goes to, and resting on it opens the agent's menu
-  const chips = `<span class="wkc-tolabel">${wkCardTo.length ? `To ${esc(wkCardTo.map(shown).join(", "))}` : "Pick who it goes to"}</span>` +
-    to.map(n => `<span class="wkface wkc-to${wkCardTo.includes(n) ? " on" : ""}" data-wkcto="${esc(n)}"` +
-    `${ppAgent(n) ? ` data-wkagent="${esc(n)}" data-menu-name="${esc(n)}"` : ` title="${esc(shown(n))}"`}>${ppFace(n)}</span>`).join("");
-  return {head: `<div class="thead">${BACK_BUTTON.replace('class="backbtn" title="Back to Combined"', `class="backbtn" data-wkcclose title="${wkCardFloat ? "Close" : "Back to Work"} (Esc)"`)}<span>${jira ? `<a href="${esc(jira)}" target="_blank" rel="noopener">${esc(key)}</a>` : esc(key)}</span>` +
+  // as a Combined pane's box: "To", the face and name of the one it goes to (a click on either picks another), and the
+  // thread it is sent in, the ticket
+  wkCardPeopleTo = to;
+  const n = wkCardTo[0], a = n && ppAgent(n), pk = `data-wkcpick title="Send to another"`;
+  const chips = n ? `<div class="chead"><span class="cto">To</span>${a ? face(a, pk, " pick") : `<span class="wkface" ${pk}>${ppFace(n)}</span>`}` +
+    `<span class="name pick" style="--c:${esc(a?.colour || "var(--line2)")}" ${pk}>${esc(shown(n))} ▾</span>${reTag({name: key, key})}</div>`
+    : `<div class="calm">Nobody on ${esc(key)} to send to yet.</div>`;
+  return {head: `<div class="thead">${BACK_BUTTON.replace('class="backbtn" title="Back to Combined"', `class="backbtn" data-wkcclose title="${wkCardFloat ? "Close" : wkCardHost ? "Back" : "Back to Work"} (Esc)"`)}<span>${jira ? `<a href="${esc(jira)}" target="_blank" rel="noopener">${esc(key)}</a>` : esc(key)}</span>` +
       `<span class="tsum">${[title && title !== key ? esc(title) : "", stage ? `<b>${esc(stage)}</b>` : ""].filter(Boolean).join(" · ")}</span><b class="maxbtn wkc-pin${wkPins().includes(key) ? " on" : ""}" data-wkcpin ` +
       `title="${wkPins().includes(key) ? "Unpin" : "Pin to the top of Work"}">${MENU_ICON.pin}</b>${maxButton(wkCardMax).replace('class="maxbtn"', 'class="maxbtn" data-wkcmax')}</div>` +
       (row ? `<div class="wkc-item">${row}</div>` : ""),
@@ -12450,11 +12471,13 @@ function wkCardThreadHtml(key, names) {
       `${m.to === "you" ? "" : badge(m.to, true)}</span>${md(m.text)}</span><span class="ago" data-ts="${esc(m.ts || "")}">${since(m.ts)}</span></div>`;
   }).join("") : `<div class="calm">Nothing said about ${esc(key)} in their recent conversations yet.</div>`;
 }
-// the card opened from elsewhere on the page: over a Work pane in view, else in the middle of the window
-async function wkCardShow(key) {
+// the card opened from elsewhere on the page: over the pane `host` names when one is in view (a selector, such as the
+// Lanes pane's), else over a Work pane in view, else in the middle of the window
+async function wkCardShow(key, host = "") {
+  const over = host && !open && [...document.querySelectorAll(host)].some(e => e.offsetParent);
   const panes = open ? [] : [...document.querySelectorAll("#main .teamlog.wk")].filter(e => e.offsetParent);
   if (!panes.length) await Promise.all([loadWorkQueue(true), loadDayLog(true)]);
-  wkCardPane = 0; wkCardOpen(key, !panes.length);
+  wkCardHost = over ? host : ""; wkCardPane = 0; wkCardOpen(key, !over && !panes.length);
 }
 function wkCardOpen(key, float = false) {
   if (wkCardKey !== key) wkCardTo = [];
@@ -12509,8 +12532,19 @@ function wkCardRefresh() {
   if (th.dataset.html !== c.thread) { th.innerHTML = c.thread; th.dataset.html = c.thread; if (end) th.scrollTop = th.scrollHeight; th.onscroll?.(); }
   const tos = box.querySelector(".wkc-tos"); if (tos.dataset.html !== c.to) { tos.innerHTML = c.to; tos.dataset.html = c.to; }
 }
+// whom the card's box sends to, picked from a menu of everyone on the ticket as a Combined pane's is; one at a time
+function wkCardPick(anchor) {
+  if (menuOn("cardpick")) return menuOff(true);
+  const row = n => { const a = ppAgent(n); return `<div class="mi" data-pick="${esc(n)}">${a ? face(a, "") : ppFace(n)}${esc(shown(n))}` +
+    `${MENU_ICON.check.replace("<svg", `<svg class="tick${wkCardTo[0] === n ? "" : " off"}"`)}</div>`; };
+  menuAt(anchor, "cardpick", `<div class="hd"><div>Send to</div></div>` + wkCardPeopleTo.map(row).join(""), false);
+  menu.querySelectorAll(".mi[data-pick]").forEach(mi => mi.onclick = e => {
+    e.stopPropagation(); menuOff(true); wkCardTo = [mi.dataset.pick]; wkCardRefresh(); wkCardTint();
+    $("#wkcard textarea.say")?.focus();
+  });
+}
 let wkCardMax = false;   // the card maximised over the window (its maximise button; Esc restores it)
-const wkCardClose = () => { $("#wkcard")?.classList.remove("on"); wkCardKey = ""; wkCardMax = wkCardFloat = false; wkCardSeen?.disconnect(); };
+const wkCardClose = () => { $("#wkcard")?.classList.remove("on"); wkCardKey = wkCardHost = ""; wkCardMax = wkCardFloat = false; wkCardSeen?.disconnect(); };
 // A message from the card's box, sent as say() sends one, to each agent picked, with the item named first; the box
 // keeps the words and images when any of them did not take it.
 async function wkCardSay(name, input) {
@@ -12528,16 +12562,16 @@ async function wkCardSay(name, input) {
   flash(input, bad.length ? "failed" : "sent");
   saying.delete(name); input.disabled = false; input.focus();
 }
-// a click on its Work pane outside the card (its head, a tab) closes the card, and still does what it would
+// a click on the pane it covers outside the card (its head, a tab) closes the card, and still does what it would
 document.addEventListener("click", e => {
   if (!$("#wkcard")?.classList.contains("on") || e.target.closest?.("#wkcard")) return;
-  const pane = [...document.querySelectorAll("#main .teamlog.wk")].filter(x => x.offsetParent)[wkCardPane];
+  const pane = wkCardPaneEl();
   if (!wkCardFloat && pane && pane.contains(e.target)) wkCardClose();
 }, true);
 document.addEventListener("click", e => {
   const box = $("#wkcard");
   if (!box?.classList.contains("on") || !e.target.closest?.("#wkcard")) return;
-  if (e.target.closest("[data-wkcto],[data-wkcclose],[data-wkcfold],[data-wkcpin],[data-wkcmax]")) e.stopPropagation();
+  if (e.target.closest("[data-wkcpick],[data-wkcclose],[data-wkcfold],[data-wkcpin],[data-wkcmax]")) e.stopPropagation();
   const mx = e.target.closest("[data-wkcmax]");
   if (mx) { wkCardMax = !wkCardMax; mx.outerHTML = maxButton(wkCardMax).replace('class="maxbtn"', 'class="maxbtn" data-wkcmax'); wkCardPlace(); return; }
   const pin = e.target.closest("[data-wkcpin]");
@@ -12546,8 +12580,8 @@ document.addEventListener("click", e => {
   if (fold) { wkCardMore = !wkCardMore; fold.closest(".wkc-left").classList.toggle("shut", !wkCardMore);
     fold.innerHTML = foldIcon(!wkCardMore); fold.title = `${wkCardMore ? "Hide" : "Show"} them`; return; }
   if (e.target === box || e.target.closest("[data-wkcclose]")) return wkCardClose();
-  const to = e.target.closest("[data-wkcto]");
-  if (to) { const n = to.dataset.wkcto; wkCardTo = wkCardTo.includes(n) ? wkCardTo.filter(x => x !== n) : [...wkCardTo, n]; wkCardRefresh(); wkCardTint(); return; }
+  const pk = e.target.closest("[data-wkcpick]");
+  if (pk) return wkCardPick(pk);
 }, true);
 document.addEventListener("keydown", e => {
   if (!$("#wkcard")?.classList.contains("on")) return;
@@ -12865,13 +12899,14 @@ function customHtml(ceil, tabRow) {
       // the document under a header as a Team pane's: its name, its full path, and the maximise button
       const d = n.path && fileDocs[n.path], ed = n.path && fileEdit[n.path];
       // a textarea drops a first newline, so one is put before the text
-      const doc = ed ? `<textarea class="fedit" data-name="~edit:${esc(n.path)}" spellcheck="false">\n${esc(ed.text)}</textarea>`
+      const doc = ed?.nodoc ? `<div class="blank">No such document, or not one this page shows</div>`
+        : ed ? `<textarea class="fedit" data-name="~edit:${esc(n.path)}" spellcheck="false">\n${esc(ed.text)}</textarea>`
         : !d ? `<div class="blank">Loading…</div>`
         : d.text == null ? `<div class="blank">${d.status === 404 ? "No such document, or not one this page shows" : "Could not load it"}</div>`
         : `<div class="fdoc">${fileHtml(n.path, d.text)}</div>`;
       body = !n.path ? `<div class="blank">${pageLocked() ? "" : fileRecent().length ? `<div class="frecent"><div>Recently opened</div>${fileRecent().slice(0, 10).map(f =>
           `<a data-recent="${esc(f)}" title="${esc(f)}"><b>${esc(f.split("/").pop())}</b><span>${esc(f)}</span></a>`).join("")}</div>` : "Type a document's full path above: the folder's files are suggested as you type"}</div>`
-        : `<div class="teamlog filelog" data-name="~file:${esc(path)}"><div class="thead"><span>${esc(n.path.split("/").pop())}</span><span title="${esc(n.path)}">${esc(n.path)}</span>${fileTools(n.path)}${maxButton(path === maxed)}</div>${doc}</div>`;
+        : `<div class="teamlog filelog" data-name="~file:${esc(path)}"><div class="thead"><span>${esc(n.path.split("/").pop())}</span>${ed ? `<input class="fpath" data-fp value="${esc(n.path)}" spellcheck="false" title="The document's full path: Enter to show another, or choose from the list of the folder typed so far">` : `<span title="${esc(n.path)}">${esc(n.path)}</span>`}${fileTools(n.path)}${maxButton(path === maxed)}</div>${doc}</div>`;
     } else if (n.show === "machine") {
       body = perfHtml(n);
     } else if (n.show === "daylog") {
@@ -13290,13 +13325,15 @@ async function loadFiles() {
   }));
 }
 // A File pane's Edit button swaps the document for its raw text in a box, by path while it is open: {orig, text,
-// version, msg, bad}. Save (or Ctrl+S) writes it back through /api/doc, which refuses a document changed on disk since
+// version, msg, bad}, and its path for a box where another can be chosen, locked or not (owner, 2026-12-07); a
+// document that cannot be read opens with the path box alone (nodoc), so a wrong path can be put right. Save (or Ctrl+S) writes it back through /api/doc, which refuses a document changed on disk since
 // the edit began (version, the sha256 /doc sent); Close (or Esc) goes back to the document, asking first when there
 // are unsaved changes, and Reload reads it again from disk.
 const fileEdit = {};
 function fileTools(p) {
   const d = fileDocs[p], ed = fileEdit[p];
-  if (!ed) return d?.text == null ? "" : `<span class="ftools"><b data-fe="edit" title="Edit the raw text">Edit</b></span>`;
+  if (!ed) return !d || d.text == null && !d.status ? "" : `<span class="ftools"><b data-fe="edit" title="${d.text == null ? "Change the path" : "Edit the raw text or the path"}">Edit</b></span>`;
+  if (ed.nodoc) return `<span class="ftools"><b data-fe="close" title="Back to the document (Esc)">Close</b></span>`;
   const moved = !ed.saving && d?.version && d.version !== ed.version;
   const msg = moved && !ed.bad ? "Changed on disk since you began" : ed.msg;
   return `<span class="ftools">${msg ? `<span class="fmsg${ed.bad || moved ? " bad" : ""}">${esc(msg)}</span>` : ""}${ed.bad || moved ? `<b data-fe="reload" title="Read it again from disk, losing your changes">Reload</b>` : ""}` +
@@ -13312,7 +13349,7 @@ async function fileAct(what, p) {
       if (!r.ok) throw r.status;
       const text = await r.text(), version = r.headers.get("X-Doc-Version");
       fileEdit[p] = {orig: text, text, version}; fileDocs[p] = {text, version, at: Date.now()};
-    } catch (e) { if (ed) Object.assign(ed, {msg: "Could not read it", bad: true}); draw(); return; }
+    } catch (e) { if (ed && !ed.nodoc) Object.assign(ed, {msg: "Could not read it", bad: true}); else fileEdit[p] = {nodoc: true}; draw(); return; }
     draw();
     // a box already there keeps what was typed in it through a redraw, so it is given the text read
     const t = $("#main").querySelector(`textarea.fedit[data-name="~edit:${CSS.escape(p)}"]`);
@@ -13320,7 +13357,7 @@ async function fileAct(what, p) {
   } else if (what === "close") {
     if (dirty && !confirm("Close without saving your changes?")) return;
     delete fileEdit[p]; draw();
-  } else if (what === "save" && ed && !ed.saving) {
+  } else if (what === "save" && ed && !ed.nodoc && !ed.saving) {
     ed.saving = true; Object.assign(ed, {msg: "Saving…", bad: false}); draw();
     const text = ed.text;
     const r = await fetch("/api/doc", {method: "POST", headers: {"Content-Type": "application/json", "X-Team-Say": "1"},
@@ -13934,6 +13971,19 @@ function customClicks() {
     overOff(b.closest(".pane"));
   });
   main.querySelectorAll(".filelog [data-fe]").forEach(b => b.onclick = () => fileAct(b.dataset.fe, nodeAt(layout().root, b.closest(".pane").dataset.path)?.path));
+  // the path box an Edit opens: another document ends the edit (asking first when there are unsaved changes) and is shown
+  main.querySelectorAll(".filelog input[data-fp]").forEach(el => {
+    const path = el.closest(".pane").dataset.path, was = nodeAt(layout().root, path)?.path;
+    const show = () => {
+      const v = el.value.trim(), ed = fileEdit[was];
+      if (!v || v === was) return;
+      if (ed && !ed.nodoc && ed.text !== ed.orig && !confirm("Show another document and lose your changes?")) { el.value = was; return; }
+      delete fileEdit[was]; fileSeen(v); change(l => { nodeAt(l.root, path).path = v; }); setTimeout(load);
+    };
+    el.onchange = show; el.oninput = () => pickShow(el, show);
+    el.onkeydown = e => { if (e.key === "Escape" && fpick.box !== el) { e.preventDefault(); e.stopPropagation(); fileAct("close", was); } else pickKey(e, el, show); };
+    el.onfocus = () => fileRecent().some(f => f !== el.value.trim()) ? pickRecent(el, show) : pickShow(el, show);
+  });
   main.querySelectorAll(".filelog textarea.fedit").forEach(t => {
     const p = nodeAt(layout().root, t.closest(".pane").dataset.path)?.path;
     t.oninput = () => { const ed = fileEdit[p]; if (!ed) return; ed.text = t.value; t.closest(".filelog").querySelector(".fdirty").hidden = ed.text === ed.orig; };
