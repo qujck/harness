@@ -2,7 +2,7 @@
 # Tests the team page's components (see "components" in lib/agents_web.py): none named, the page is the one it ships;
 # each named folder's routes, state, roster, feed, page values, css, js and themes join the page's, in order; a bare name
 # resolves in team/components unless AGENT_WEB_COMPONENTS_DIR says otherwise; and the shipped win98, spectrum, xp, vista, win81 and tomb themes
-# load, their css scoped to their theme, and the shipped roles and lanes panes load. Every other component is written here and served on a free port of 127.0.0.1;
+# load, their css scoped to their theme, and the shipped roles, lanes and pipelines panes load. Every other component is written here and served on a free port of 127.0.0.1;
 # nothing live is read.
 #
 #   bash team/components.test.sh
@@ -252,5 +252,55 @@ expect("  and a start from the spawn log at its UTC time, in summer time too",
        [e["at"] for e in json.loads(body)["events"] if e["kind"] == "started"], [at])
 s.shutdown()
 os.environ.pop("AGENT_LANES", None)
+# the repo's Pipelines pane: the gh stand-in answers for one repository, and refuses any other
+os.makedirs(os.path.join(T, "plbin"))
+t0 = int(time.time())
+stamp = lambda s: time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(t0 - s))
+def ghrun(ident, status, conclusion, began, ended, branch="b", event="pull_request"):
+    return {"id": ident, "workflow_id": 7, "event": event, "name": "ci", "display_title": f"run {ident}", "head_branch": branch, "status": status,
+            "conclusion": conclusion, "created_at": stamp(began), "run_started_at": stamp(began), "updated_at": stamp(ended),
+            "html_url": f"https://example.test/{ident}", "head_commit": {"author": {"name": "Dev"}}, "pull_requests": [{"number": 5}]}
+ghruns = [ghrun(1, "in_progress", None, 60, 0), ghrun(2, "completed", "failure", 300, 200), ghrun(3, "completed", "skipped", 300, 299, "s"),
+          ghrun(4, "queued", None, 30, 0, "q"), ghrun(5, "completed", "failure", 900, 800, "c"), ghrun(6, "completed", "success", 9000, 8900, "c"),
+          ghrun(7, "completed", "success", 9900, 9700, "old"), ghrun(8, "completed", "success", 9990, 9690, "old2")]
+json.dump({"workflow_runs": ghruns}, open(os.path.join(T, "plbin", "runs"), "w"))
+json.dump({"jobs": [{"name": "route", "status": "completed", "conclusion": "success", "steps": []},
+                    {"name": "unused", "status": "completed", "conclusion": "skipped", "steps": []},
+                    {"name": "verify", "status": "in_progress", "conclusion": None,
+                     "steps": [{"name": "build", "status": "completed"}, {"name": "test", "status": "in_progress"}, {"name": "tidy", "status": "queued"}]}]},
+          open(os.path.join(T, "plbin", "jobs"), "w"))
+with open(os.path.join(T, "plbin", "gh"), "w") as f:
+    f.write('#!/bin/sh\ncase "$2" in\n  repos/me/good/*/jobs*) cat %s/plbin/jobs;;\n  repos/me/good/*) cat %s/plbin/runs;;\n  *) echo "gh: Not Found (HTTP 404)" >&2; exit 1;;\nesac\n' % (T, T))
+os.chmod(os.path.join(T, "plbin", "gh"), 0o755)
+path0 = os.environ["PATH"]
+os.environ.update(PATH=os.path.join(T, "plbin") + ":" + path0, AGENT_PIPELINES="github:me/good github:me/gone gitlab:me/x")
+w, err = load("pipelines", os.path.join(here, "components"))
+expect("the shipped pipelines component loads with its state and its pane", (err, "pipelines" in w.COMPONENT_STATE, "COMPONENT_PANES.pipelines" in w.PAGE), ("", True, True))
+pl = w.COMPONENTS[0]
+expect("  its state never waits: nothing is read yet", w.COMPONENT_STATE["pipelines"]()["at"], None)
+for _ in range(100):
+    if pl._data["at"]: break
+    time.sleep(0.05)
+got = {r["id"]: r for r in w.COMPONENT_STATE["pipelines"]()["runs"]}
+expect("  the active runs show, and the last finished on each branch lately: no skipped one, none a newer run has replaced, none from long ago",
+       {k: r["state"] for k, r in got.items()}, {"1": "running", "4": "queued", "5": "failed"})
+expect("  an active run says what it is doing, and how long its kind usually takes",
+       ([j for j in got["1"]["jobs"] if j["state"] == "running"], got["1"]["usual"], got["1"]["longest"], got["1"]["place"], got["1"]["provider"]),
+       ([{"name": "verify", "state": "running", "step": "test", "done": 1, "steps": 3}], 200, 300, "me/good", "GitHub"))
+expect("  a place that cannot be read, or has no provider, is said and stops no other", pl._data["errors"],
+       [{"place": "github:me/gone", "text": "gh: Not Found (HTTP 404)"}, {"place": "gitlab:me/x", "text": "no provider 'gitlab'"}])
+os.makedirs(os.path.join(T, "pl", "providers"))
+open(os.path.join(T, "pl", "providers", "gitlab.py"), "w").write(
+    'NAME = "GitLab"\ndef runs(place):\n    return [{"id": "9", "kind": "k", "name": "n", "title": "t", "branch": "b", "pr": None, "by": "", "url": "", "state": "running", "started": 1, "ended": None}]\n')
+pl.HERE = os.path.join(T, "pl")
+os.environ["AGENT_PIPELINES"] = "gitlab:me/x"
+pl.read()
+expect("  another provider is one file", ([(r["id"], r["provider"]) for r in pl._data["runs"]], pl._data["errors"]), ([("9", "GitLab")], []))
+os.remove(os.path.join(T, "pl", "providers", "gitlab.py"))
+pl.read()
+expect("  one that stops answering keeps the runs it last gave", (len(pl._data["runs"]), len(pl._data["errors"])), (1, 1))
+os.environ.pop("AGENT_PIPELINES"); os.environ["AGENTS_PR_REPO"] = "me/good"
+expect("  with none named it is the project's repository on GitHub", pl.watched(), ["github:me/good"])
+os.environ.pop("AGENTS_PR_REPO"); os.environ["PATH"] = path0
 sys.exit(1 if fails else 0)
 EOF
