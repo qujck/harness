@@ -109,8 +109,8 @@ expect("a request that is not in the queue names the queue file it read",
 
 # Findings go to the lead, who passes them on.
 rq("take", "code", who="Rev")
-r = rq("close", "3", "--findings", "two findings on the PR", who="Rev")
-expect("findings wake the lead with the words", "two findings on the PR" in notices("Lead")[-1], True)
+r = rq("close", "3", "--findings", "two findings on the PR", "--grades", "breaks=1, tidy=1", who="Rev")
+expect("findings wake the lead with the words and the grades", "two findings on the PR\n\nGrades: 1 breaks, 0 wrong, 1 tidy. When" in notices("Lead")[-1], True)
 expect("and wait on the lead", [i["state"] for i in q()["items"] if i["id"] == 3], ["lead"])
 expect("only the lead marks them passed on", rq("passed", "3", who="Rev").returncode, 1)
 rq("passed", "3", who="Lead")
@@ -171,7 +171,7 @@ for what, text in (("with no day recorded", None), ("on a development day", '{"k
     expect(f"{what}, the head of testing is refused the lead's verbs", rq("hold", i71, who="Hot").returncode, 1)
 day('{"kind": "verification"}')
 lead0, hot0 = len(notices("Lead")), len(notices("Hot"))
-r = rq("close", i70, "--findings", "a finding that day", who="Rev")
+r = rq("close", i70, "--findings", "a finding that day", "--grades", "wrong=1", who="Rev")
 expect("on a verification day findings go to the head of testing, and not the delivery lead",
        (r.stdout.strip(), len(notices("Hot")) - hot0, len(notices("Lead")) - lead0),
        (f"#{i70} closed with findings; the head of testing is told", 1, 0))
@@ -257,6 +257,49 @@ r = add("code", "PO-5", "a1b2c3d", who="Po")
 expect("an owner whose name only starts with the caller's is not the caller", r.returncode, 1)
 
 # agents_web serves the file to the Work pane.
+# every finding has a grade, and what came of it is counted
+QG = os.path.join(T, "graded", "review-queue.json")
+def rg(*args, who="Rev"):
+    return subprocess.run([sys.executable, os.path.join(here, "review-queue.py"), *args], capture_output=True, text=True,
+                          env={**os.environ, **ENV, "AGENT_REVIEW_QUEUE": QG, "AGENT_NAME": who})
+def gq(head, key="AB-30"):
+    return rg("add", "code", key, "--pr", "https://x/pr/" + key, "--head", head, "--changed", "c", "--read-for", "r", who="Dev")
+qg = lambda: json.load(open(QG))["items"]
+gq("aaa1111")
+for what, more in (("with no grades", []), ("with every grade at 0", ["--grades", "breaks=0,tidy=0"]), ("with a grade that is none of them", ["--grades", "major=1"]),
+                   ("with a count that is no number", ["--grades", "breaks=two"])):
+    r = rg("close", "1", "--findings", "two", *more)
+    expect(f"findings {what} are refused, saying what each grade is", (r.returncode, "breaks fails in production" in r.stderr, qg()[0]["state"]), (1, True, "waiting"))
+expect("a clean verdict takes none", (rg("close", "1", "--clean", "ok", "--grades", "tidy=1").returncode, qg()[0]["state"]), (1, "waiting"))
+rg("close", "1", "--grades", "breaks=1,tidy=2", "--findings", "three")
+expect("the counts are kept, a grade left out being none", qg()[0]["grades"], {"breaks": 1, "wrong": 0, "tidy": 2, "question": 0})
+gq("aaa1111", "AB-31"); rg("close", "2", "--findings", "one", "--grades", "question=1")
+gq("bbb2222")
+expect("a new request puts its head on the ticket's findings before it, and on no other ticket's", [i.get("next_head") for i in qg()], ["bbb2222", None, None])
+rg("close", "3", "--clean", "ok")
+for what, no in (("more of a grade than it had", "tidy=3"), ("a grade it had none of", "wrong=1"), ("a number with no grade", "1")):
+    r = rg("passed", "1", "--declined", no, who="Lead")
+    expect(f"{what} cannot be declined", (r.returncode, "had 1 breaks, 0 wrong, 2 tidy" in r.stderr, qg()[0]["state"]), (1, True, "lead"))
+rg("passed", "1", "--declined", "tidy=1", who="Lead")
+rg("passed", "2", who="Lead")
+expect("--declined left out is none declined", qg()[1]["declined"], {"breaks": 0, "wrong": 0, "tidy": 0, "question": 0})
+def report(*args):
+    return [l.split() for l in rg("grades", *args, who="").stdout.splitlines()[1:-1]]
+WANT = [["code", "Rev", "1", "2", "1", "0", "2", "1", "0", "0", "0", "1", "0", "0", "1"]]
+expect("grades counts them: clean, findings, each grade, ungraded, declined by grade, followed by a new head", report(), WANT)
+old = json.load(open(QG))
+for i in old["items"]:
+    if i["state"] == "done" and i["id"] != 2:
+        i["closed"] -= 15 * 86400
+json.dump(old, open(QG, "w"))
+gq("ccc3333", "AB-32")
+expect("  those the queue no longer keeps are still counted", ([i["id"] for i in qg()], report()), ([2, 4], WANT))
+import datetime
+expect("  from a date on", report("--since", datetime.date.today().isoformat()), [["code", "Rev", "0", "1", "0", "0", "0", "1", "0", "0", "0", "0", "0", "0", "0"]])
+old = json.load(open(QG)); old["items"][0]["declined"] = 1; json.dump(old, open(QG, "w"))
+expect("  a declined count from before the split is of no known grade", report("--since", datetime.date.today().isoformat())[0][-6:], ["0", "0", "0", "0", "1", "0"])
+expect("  and a date that is not one is refused", rg("grades", "--since", "Friday").returncode, 1)
+
 import importlib.machinery, importlib.util
 os.environ.update(HOME=T, AGENT_REVIEW_QUEUE=Q)
 sys.dont_write_bytecode = True

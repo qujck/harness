@@ -723,3 +723,11 @@ scripts' contracts and the page's side.
 - **2026-12-11 — sending an agent's command marks its ask dealt with; the To menu moves the draft.** The owner asked for
   both. Only a command shown with `agent-terminal suggest --thread` counts, so one of the owner's own closes nothing. Reply
   on another agent's line leaves the draft where it is: it starts a message, and the To menu redirects one.
+
+- **2026-12-11 — every review finding carries a grade, and the queue counts what came of it.** Over a fortnight 279 verdicts
+  came back with findings and nobody could say how many mattered. The grade is what reaches production if the finding is
+  ignored (`breaks`, `wrong`, `tidy`), so it needs no scale to argue over; `question` is apart, because a verdict that only
+  asks something would otherwise be counted as a fault. `team/review-queue.py close --findings` refuses without the
+  counts, since a rule alone would be forgotten. The lead's declined findings are counted by grade too, to show whether the
+  grades are inflated. Whether a change followed is read from the next request's head and costs nobody a word. Counts are
+  per verdict, not per finding. A grade does not change what holds a merge.

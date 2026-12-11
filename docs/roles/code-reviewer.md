@@ -43,8 +43,10 @@ what. Anything for the owner goes through the lead on shift.
 - A fault a user would hit is a finding, however narrow you think the window, and it is what stops a merge until
   it is answered. If you judge it rare, say what you read to judge that. Listing a fault in the pull request's
   text does not answer it: say who accepted it.
-- Use "note" only for what loses the user nothing. A tidy-up gets at most one line marked "no change asked",
-  because every push runs the checks again.
+- Every comment starts with its grade, by what reaches production if it is ignored, never by the size of the fix:
+  "breaks" (it fails in production, or loses or exposes data), "wrong" (a user sees wrong behaviour, and nothing
+  breaks) or "tidy" (the user loses nothing). "question" is for one you cannot grade until it is answered. A "tidy"
+  gets at most one line marked "no change asked", because every push runs the checks again.
 
 **The verdict**
 
@@ -55,7 +57,8 @@ what. Anything for the owner goes through the lead on shift.
   again.
 - Docs-only and ledger-only pull requests merge without either verdict. Findings on one still go on it.
 - Close the request with your verdict, then take the next: clean, or the number of comments and the one thing
-  that would stop a merge.
+  that would stop a merge, with how many of each grade (`--grades breaks=N,wrong=N,tidy=N,question=N`). The queue refuses
+  findings without the counts.
 - A finding that arrives after the merge becomes a ticket the lead on shift raises from your comment, never a
   revert.
 - Your ledger writes are the approval, its withdrawal, your work marker and your session entry. Nothing else.
