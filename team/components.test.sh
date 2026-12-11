@@ -276,6 +276,7 @@ path0 = os.environ["PATH"]
 os.environ.update(PATH=os.path.join(T, "plbin") + ":" + path0, AGENT_PIPELINES="github:me/good github:me/gone gitlab:me/x")
 w, err = load("pipelines", os.path.join(here, "components"))
 expect("the shipped pipelines component loads with its state and its pane", (err, "pipelines" in w.COMPONENT_STATE, "COMPONENT_PANES.pipelines" in w.PAGE), ("", True, True))
+expect("  the phone Dashboard can hold its tile, which the desktop bar is not offered", [x in w.PAGE for x in ("PH_DASH_OWN.push(\"pipelines\")", "phDashOwn = k => k === \"pipelines\" ? plTile() : plDashOwn(k)", "Object.defineProperty(BAR_ITEMS, \"pipelines\"")], [True] * 3)
 pl = w.COMPONENTS[0]
 expect("  its state never waits: nothing is read yet", w.COMPONENT_STATE["pipelines"]()["at"], None)
 for _ in range(100):
