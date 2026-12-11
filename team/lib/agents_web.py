@@ -21,6 +21,7 @@
   POST /api/agent/NAME/stop  Esc in the agent's pane, while it is working
   POST /api/paste    an image pasted into the page, or any file picked, kept under ~/.local/state/<project>/pasted for a message to attach
   POST /api/team/start       team/repos-update.sh (develop, main and master of the local repositories fast-forwarded where they safely can be), then team/team-start.sh, leaving out a standing agent stopped on its own, then each agent the page stopped is compacted once it is up, and the
+  POST /api/thread/join  {"from": "Billing block", "to": "SE-2736"} that thread shown as the ticket's, or apart again with "to" "" (see "joined threads")
                              delivery lead is told the team is back up to start the day
   /api/standup/summary?who=  the last stand-up summary kept, everyone's or one agent's
   POST /api/standup/summary  {"text": "...", "fresh": true or not, "who": ""} the Work pane's stand-up summary (see "the stand-up summary"); {"clear": true, "who": ""} clears it
@@ -143,6 +144,7 @@ def load_roster(path):
 # everywhere else (the roster's rule), so this file is the page's, and an agent not in it shows its name.
 FULL_NAMES = os.environ.get("AGENT_FULL_NAMES") or ""
 # {name: how the page spells it}, for a name the roster's characters cannot hold (O’Brian is OBrian). What the page
+JOINS_FILE = os.environ.get("AGENTS_JOINS_FILE") or os.path.join(STATE_DIR, "thread-joins.json")   # threads shown as a ticket's (joined threads)
 # shows wherever it writes a name; data attributes, addresses and the agents' own words keep the roster's spelling.
 SHOWN_NAMES = os.environ.get("AGENT_SHOWN_NAMES") or ""
 BUDGET = os.environ.get("AGENTS_BUDGET") or os.path.join(ROOT, "team/agents-budget.sh")
@@ -2981,6 +2983,8 @@ def parse_into(lines, items, queue):
                 # words with no letter or digit in them ("—", ".") are an agent with nothing to say
                 if b.get("type") == "text" and re.search(r"[^\W_]", b.get("text", "")):
                     new.append({"kind": "said", "who": "", "text": b["text"].strip()})
+                    if "· was " in b["text"]:
+                        joins_said(b["text"], ts)
                 elif b.get("type") == "tool_use":
                     new.append(tool_line(b))
                 elif b.get("type") == "thinking" and e.get("thinkingDisplay") == "updates" and str(b.get("thinking") or "").strip():
@@ -4216,7 +4220,7 @@ def state():
         "now": now, "week": account_pct(rows, "week"), "session": account_pct(rows, "five_hour"), "plan": (plan := budget_plan()), "even": even_plan(plan), "day": day_budget(), "reset": setting("AGENT_WEEK_RESET"),
         "disk": disk(), "full": disks_full(),
         "tabs": tabs,
-        "project": setting("AGENT_PROJECT_TITLE") or PROJECT, "agents": agents, "bench": bench, "owner": setting("AGENT_OWNER_NAME") or "Owner", "shownNames": shown_names(), "fonts": local_fonts(), "tickets": tickets_on(), "termAgents": term_agents(),
+        "project": setting("AGENT_PROJECT_TITLE") or PROJECT, "agents": agents, "bench": bench, "owner": setting("AGENT_OWNER_NAME") or "Owner", "shownNames": shown_names(), "fonts": local_fonts(), "tickets": tickets_on(), "termAgents": term_agents(), "joins": joined(),
         "teamPaused": paused, "nudgerPaused": os.path.exists(NUDGER_PAUSED), "starting": sorted(_starting), "halting": sorted(_halting),
         "compacting": sorted(_compacting | {a["name"] for a in agents if a["compacting"]}), "teamUp": team_up(), "repos": dict(_repos),
         "lead": lead_name({a["name"] for a in agents if a["live"]}),
@@ -4224,6 +4228,62 @@ def state():
     }
     st.update({k: f() for k, f in COMPONENT_STATE.items()})
     return {**st, "plugins": plugins(bar_facts(st)), "seen": seen_marks()}
+
+
+# ── joined threads ────────────────────────────────────────────────────────────
+# A conversation that becomes a ticket has two threads, its own name's and the ticket's. A join shows the first as part of
+# the second, whoever wrote in it: an agent makes it by opening a message "[SE-2736 · was Billing block]", the owner from
+# the thread's menu, where it is also undone. The messages themselves are never changed.
+JOIN_TAG = re.compile(r"^[ \t]*\[([A-Z][A-Z0-9]+-\d+|#[1-9]\d*)\s*·\s*was\s+([^\]\n]{1,60}?)(?:\s*·\s*ask)?\]", re.M)
+JOIN_TO = re.compile(r"[A-Z][A-Z0-9]+-\d+|#[1-9]\d*")
+_joins_lock = threading.Lock()
+
+
+def joins_kept():
+    """Every join made: {the thread's name in lower case: {"from": its name, "to": the ticket, "" once undone, "at": when}}."""
+    try:
+        with open(JOINS_FILE) as f:
+            got = json.load(f)
+    except (OSError, ValueError):
+        return {}
+    return {k: j for k, j in got.items() if isinstance(j, dict) and all(isinstance(j.get(x), str) for x in ("from", "to", "at"))} if isinstance(got, dict) else {}
+
+
+def joined():
+    """The joins that stand, for the page: {the thread's name in lower case: {"from", "to"}}."""
+    return {k: {"from": j["from"], "to": j["to"]} for k, j in joins_kept().items() if j["to"]}
+
+
+def join_threads(was, to, at):
+    """Joins the thread named to the ticket's, or with no ticket parts it again, as of a time; whether it is now kept so.
+    General and a ticket's own thread are never joined to another. The latest word on a thread stands, so a transcript
+    read again does not make a join the owner has undone since."""
+    was = " ".join(was.split())
+    if not was or len(was) > 60 or was.lower() == "general" or JOIN_TO.fullmatch(was) or (to and not JOIN_TO.fullmatch(to)):
+        return False
+    have = joins_kept().get(was.lower())
+    if have and have["at"] >= at:
+        return have["to"] == to
+    os.makedirs(os.path.dirname(JOINS_FILE), exist_ok=True)
+    with _joins_lock, open(JOINS_FILE + ".lock", "a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        kept = joins_kept()
+        if (have := kept.get(was.lower())) and have["at"] >= at:
+            return have["to"] == to
+        kept[was.lower()] = {"from": was, "to": to, "at": at}
+        tmp = f"{JOINS_FILE}.{os.getpid()}.tmp"
+        with open(tmp, "w") as f:
+            json.dump(kept, f)
+        os.replace(tmp, JOINS_FILE)
+    _state["at"] = 0
+    return True
+
+
+def joins_said(text, ts):
+    """The joins an agent's message makes: each tag of that form that opens a line outside a fenced code block."""
+    for m in JOIN_TAG.finditer(text):
+        if len(re.findall(r"^[ \t]*```", text[:m.start()], re.M)) % 2 == 0:
+            join_threads(m.group(2), m.group(1), ts or "")
 
 
 # Portraits for the Characters pane: <name in lower case>.png, .webp or .jpg in this folder (AGENTS_PORTRAITS, else
@@ -6231,7 +6291,7 @@ class Handler(BaseHTTPRequestHandler):
         meet = re.fullmatch(r"/api/meeting(?:/(\d{8}-\d{4}-[a-z0-9]{4})/(say|add|pause|end|handover))?", self.path)
         hit = next(((h, got) for p, h in COMPONENT_POST_MATCH.items() if (got := re.fullmatch(p, urllib.parse.unquote(self.path)))), None)
         term = re.fullmatch(r"/api/terminal/(?:([a-z0-9]{4,32})/(attach|detach|submitted|finished)|(read|suggest))", self.path)
-        own = m or team or repos or nudger or meet or term or self.path in ("/api/paste", "/api/doc", "/api/seen", "/api/standup/summary", *COMPONENT_POST)
+        own = m or team or repos or nudger or meet or term or self.path in ("/api/paste", "/api/doc", "/api/seen", "/api/thread/join", "/api/standup/summary", *COMPONENT_POST)
         if not own and not hit:
             return self.send(404, b"not found\n", "text/plain")
         origins = {f"http://127.0.0.1:{PORT}", f"http://localhost:{PORT}"} | ({f"https://{PUBLIC_HOST}"} if PUBLIC_HOST else set())
@@ -6259,6 +6319,15 @@ class Handler(BaseHTTPRequestHandler):
             return self.terminal(term.group(1), term.group(2) or term.group(3))
         if nudger:
             return self.nudger(nudger.group(1) == "pause")
+        if self.path == "/api/thread/join":
+            try:
+                new = json.loads(self.rfile.read(min(int(self.headers.get("Content-Length") or 0), 10_000)) or b"{}")
+            except ValueError:
+                return self.send(400, b"not JSON\n", "text/plain")
+            was, to = (new.get("from"), new.get("to")) if isinstance(new, dict) else (None, None)
+            if not isinstance(was, str) or not isinstance(to, str) or not join_threads(was, to, now_iso()):
+                return self.send(400, b"a thread that is not a ticket's is joined to a ticket\n", "text/plain")
+            return self.send(200, json.dumps(joined()).encode(), "application/json")
         if self.path == "/api/seen":
             try:
                 new = json.loads(self.rfile.read(min(int(self.headers.get("Content-Length") or 0), 4_000_000)) or b"{}")
@@ -6335,8 +6404,11 @@ class Handler(BaseHTTPRequestHandler):
                 t = _term_agents.get(tid)
                 if t:
                     t.sent = time.time()
-                    if t.n == body.get("n"):
+                    if ran := t.n == body.get("n"):
                         t.suggest = ""
+            if t and ran and t.thread:   # running the command it asked for answers the agent's ask in that thread
+                th = joined().get(t.thread.lower(), {}).get("to") or t.thread
+                seen_merge({"thclear": {t.agent: {th: now_iso()}}})
             if t and isinstance(body.get("cmd"), str) and body["cmd"].strip():
                 t.start_run(body["cmd"][:TERM_SUGGEST_MAX])
             term_agents_changed()
@@ -8067,9 +8139,14 @@ html.phone #detail.phthread .box .rail{display:none !important}   /* a thread fu
 #menu .micopy + .micopy{margin-left:2px}
 #menu .micopy svg{width:14px;height:14px}
 #menu[data-key^="thread:"]{max-height:calc(100vh - 12px);overflow:auto}
-#menu[data-key^="thread:"] .wtxt{min-width:0;max-width:320px;display:flex;flex-direction:column;line-height:1.3}
-#menu[data-key^="thread:"] .wtxt b{font-weight:500;overflow:hidden;text-overflow:ellipsis}
-#menu[data-key^="thread:"] .wtxt span{color:var(--mute);font-size:calc(var(--t-s)*var(--fs,1));overflow:hidden;text-overflow:ellipsis}
+#menu[data-key^="threadjoin:"]{width:340px;max-width:calc(100vw - 12px)}
+#menu .thjoinkey{display:block;width:calc(100% - 20px);margin:4px 10px 6px;padding:5px 8px;font:inherit;color:var(--text);background:var(--bg);border:1px solid var(--line2);border-radius:var(--r-s);outline:none}
+html.phone #menu[data-key^="threadjoin:"]{width:auto;max-width:none}
+html.phone #menu .thjoinkey{font-size:16px}
+.thhead .thwas{color:var(--mute);font-size:calc(var(--t-s)*var(--fs,1));white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#menu:is([data-key^="thread:"],[data-key^="threadjoin:"]) .wtxt{min-width:0;max-width:320px;display:flex;flex-direction:column;line-height:1.3}
+#menu:is([data-key^="thread:"],[data-key^="threadjoin:"]) .wtxt b{font-weight:500;overflow:hidden;text-overflow:ellipsis}
+#menu:is([data-key^="thread:"],[data-key^="threadjoin:"]) .wtxt span{color:var(--mute);font-size:calc(var(--t-s)*var(--fs,1));overflow:hidden;text-overflow:ellipsis}
 #menu[data-key^="thread:"] :is(.ph-por.pp,.ph-por.pp img,.pp-ini){flex:none;width:22px;height:22px;border-radius:50%;object-fit:cover;font-size:9px}
 #menu .hd .name{display:inline-block;margin-bottom:4px}
 #menu .hd div{font-size:calc(var(--t-m)*var(--fs,1));color:var(--mute);line-height:1.45}
@@ -9592,6 +9669,7 @@ if (!localStorage.getItem("sumlane")) {
 }
 // The menus' icons, drawn in the text colour.
 const MENU_ICON = Object.fromEntries(Object.entries({
+  join: '<path d="M3 2v2.5C3 7 5 8 8 8h5M3 14v-2.5C3 9 5 8 8 8M10.5 5.5 13 8l-2.5 2.5"/>',
   star: '<path d="M8 1.8l1.9 3.9 4.3.6-3.1 3 .7 4.3L8 11.6l-3.8 2 .7-4.3-3.1-3 4.3-.6z"/>',
   open: '<rect x="2" y="2" width="12" height="12" rx="2"/><path d="M5 8h6M8.5 5.5 11 8l-2.5 2.5"/>',
   tab: '<path d="M9 2h5v5M14 2 7.5 8.5M12 9.5V13a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1h3.5"/>',
@@ -9674,9 +9752,15 @@ const seekWrap = html => {
 // the same thread before the owner has written there, or marked it dealt with, is folded into the first, which keeps the times it was asked (_asked).
 // An ask in other words is a new message and is shown: the owner wrote elsewhere and the agent answered him in the open
 // thread, so folding it hid every word of it (owner, 2026-11-23: "I can't see your messages").
-const THREAD_TAG = /^\s*\[([^\]\n]{1,60}?)(\s*·\s*ask)?\]\s*/, THREAD_RE = /^Re ([^:\n]{1,60}): /, RAW_LINE = /^[!/]/, THREAD_KEY = /^\s*\[([A-Z][A-Z0-9]+-\d+|#[1-9]\d*)\]/;
+const THREAD_TAG = /^\s*\[([^\]\n]{1,60}?)(?:\s*·\s*was\s+[^\]\n]{1,60}?)?(\s*·\s*ask)?\]\s*/, THREAD_RE = /^Re ([^:\n]{1,60}): /, RAW_LINE = /^[!/]/, THREAD_KEY = /^\s*\[([A-Z][A-Z0-9]+-\d+|#[1-9]\d*)\]/;
 // A message whose later paragraphs open with their own tags is several, one a thread: each part from its tag to the next.
-const THREAD_PARA = /(?:^|\n)\s*\[[^\]\n]{1,60}?(?:\s*·\s*ask)?\]/g;
+const THREAD_PARA = /(?:^|\n)\s*\[[^\]\n]{1,60}?(?:\s*·\s*was\s+[^\]\n]{1,60}?)?(?:\s*·\s*ask)?\]/g;
+// A thread joined to a ticket's ("[#12 · was Billing block]", or the thread's menu) is the ticket's from its first
+// line: thTo gives the thread a name is shown as, thWas the names shown as a ticket's, joinKey what memos keep by.
+const thTo = th => (th && S?.joins?.[th.toLowerCase()]?.to) || th;
+const thWas = key => key ? Object.values(S?.joins || {}).filter(j => j.to === key).map(j => j.from) : [];
+const joinKey = () => JSON.stringify(S?.joins || {});
+const laterOf = (...ts) => ts.reduce((m, t) => t && t > m ? t : m, "");
 const splitThreads = it => {
   if (it.kind !== "said") return [it];
   const text = String(it.text || ""), fences = [...text.matchAll(/^[ \t]*```[^\n]*\n[\s\S]*?(?:\n[ \t]*```|(?![\s\S]))/gm)].map(m => [m.index, m.index + m[0].length]);
@@ -9754,10 +9838,11 @@ function threadItems(items, name) {
   for (const it of items) { const m = it.kind === "said" && !it.summary && String(it.text || "").match(THREAD_TAG); if (m) (names[it._agent || name] ||= new Set()).add(m[1].trim()); }
   for (const it of items) {
     const ag = it._agent || name, a = ppAgent(ag), text = String(it.text || "");
-    let th = "", ask = false, guess = false, shownText = text, m;
+    let th = "", ask = false, guess = false, shownText = text, m, was;   // was: the joined thread's own name the line was written under
+    const filed = name => { const n = /^general$/i.test(name.trim()) ? "" : name.trim(), to = thTo(n); if (to !== n) was = n; return to; };
     if (it.kind === "said") {
       if (!it.summary && (m = text.match(THREAD_TAG))) {
-        th = cur[ag] = /^general$/i.test(m[1].trim()) ? "" : m[1].trim(); ask = !!m[2]; shownText = text.slice(m[0].length);
+        th = cur[ag] = filed(m[1]); ask = !!m[2]; shownText = text.slice(m[0].length);
         // its answer to the owner's message in General opens a new thread: the message is in that thread too, above it
         if (th && gen[ag] && !out.some(o => (o._agent || name) === ag && (o._thread || "") === th)) out.push({...gen[ag], _thread: th, _shadow: true, _opens: true});
       }
@@ -9771,7 +9856,7 @@ function threadItems(items, name) {
       else { const keys = keysIn(text); if (keys.length === 1) { th = keys[0]; guess = true; } }
       if (!it.summary) reply[ag] = gen[ag] = null;
     } else if (["owner", "echo", "pending"].includes(it.kind)) {
-      if ((m = reMatch(text, names[ag]))) { th = /^general$/i.test(m[1].trim()) ? "" : m[1].trim(); shownText = text.slice(m[0].length); }   // a message with no thread named is General
+      if ((m = reMatch(text, names[ag]))) { th = filed(m[1]); shownText = text.slice(m[0].length); }   // a message with no thread named is General
       reply[ag] = th; cur[ag] = null; gen[ag] = th ? null : {...it, text: shownText};
       open[ag + "\n" + th] = null;   // the owner has written in the thread: an ask after this is a new one
     } else if (["peer", "sent"].includes(it.kind)) {
@@ -9791,24 +9876,24 @@ function threadItems(items, name) {
       }
     } else if (it.kind === "event") {
       if (it.who !== "compacted") cur[ag] = null;   // the turn goes on across an automatic compaction, in the thread it was in
-      if (it.thread) { th = it.thread; reply[ag] = th; }   // a terminal's note, in the thread of the agent's command, and the agent's answer with it
+      if (it.thread) { th = filed(it.thread); reply[ag] = th; }   // a terminal's note, in the thread of the agent's command, and the agent's answer with it
     }
     // the agent says its ask is resolved or withdrawn: the ask is closed
     if (it.kind === "said" && !ask && open[ag + "\n" + th] && THREAD_WITHDRAWN.test(shownText)) { open[ag + "\n" + th] = null; out.push({...it, text: shownText, _thread: th, _withdraws: true}); continue; }
     if (ask) {
-      const k = ag + "\n" + th, first = open[k], dealt = thCleared[ag]?.[th];
+      const k = ag + "\n" + th, first = open[k], dealt = thDealtAt(ag, th, was);
       // the same question asked again (its asking part the same, word for word) is folded into the newest asking of it,
       // the earlier ones left out, unless the owner marked the earlier dealt with: a different question, or one asked
       // after that, is a new ask, shown in full
       if (first && !first._via && !first.past === !it.past && thAskLine(first.text) === thAskLine(shownText) && !(dealt != null && (first._asked.at(-1) || "") <= dealt && (it.ts || "") > dealt)) {
         out.splice(out.indexOf(first), 1);
-        out.push(open[k] = {...it, text: shownText, _thread: th, _ask: true, _asked: [...first._asked, it.ts]});
+        out.push(open[k] = {...it, text: shownText, _thread: th, _was: was, _ask: true, _asked: [...first._asked, it.ts]});
         continue;
       }
-      out.push(open[k] = {...it, text: shownText, _thread: th, _ask: true, _asked: [it.ts]});
+      out.push(open[k] = {...it, text: shownText, _thread: th, _was: was, _ask: true, _asked: [it.ts]});
       continue;
     }
-    out.push(th || shownText !== text ? {...it, text: shownText, _thread: th, ...(guess && th ? {_guess: true} : {})} : it);
+    out.push(th || shownText !== text ? {...it, text: shownText, _thread: th, ...(was ? {_was: was} : {}), ...(guess && th ? {_guess: true} : {})} : it);
   }
   return out;
 }
@@ -9827,8 +9912,8 @@ function paneThreadItems(items, name) {
   const add = [];
   for (const b of S.agents) {
     if (b.name === name) continue;
-    const feed = paneConv[b.name] || b.feed || [], m = ticketPeerMemo[b.name];
-    const theirs = m && m.feed === feed ? m.lines : (ticketPeerMemo[b.name] = {feed, lines: threadItems(feed, b.name)}).lines;
+    const feed = paneConv[b.name] || b.feed || [], joins = joinKey(), m = ticketPeerMemo[b.name];
+    const theirs = m && m.feed === feed && m.joins === joins ? m.lines : (ticketPeerMemo[b.name] = {feed, joins, lines: threadItems(feed, b.name)}).lines;
     for (const it of theirs) if (["said", "owner"].includes(it.kind) && !it.summary && !it._guess && !it._withdraws && keys.has(it._thread || "") && it.ts)
       add.push({...it, _agent: b.name, _ask: false, _asked: undefined, _peerLine: true});
   }
@@ -9841,6 +9926,8 @@ function paneThreadItems(items, name) {
   while (i < add.length) out.push(add[i++]);
   return out;
 }
+// when the owner marked a thread's ask dealt with, under its name or the joined one it was asked under; null: never
+function thDealtAt(ag, th, was) { const c = thCleared[ag] || {}; return laterOf(c[th], was && c[was]) || (c[th] ?? null); }
 // what an agent writes to withdraw an ask: it is resolved, or the owner need not do anything
 const THREAD_WITHDRAWN = /\b(withdraw(?:n|ing)?\b(?! from)|(?:this|it|that)(?: is|'s) (?:now )?(?:resolved|sorted|fixed)\b|no longer need\b|(?:you )?(?:don't|do not|no longer) need to do anything|nothing (?:more )?for you to do|ignore (?:my|the|that) (?:earlier |last )?(?:ask|question))/i;
 // a message saying something waits on the owner ("MS-181 and MS-188 wait only on Peter's Approve"): the sentence
@@ -9853,7 +9940,7 @@ function thWaitsOnOwner(text) {
   return line ? {line: line.trim(), keys: [...new Set(keysIn(line))]} : null;
 }
 // a line's thread as a small label in an agent's conversation shown whole, and how many times an ask was asked
-const threadLabel = it => (it._thread ? `<span class="thl${it._guess ? " guess" : ""}" data-thread="${esc(it._thread)}" title="Open the thread ${esc(it._thread)}${it._guess ? " (not tagged: worked out from the message)" : ""}">${esc(it._thread)}</span>` : "") +
+const threadLabel = it => (it._thread ? `<span class="thl${it._guess ? " guess" : ""}" data-thread="${esc(it._thread)}" title="Open the thread ${esc(it._thread)}${it._was ? `, which ${esc(it._was)} became` : ""}${it._guess ? " (not tagged: worked out from the message)" : ""}">${esc(it._thread)}</span>` : "") +
   (it._asked?.length > 1 ? `<span class="thl ask" title="Asked at ${esc(it._asked.map(t => String(t).slice(11, 16)).join(", "))}">asked ${it._asked.length}×</span>` : "");
 function feedHtml(items, name, compact, on = laneOf(name), only = null, newAfter = null) {
   if (name) items = items.concat(echoItems(items, name));
@@ -12718,7 +12805,7 @@ function customHtml(ceil, tabRow) {
   const paneCard = (n, a, path, lead = "") => {
     const big = path === maxed;
     if (!fullView(n) && !big) return card(a, ceil, null, maxButton(false), {lead});
-    const key = paneConv[a.name] && [a.name, a.live, paneVer[a.name], laneOf(a.name), [...openRuns], noImage.size, echoKey(a.name), paintKey, thMode(a.name), localStorage.getItem("thread:" + a.name), thFolded(), JSON.stringify(thHidden[a.name] || {}), wkGet("pins", ""), thMode(a.name) === "threads" && Math.floor(Date.now() / 60000), seen[a.name], JSON.stringify(seenTh[a.name] || {}), JSON.stringify(thCleared[a.name] || {}), thSort(), thNoClosed(), newMarksKey(a.name)].join("|");   // a threaded card redrawn each minute, so "answered" and the times move on
+    const key = paneConv[a.name] && [a.name, a.live, paneVer[a.name], laneOf(a.name), [...openRuns], noImage.size, echoKey(a.name), paintKey, thMode(a.name), localStorage.getItem("thread:" + a.name), thFolded(), JSON.stringify(thHidden[a.name] || {}), wkGet("pins", ""), thMode(a.name) === "threads" && Math.floor(Date.now() / 60000), seen[a.name], JSON.stringify(seenTh[a.name] || {}), JSON.stringify(thCleared[a.name] || {}), joinKey(), thSort(), thNoClosed(), newMarksKey(a.name)].join("|");   // a threaded card redrawn each minute, so "answered" and the times move on
     const keep = !!key && $(`#main .pane[data-path="${path}"] .card.full[data-name="${CSS.escape(a.name)}"] .feed`)?.dataset.key === key;
     return card(a, ceil, paneConv[a.name] || a.feed, maxButton(big), {key, keep, lead});
   };
@@ -12954,7 +13041,7 @@ async function loadEarlier() {
 }
 // an agent's conversation threaded, kept until it, or a ticket someone holds, changes
 const threadedMemo = {};
-const heldKey = () => [...ledgerNos()].join() + S.agents.map(x => x.ticket + ":" + (x.ticketNo || "") + ":" + (x.tickets?.at(-1)?.join() || "")).join() + S.bench.length + earlierVer;
+const heldKey = () => joinKey() + [...ledgerNos()].join() + S.agents.map(x => x.ticket + ":" + (x.ticketNo || "") + ":" + (x.tickets?.at(-1)?.join() || "")).join() + S.bench.length + earlierVer;
 function combinedItems(items, name) {
   const key = ppAgent(name)?.role + "|" + heldKey(), m = threadedMemo[name];
   return m && m.items === items && m.key === key ? m.lines : (threadedMemo[name] = {items, key, lines: threadItems(items, name)}).lines;
@@ -13032,7 +13119,7 @@ function combinedUnseen(lines) {
   const out = {}, counted = new Set();
   for (const it of lines) {
     const th = it._thread || "", last = (it._asked || [it.ts]).at(-1), key = it._agent + "\n" + th + "\n" + it.ts;
-    if (!seenKind(it) || !seen[it._agent] || !last || last <= thSeen(it._agent, th) || counted.has(key)) continue;
+    if (!seenKind(it) || !seen[it._agent] || !last || last <= thSeen(it._agent, th, it._was || "") || counted.has(key)) continue;
     counted.add(key);
     const o = out[th] || (out[th] = {n: 0, ask: false, by: {}}), ask = !!it._ask && !it.past && !ppBenched(it._agent); o.n++; o.ask ||= ask;
     unBy(o, it.kind === "peer" && it.who ? it.who : it._agent, ask);
@@ -13078,7 +13165,7 @@ document.addEventListener("click", e => {
 function combinedNew(key, th, lines) {
   const k = key + "\n" + th, was = newMarkAt(key, th);
   if (was != null) return was;
-  const first = lines.find(it => seenKind(it) && it.ts && seen[it._agent] && it.ts > (th === EVERY ? seen[it._agent] : thSeen(it._agent, th)));
+  const first = lines.find(it => seenKind(it) && it.ts && seen[it._agent] && it.ts > (th === EVERY ? seen[it._agent] : thSeen(it._agent, th, it._was || "")));
   if (!first) return null;
   newMarks[k] = {after: new Date(Date.parse(first.ts) - 1).toISOString(), until: Date.now() + NEW_FOR};
   setTimeout(() => { delete newMarks[k]; draw(); }, NEW_FOR + 50);
@@ -13898,6 +13985,7 @@ function paintAgents() {
 }
 function takeState(st) {
   S = st;
+  thJoined();
   if (st.seen) seenShared(st.seen);
   Object.values(COMPONENT_PANES).forEach(o => o.state?.());
   for (const a of [...S.agents, ...S.bench]) a.roleColour = a.colour;
@@ -14105,7 +14193,8 @@ const unseenBadge = (n, ask, most = "10+") => `<span class="unseen${ask ? " ask"
 // the thread open in an agent's card or view is seen by being shown. A line is unseen when newer than both its
 // thread's time and the agent's.
 const seenTh = JSON.parse(localStorage.getItem("seenth") || "{}");
-const thSeen = (name, th) => { const a = seen[name] || "", t = seenTh[name]?.[th] || ""; return a > t ? a : t; };
+// was: the joined thread's own name the line was written under ("" none), whose time counts too; left out, each joined to it.
+const thSeen = (name, th, was) => laterOf(seen[name], seenTh[name]?.[th], ...(was == null ? thWas(th) : [was]).map(w => seenTh[name]?.[w]));
 // unseen messages by thread ({thread: {n, ask}}): each message in the lanes shown, newer than its thread was seen; the
 // parts of one message (one time) count once in each thread they are in, and an ask asked again counts once, at its last.
 // Another agent's line brought into a ticket thread (paneThreadItems' _peerLine) is that agent's to count, not this one's:
@@ -14117,7 +14206,7 @@ function unseenBy(a, feed = a.feed) {
   for (const it of paneThreadItems(feed, a.name)) {
     if (!seenKind(it) || it._peerLine || !on.includes(it.lane)) continue;
     const th = it._thread || "", last = (it._asked || [it.ts]).at(-1), key = th + "\n" + it.ts;
-    if (!last || last <= thSeen(a.name, th) || counted.has(key)) continue;
+    if (!last || last <= thSeen(a.name, th, it._was || "") || counted.has(key)) continue;
     counted.add(key);
     const o = out[th] || (out[th] = {n: 0, ask: false, by: {}}); o.n++; o.ask ||= !!it._ask;
     unBy(o, it.kind === "peer" && it.who ? it.who : a.name, !!it._ask);
@@ -14346,8 +14435,7 @@ function threadsOf(items, name, sel = phTh[name] ?? localStorage.getItem("thread
   const paneAsk = it => { const m = String(it.text).match(/\b([A-Z][a-z]+)'s (?:pane|window)\b/), ag = m && S.agents.find(a => a.name === m[1]);
     return ag && !["waiting", "wanted"].includes(stOf(ag)); };
   // and one the owner marked dealt with is closed, until the agent asks again
-  const cleared = thCleared[name] || {};
-  for (const [th, it] of Object.entries(ask)) if (it && !paneAsk(it) && !(cleared[th] != null && (it._asked.at(-1) || "") <= cleared[th])) { const t = get(th), at = it._asked.at(-1) || ""; t.ask = it; t.last ||= Date.parse(at) || 0; t.any ||= t.last; t.at ||= at; }
+  for (const [th, it] of Object.entries(ask)) if (it && !paneAsk(it) && !(thDealtAt(name, th, it._was) != null && (it._asked.at(-1) || "") <= thDealtAt(name, th, it._was))) { const t = get(th), at = it._asked.at(-1) || ""; t.ask = it; t.last ||= Date.parse(at) || 0; t.any ||= t.last; t.at ||= at; }
   get("");
   const d = workQueue || ppData() ? wkData(true) : null, qk = (i, k) => i.key === k || (!!i.no && "#" + i.no === k),   // a queue item by its key or its ledger number "#6854"
     title = k => d && (d.tickets.find(x => (x.id || x.ref) === k)?.title || d.queue.find(i => qk(i, k))?.title) || tkKnown[k]?.title || "";
@@ -14412,14 +14500,14 @@ function thDealt(agent, t) {
 }
 function thRead(agent, t) {
   if (t.parts) { for (const [a, p] of t.parts) thRead(a, p); return; }
-  if (!seen[agent] || (t.at || "") <= thSeen(agent, t.name)) return;
+  if (!seen[agent] || (t.at || "") <= thSeen(agent, t.name, "")) return;
   (seenTh[agent] ||= {})[t.name] = t.at;
   seenSave();
 }
 // the lines of a Combined pane's thread that are in view, seen
 function thReadTo(lines, th) {
   let more = false;
-  for (const it of lines) { const ts = (it._asked || [it.ts]).at(-1) || ""; if (seenKind(it) && seen[it._agent] && ts > thSeen(it._agent, th)) { (seenTh[it._agent] ||= {})[th] = ts; more = true; } }
+  for (const it of lines) { const ts = (it._asked || [it.ts]).at(-1) || ""; if (seenKind(it) && seen[it._agent] && ts > thSeen(it._agent, th, it._was || "")) { (seenTh[it._agent] ||= {})[th] = ts; more = true; } }
   if (more) seenSave();
 }
 // removed until something new arrives in it, and what it held counts as seen
@@ -14458,6 +14546,48 @@ const thNoClosed = () => localStorage.getItem("thnoclosed") === "1";   // the or
 // a ticket's thread pins as it does in Work: the same pins, at the top of both; any other but General pins by its name,
 // at the top of the threads alone, in this browser
 const thPins = () => { try { const v = JSON.parse(localStorage.getItem("thpins") || "[]"); return Array.isArray(v) ? v.filter(n => typeof n === "string") : []; } catch (e) { return []; } };
+// What this browser keeps under a joined thread's own name goes to its ticket's: its pin, and its being the thread open.
+let joinsTaken = "{}";
+function thJoined() {
+  const k = joinKey(); if (k === joinsTaken) return;
+  joinsTaken = k;
+  const pins = thPins(), kept = pins.filter(n => thTo(n) === n);
+  if (kept.length < pins.length) {
+    localStorage.setItem("thpins", JSON.stringify(kept));
+    for (const n of pins) if (thTo(n) !== n && !wkPins().includes(thTo(n))) wkPin(thTo(n));
+  }
+  for (const key of Object.keys(localStorage)) if (key.startsWith("thread:")) { const n = localStorage.getItem(key), to = thTo(n); if (to !== n) localStorage.setItem(key, to); }
+  for (const a of Object.keys(phTh)) if (phTh[a]) phTh[a] = thTo(phTh[a]);
+  if (phMixTh) phMixTh = thTo(phMixTh);
+}
+// a thread joined to a ticket's, or parted again ("")
+async function thJoin(from, to) {
+  const r = await fetch("/api/thread/join", {method: "POST", headers: {"Content-Type": "application/json", "X-Team-Say": "1"}, body: JSON.stringify({from, to})}).catch(() => null);
+  if (!r?.ok) return alert(r ? (await r.text()).trim() : "The team page's server did not answer");
+  S.joins = await r.json(); thJoined(); thRedraw(); load();
+  return true;
+}
+// The tickets a thread can be joined to: those its lines name, then those with a thread in the same list, then the rest in
+// work or queued. A key typed that is none of them is offered as it is.
+function thJoinMenu(el, agent, th, named, threads) {
+  const d = wkData(true), title = k => d.tickets.find(x => (x.id || x.ref) === k)?.title || d.queue.find(i => i.key === k)?.title || "";
+  const all = [...new Set([...named, ...threads, ...d.tickets.map(x => x.id || x.ref), ...d.queue.filter(i => i.list !== "done").map(i => i.key)])].filter(k => TICKET_TH.test(k || ""));
+  if (!el.isConnected) el = document.querySelector(`.thitem[data-thread="${CSS.escape(th)}"]`) || el;
+  menuAt(el, "threadjoin:" + agent + ":" + th, `<div class="hd thmhd"><b>Join to a ticket</b><div>“${esc(th)}” and the ticket become one thread</div></div>` +
+    `<input class="ctname thjoinkey" spellcheck="false" autocomplete="off" placeholder="its key, or words from its title" aria-label="Find a ticket"><div class="thjoins"></div>`);
+  const box = menu.querySelector(".thjoinkey"), list = menu.querySelector(".thjoins");
+  const fill = () => {
+    const q = box.value.trim(), w = q.toLowerCase(), found = all.filter(k => !w || (k + " " + title(k)).toLowerCase().includes(w)).slice(0, 8), own = q.toUpperCase();
+    if (TICKET_TH.test(own) && !found.includes(own)) found.unshift(own);
+    list.innerHTML = found.map(k => `<div class="mi" data-key="${esc(k)}"><span class="wtxt"><b>${esc(k)}</b>${title(k) ? `<span>${esc(title(k))}</span>` : ""}</span></div>`).join("") || `<div class="mi off">No ticket like that: type its whole key</div>`;
+    list.querySelectorAll("[data-key]").forEach(x => x.onclick = ev => { ev.stopPropagation(); menuOff(true);
+      const was = thSel[agent]?.name === th, view = !!el.closest("#detail");
+      thJoin(th, x.dataset.key).then(ok => { if (ok && was) { thOpen(agent, x.dataset.key); thShow(agent, view); } }); });
+  };
+  box.oninput = fill; fill();
+  box.onkeydown = ev => { ev.stopPropagation(); if (ev.key === "Escape") menuOff(true); else if (ev.key === "Enter") list.querySelector("[data-key]")?.click(); };
+  if (!phoneOn()) box.focus();   // a phone's keyboard would cover the list
+}
 const thPinned = t => t.key ? wkPins().includes(t.key) : thPins().includes(t.name);
 const thPin = (name, ticket) => { if (ticket) return wkPin(name); const p = thPins(); localStorage.setItem("thpins", JSON.stringify(p.includes(name) ? p.filter(n => n !== name) : [...p, name])); };
 const thPinBtn = t => { if (!t.name || t.name === EVERY) return ""; const on = thPinned(t);
@@ -14614,6 +14744,8 @@ function thAskLine(text) {
   const flat = q.replace(/\*\*/g, "").replace(/\s+/g, " ");
   return flat.length > 240 ? flat.slice(0, 239).replace(/\s+\S*$/, "") + "…" : flat;   // cut between words: part of a link would open the wrong page
 }
+// the names of the threads joined to a ticket's, in small print at its head
+const thWasHtml = t => { const w = thWas(t.key); return w.length ? `<small class="thwas" title="Joined to this ticket: their messages are here too. The thread's menu takes one out again">was ${esc(w.join(", "))}</small>` : ""; };
 function thHeadHtml(t, name) {
   if (!t) return "";
   // an open ask, answered with a press: Yes, No or Ask why for a yes-or-no question, else Reply (to the box below); in a
@@ -14625,7 +14757,7 @@ function thHeadHtml(t, name) {
   const ask = asks.length ? asks.map(x => `<div class="thask">${thClrBtn(t, x.agent)}<b>Open ask</b>${x.agent ? ` from <span class="name" style="--c:${colours[x.agent] || "#888"}">${esc(shown(x.agent))}</span>` : ""} · <span class="thaskq">${inline(thAskLine((x.ask._askText || x.ask.text)))}</span><small>First asked ${thWhen(x.ask._asked[0])}` +
       `${x.ask._asked.length > 1 ? ` · asked again ${x.ask._asked.slice(1).map(thWhen).join(", ")} (folded in here, not repeated below)` : ""}</small>${qa(x)}</div>`).join("")
     : done ? `<div class="thask ok">Answered ${thWhen(done)}</div>` : t.answered && Date.now() - t.answered < ANSWERED_FOR ? `<div class="thask ok">Answered ${thWhen(t.answered)}</div>` : "";
-  return `<div class="thhead"><div class="thname"><b>${esc(t.key || t.title)}</b>${t.closed ? `<span class="thl thclosed">closed</span>` : ""}<span>${t.name === EVERY ? "every thread" : t.name ? esc(t.key ? (t.title !== t.key ? t.title : "") : "not a ticket") : "anything else"}</span></div>${ask}</div>`;
+  return `<div class="thhead"><div class="thname"><b>${esc(t.key || t.title)}</b>${t.closed ? `<span class="thl thclosed">closed</span>` : ""}<span>${t.name === EVERY ? "every thread" : t.name ? esc(t.key ? (t.title !== t.key ? t.title : "") : "not a ticket") : "anything else"}</span>${thWasHtml(t)}</div>${ask}</div>`;
 }
 document.addEventListener("click", e => {
   const x = e.target.closest?.("[data-thx]"), pin = e.target.closest?.("[data-thpin]");
@@ -14736,6 +14868,7 @@ function threadMenu(el, agent, th) {
       ...docs.map(p => link("/doc?p=" + encodeURIComponent(p), esc(p.split("/").pop()), "", p))]);
   const acts = (th && a?.live && free ? act("update", MENU_ICON.said, comb ? `Ask ${esc(shown(a.name))} for an update…` : "Ask for an update…") : "") +
     (t.ask ? act("dealt", MENU_ICON.check, "Dealt with") : "") + (un?.n ? act("read", MENU_ICON.check, "Mark as read") : "") +
+    (th && !key ? act("join", MENU_ICON.join, "Join to a ticket…") : "") + thWas(key).map(w => act("part:" + w, MENU_ICON.join, `Take “${esc(w)}” out again`)).join("") +
     (th ? act("pin", MENU_ICON.pin, thPinned(t) ? "Unpin" : "Pin to the top") : "") +
     (th ? (own1 ? "" : act("copy", LINK_COPY, key ? `Copy ${esc(key)}` : "Copy its name")) + act("remove", MENU_ICON.close, "Remove from the list") : "");
   if (!body && !acts) return false;
@@ -14764,6 +14897,8 @@ function threadMenu(el, agent, th) {
     const [go, ...rest] = x.dataset.go.split(":"), arg = rest.join(":");
     if (go === "card") return wkCardShow(arg);
     if (go === "agent") return openDetail(arg);
+    if (go === "join") return thJoinMenu(el, agent, th, keys, threads);
+    if (go === "part") return thJoin(arg, "");
     if (go === "copy") { try { await navigator.clipboard.writeText(key || t.name); } catch (err) {} return; }
     if (go === "update") {   // written in the thread's box, to be sent or changed
       const name = agent; thOpen(name, th); thShow(name, view);
@@ -14943,7 +15078,8 @@ function phThHeadHtml(t) {
   const ask = open_ ? `<div class="thask">${clr}<b>Open ask</b> · <span class="thaskq">${inline(thAskLine((t.ask._askText || t.ask.text)))}</span><small>asked ${t.ask._asked.length}× · since ${thWhen(t.ask._asked[0])}</small>${qa}</div>`
     : done || t.answered && Date.now() - t.answered < ANSWERED_FOR ? `<div class="thask ok">Answered ${thWhen(Math.max(done || 0, t.answered || 0))}</div>` : "";
   const who = t.key ? `${t.title !== t.key ? esc(t.title) + " · " : ""}${esc(shown(open))}` : t.name && t.name !== EVERY ? `not a ticket · ${esc(shown(open))}` : esc(shown(open));
-  return `<div class="thhead phth">${EMBED ? `<b class="phthback" data-phthback title="Back to the threads" aria-label="Back to the threads"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 6l-6 6 6 6"/></svg></b>` : ""}<div class="phthname"><b>${esc(t.key || t.title)}</b><span>${who}${t.closed ? ` <span class="thl thclosed">closed</span>` : ""}</span></div>${ask}</div>`;
+  const was = thWas(t.key).length ? ` · was ${esc(thWas(t.key).join(", "))}` : "";
+  return `<div class="thhead phth">${EMBED ? `<b class="phthback" data-phthback title="Back to the threads" aria-label="Back to the threads"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 6l-6 6 6 6"/></svg></b>` : ""}<div class="phthname"><b>${esc(t.key || t.title)}</b><span>${who}${was}${t.closed ? ` <span class="thl thclosed">closed</span>` : ""}</span></div>${ask}</div>`;
 }
 function phThGo(th) {
   const ag = S.agents.find(a => a.name === open), u = ag && thUn(unseenBy(ag, convFeed), th);
@@ -15320,6 +15456,18 @@ function keep(box) {
   for (const b of [...document.querySelectorAll("#main .say"), $("#dsay")]) {
     if (b !== box && (b.id === "dsay" ? open : b.dataset.name) === name && b.value !== box.value) { b.value = box.value; grow(b); }
   }
+}
+// The message being written to one agent goes to another as the owner picks them in a To menu, its attachments too. A
+// draft already kept for that other stays, above it: neither is lost.
+function draftMove(from, to) {
+  if (!from || !to || from === to) return;
+  const d = drafts(), files = atts[from] || [];
+  if (d[from]?.trim()) {
+    d[to] = d[to]?.trim() ? d[to].trimEnd() + "\n\n" + d[from] : d[from]; delete d[from];
+    try { localStorage.setItem("drafts", JSON.stringify(d)); } catch (e) { return; }
+    for (const b of [...document.querySelectorAll("textarea.say")]) { const n = b.id === "dsay" ? open : b.dataset.name; if (n === from || n === to) { b.value = d[n] || ""; grow(b); } }
+  }
+  if (files.length) { atts[to] = [...(atts[to] || []), ...files]; atts[from] = []; showAtt(from); showAtt(to); }
 }
 // Drafts kept per box, the card's and the view's, become the agent's one draft: the longer of the two.
 {
@@ -16316,7 +16464,8 @@ function chatPick(anchor) {
   const inIt = t ? t.agents.map(x => them.find(a => a.name === x)).filter(Boolean) : [], rest = them.filter(a => !inIt.includes(a));
   menuAt(anchor, key, `<div class="hd"><div>Send to</div></div>` + (inIt.length ? `<div class="mg">In this thread</div>${inIt.map(row).join("")}${rest.length ? `<div class="mg">Everyone else</div>` : ""}` : "") + rest.map(row).join(""), false);
   menu.querySelectorAll(".mi[data-pick]").forEach(mi => mi.onclick = () => {
-    menuOff(true); if (th != null || mi.dataset.pick !== cur) chatWith(path, mi.dataset.pick); else chatWith(path, null);   // the ticked one closes the chat, but for a thread's
+    menuOff(true); draftMove($(`#main .pane[data-path="${path}"] .chat .say`)?.dataset.name, mi.dataset.pick);
+    if (th != null || mi.dataset.pick !== cur) chatWith(path, mi.dataset.pick); else chatWith(path, null);   // the ticked one closes the chat, but for a thread's
   });
 }
 // A Combined pane's chat (n.chat, kept with the layout and with the pane's tab) opened with an agent, or closed for null;
@@ -16853,7 +17002,7 @@ function phByRole() {
 const phAsksMemo = new WeakMap();
 function phAsks(a) {
   if (!a.feed || ["dev", "tester"].includes(a.role)) return [];
-  const key = JSON.stringify(thCleared[a.name] || {}), m = phAsksMemo.get(a.feed);   // kept until the feed or what is dealt with changes
+  const key = joinKey() + JSON.stringify(thCleared[a.name] || {}), m = phAsksMemo.get(a.feed);   // kept until the feed or what is dealt with changes
   if (m?.key === key) return m.asks;
   const asks = threadsOf(a.feed, a.name).filter(t => t.ask && t.name !== EVERY).sort((x, y) => (y.ask._asked.at(-1) || "").localeCompare(x.ask._asked.at(-1) || ""));
   phAsksMemo.set(a.feed, {key, asks});
@@ -17114,7 +17263,7 @@ function phMixBox(el, d, t) {
   el.querySelector("textarea.say").dataset.re = re;
   const h = el.querySelector(".phmto");
   if (h.dataset.html !== head) { h.dataset.html = head; h.innerHTML = head; }
-  h.querySelector(".phmtosel").onchange = e => { if (t) { combPick[PH_MIX + "\n" + t.name] = e.target.value; combSentTo(t.name, e.target.value); } else phMixTo = e.target.value; phoneDraw(); };
+  h.querySelector(".phmtosel").onchange = e => { draftMove(to, e.target.value); if (t) { combPick[PH_MIX + "\n" + t.name] = e.target.value; combSentTo(t.name, e.target.value); } else phMixTo = e.target.value; phoneDraw(); };
   const rs = h.querySelector(".phmresel"); if (rs) rs.onchange = e => { phMixRe = e.target.value; if (!phMixRe) phMixTo ??= to; phoneDraw(); };   // General keeps whom it was to
 }
 // The tab drawn: its list, its flat feed, or the thread open (phMixTh), full screen with no header or toolbar; a feed
@@ -18904,7 +19053,7 @@ backlog) echo '{"counts":{"selected":3}}'; case "$*" in *--status*) for i in 3 2
         t("  and the pane heads it with its summary, its tab naming it", '<div class="thead"><span class="tsum">${esc(sum)}</span></div>' in PAGE, True)
         t("the bars stay out of sight until placed, and are placed before the first state",
           ('html:not(.barsplaced) :is(header,footer){display:none}' in PAGE, -1 < PAGE.find('try { placeBar(); }') < PAGE.find('load().then(() => { if (location.hash')), (True, True))
-        t("  and its state", sorted(json.loads(code("/api/state")[1])), ["agents", "bench", "compacting", "day", "disk", "even", "fonts", "full", "halting", "lead", "now", "nudgerPaused", "owner", "plan", "plugins", "prRepo", "project", "repos", "reset", "seen", "session", "shownNames", "starting", "tabs", "teamPaused", "teamUp", "termAgents", "tickets", "week"])
+        t("  and its state", sorted(json.loads(code("/api/state")[1])), ["agents", "bench", "compacting", "day", "disk", "even", "fonts", "full", "halting", "joins", "lead", "now", "nudgerPaused", "owner", "plan", "plugins", "prRepo", "project", "repos", "reset", "seen", "session", "shownNames", "starting", "tabs", "teamPaused", "teamUp", "termAgents", "tickets", "week"])
         t("the Repositories count: the branches behind, most first, with what keeps one there",
           behind_branches("current api main\nwould update api develop: 3 behind origin/develop\n"
                           "left web main: checked out with 1 uncommitted changes, 26 behind\nleft ops: the fetch failed\n"

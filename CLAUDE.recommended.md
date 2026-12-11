@@ -13,6 +13,8 @@ message it writes to the owner in its own pane with that message's thread, in sq
 
 - a ticket's key for work on a ticket: `[SE-2736]`;
 - a short name for anything with no ticket, written the same way every time for the same thing: `[GitHub billing block]`;
+- both names when a conversation becomes a ticket, on your first message about the ticket:
+  `[SE-2736 · was GitHub billing block]`. The page then shows the two as one thread; after that, use the ticket's key alone;
 - ` · ask` added when the message asks the owner something: `[GitHub billing block · ask]`. Asking the same thing
   again, before the owner answers, keeps the same tag.
 - Each paragraph about another thread opens with that thread's tag, so nothing about one thing sits under another's
