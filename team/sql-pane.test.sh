@@ -102,6 +102,22 @@ expect("it reads what ran there and no other pane's, up to 500 rows", ("select 1
 expect("once", (send(pane.read, {"as": "Ann"}, None)[1], told), ({"text": ""}, []))
 go("select bad", **{"from": {"agent": "Ann", "thread": "AB-1"}})
 expect("it is told how its own statement went, in its thread, whose ask is dealt with", (told[-1][0], "It failed: no table" in told[-1][1], told[-1][2], cleared), ("Ann", True, "AB-1", [{"thclear": {"Ann": {"AB-1": "now"}}}]))
+with open(program, "a") as f:
+    f.write("# the list is read again when the program changes\n")
+with open(program) as f:
+    was = f.read()
+with open(program, "w") as f:
+    f.write(was.replace("[{'id': 'db', 'name': 'db'}]", "[{'id': 'db', 'name': 'db'}, {'id': 'live', 'name': 'live', 'live': True, 'private': True}]"))
+send(pane.read, {"as": "Ann"}, None); told.clear()
+hush = lambda **k: send(pane.run, {"connection": "live", "sql": "select secret", "pane": "p1", **k})
+expect("a private database's rows are the owner's, and no attached agent's", (len(hush()[1]["rows"]), send(pane.read, {"as": "Ann"}, None)[1], told), (600, {"text": ""}, []))
+expect("nor can the owner pass them on by mistake", (send(pane.told, {"pane": "p1"})[0], told), (409, []))
+hush(**{"from": {"agent": "Ann", "thread": "AB-1"}})
+expect("an agent's own statement there: told it ran, and nothing it brought back", (len(told), "the owner's alone" in told[0][1], "select" in told[0][1]), (1, True, False))
+send(pane.run, {"connection": "unlisted", "sql": "select secret", "pane": "p1"})
+expect("one that is not listed is taken to be private", send(pane.read, {"as": "Ann"}, None)[1], {"text": ""})
+go("select 5")
+expect("the others are read as before", ("select 5" in send(pane.read, {"as": "Ann"}, None)[1]["text"], send(pane.told, {"pane": "p1"})[0]), (True, 200))
 pane._att["of"] = None
 expect("a restart keeps who is attached, and no rows", (pane.state()["attached"], send(pane.read, {"as": "Ann"}, None)[1]), ({"p1": "Ann"}, {"text": ""}))
 expect("no rows are written to disk", any("null" in open(os.path.join(d, f)).read() for d, _, fs in os.walk(os.path.join(T, "state")) for f in fs), False)

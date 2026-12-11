@@ -3,8 +3,9 @@ The page holds no database login: AGENT_SQL_PROGRAM, a program of the project's 
 runs each query; none ships, as it is what holds the way to the databases. Give it read-only logins: the page passes on
 whatever is typed. Name the component in AGENT_WEB_COMPONENTS (`sql`) to have the pane. The program is run as
 
-  connections   prints the databases, [{"id", "name", "kind": "mysql" or "clickhouse", "group", "note", "user",
-                "live": true on one the pane asks about before it is used}]
+  connections   prints the databases, [{"id", "name", "kind": "mysql", "clickhouse" or "postgres", "group", "note", "user",
+                "live": true on one the pane asks about before it is used, "private": true on one whose rows
+                are the owner's alone: no agent attached to the pane reads what is run there}]
   schema        reads {"connection", "database"} on stdin and prints what is there: with no database, the server's,
                 {"databases": [names]}; with one, {"tables": {table: [[column, type]]}}; or {"error"}
   run           reads {"connection", "database", "sql", "limit", "timeout"} on stdin and prints
@@ -183,11 +184,16 @@ def run(h):
         WEB.seen_merge({"thclear": {agent: {WEB.joined().get(thread.lower(), {}).get("to") or thread: WEB.now_iso()}}})
     with _lock:
         t = attached().get(str(q.get("pane") or ""))
+        alone = private(ask["connection"])
         if t:
+            t["alone"] = alone
+        if t and not alone:
             r = {"sql": ask["sql"].strip(), "connection": ask["connection"] + (f", database {ask['database']}" if ask.get("database") else ""), "at": time.strftime("%H:%M"), "got": got, "thread": thread if agent == t["agent"] else ""}
             t["runs"], t["n"] = (t["runs"] + [r])[-RUNS:], t["n"] + 1
             _ran.notify_all()
-    if t and agent == t["agent"]:
+    if t and alone and agent == t["agent"]:
+        WEB.term_tell(agent, f"The owner has run your statement on {ask['connection']}. What came back is the owner's alone: you cannot read it.", lambda: attached().get(q["pane"]) is t, thread)
+    elif t and agent == t["agent"]:
         tell(q["pane"], t, r)
     return say(200, got)
 
@@ -242,12 +248,19 @@ def attach(h):
     return say(200, {"ok": True})
 
 
+def private(connection):
+    """Are a connection's rows the owner's alone? One that is not listed is taken to be."""
+    return next((bool(c.get("private")) for c in databases()["on"] if c["id"] == connection), True)
+
+
 def told(h):
     if not h.headers.get("Origin"):
         return say(403, "only the owner can do that, on the team page")
     pane = str(body(h).get("pane") or "")
     with _lock:
         t = attached().get(pane)
+    if t and t.get("alone"):
+        return say(409, "the last query ran on a database whose rows are yours alone")
     if not t or not t["runs"]:
         return say(409, "nothing has run there since the agent was attached" if t else "no agent is attached to that pane")
     tell(pane, t, t["runs"][-1])
