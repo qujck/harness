@@ -746,3 +746,8 @@ scripts' contracts and the page's side.
   anywhere in Due, so nowhere there is a miss.
 - **2026-12-11 — a message in a conversation with no ticket goes to the agent asking there.** It went to the delivery lead,
   who had no part in it. A ticket's thread still goes to the lead.
+
+- **2026-12-11 — a ticket shows its lane's colour wherever the page shows the ticket.** On its thread, its card and its Work
+  row, in the lane's own line (solid, dashed, dotted or double), so a lane can be told at a glance outside its pane. The
+  threads' menu has Lane colours, on unless unticked and kept by each browser. A lane's item is matched to a thread by its
+  id or by its number in the ledger.

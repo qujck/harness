@@ -67,7 +67,7 @@
 .sqlpane .sqlrows td.open{white-space:pre-wrap;overflow-wrap:anywhere;max-width:640px}
 .sqldot{display:inline-block;width:7px;height:7px;margin-left:5px;border-radius:50%;background:var(--amber)}
 .sqlpane .sqlattach svg{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}
-.sqlpane .sqlattach .face{width:22px;height:22px;border-radius:50%;border-width:1px}
+.sqlpane .sqlattach .face{width:22px;height:22px}
 .sqlpane .sqltell svg{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:1.4;stroke-linecap:round;stroke-linejoin:round}
 .sqlpane .sqltell.done{color:var(--green)}
 /* the agent attached, in the pane's head beside maximise, as a terminal's is */
