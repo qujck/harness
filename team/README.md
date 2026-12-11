@@ -32,6 +32,11 @@ the lead's last, and the next start brings back those in the file. Before the te
 Repositories button, `repos-update.sh` fast-forwards develop, main and master of the local repositories (`AGENT_REPOS_ROOT`,
 else this one) where that is safe; the button shows how many are behind, checked every 15 minutes.
 
+**On WSL**, `sudo bash team/wsl-interop-keeper.sh`, once, keeps Windows programs runnable, the page's PowerShell terminals
+among them. A privileged container that runs systemd clears the kernel's list of program types, which every container
+shares, and from then on each PowerShell terminal closes as it opens. The service it installs looks every 10 seconds and puts
+WSL's entry back; `journalctl -u wslinterop-keeper` says when, and `--remove` takes it away.
+
 **Needs.** The process section (`scripts/`: the roster, `harness.env`, the ledger's claims board), tmux, and a
 Claude subscription whose usage the status line can read. Nothing in `scripts/` depends on this section.
 
