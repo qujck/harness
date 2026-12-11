@@ -29,3 +29,16 @@
 .pipelines .plh{margin:6px 0 0;font-size:calc(var(--t-s)*var(--fs,1));color:var(--mute);font-weight:600}
 .pipelines .plerr{border:1px solid var(--amber);border-radius:var(--r-m);padding:6px 10px;color:var(--text)}
 @media (max-width:600px){.pipelines .plttl{white-space:normal}}
+/* its tile on the phone's Dashboard */
+#phone .ph-dash .dtile[data-k="pipelines"] .pldtime{color:var(--mute);font-weight:400}
+#phone .ph-dash .dtile[data-k="pipelines"] .over{color:var(--amber)}
+#phone .ph-dash .dtile:not(.wide) .pldash{display:none}
+#phone .ph-dash .pldash{grid-column:1 / -1;margin-top:6px}
+#phone .ph-dash .pldrow{display:flex;align-items:center;gap:8px;min-height:36px;color:inherit;text-decoration:none;font-size:13px}
+#phone .ph-dash .pldrow + .pldrow{border-top:1px solid var(--line2)}
+#phone .ph-dash .pldface{flex:none;width:26px;display:flex;justify-content:center}
+#phone .ph-dash .pldface .face{width:26px;height:26px}
+#phone .ph-dash .pldrow .plttl{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#phone .ph-dash .pldrow .pltime{flex:none;color:var(--mute);font-variant-numeric:tabular-nums}
+#phone .ph-dash .pldrow .pltime.bad{color:var(--red)}
+#phone .ph-dash .dtile:not(.wide) .pldwide,#phone .ph-dash .dtile.wide .pldhalf{display:none}

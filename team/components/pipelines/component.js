@@ -46,5 +46,36 @@ function plBody() {
   return bad + (on.length ? on.map(plRow).join("") : `<div class="blank">No pipeline is running</div>`) +
     (past.length ? `<h4 class="plh">Just finished</h4>${past.map(plRow).join("")}` : "");
 }
+// The phone Dashboard's Pipelines tile: how many runs are active and the longest wait; full width, a line for each, or
+// the last to finish when none is. A line opens its run; the rest of the tile opens the Pipelines tab, when the toolbar has it.
+PH_DASH_OWN.push("pipelines");
+Object.defineProperty(BAR_ITEMS, "pipelines", {value: "Pipelines"});   // its name; not enumerable, so the bar, which cannot draw it, never offers it
+ADD_ICON.pipelines = PANE_ICON.pipelines;
+function plTile() {
+  const d = S?.pipelines || {}, on = plActive(), now = Date.now() / 1000;
+  const last = plAll().filter(r => plMark[r.state]).sort((a, b) => b.ended - a.ended)[0];
+  const over = r => r.longest && now - r.started > r.longest;
+  const line = r => { const who = plWho(r), live = !plMark[r.state];
+    const in_ = `<span class="pldface">${who ? face(who, "") : ""}</span><span class="plttl">${esc(plTitle(r, who) || r.name)}</span><span class="pltime${live && over(r) ? " over" : ""}${r.state === "failed" ? " bad" : ""}">${live ? plTime(now - r.started) : `${plMark[r.state]} ${plAgo(r.ended)} ago`}</span>`;
+    return /^https:\/\//.test(r.url) ? `<a class="pldrow" href="${esc(r.url)}" target="_blank" rel="noopener">${in_}</a>` : `<div class="pldrow">${in_}</div>`; };
+  const val = !d.at ? "…" : on.length ? `<b>${on.length}</b><span class="pldwide"> active</span><span class="pldhalf pldtime${on.some(over) ? " over" : ""}">${plTime(now - on[0].started)}</span>` :
+    (d.errors || []).length ? `<span class="pldtime over">Not read</span>` : `<span class="pldtime">None running</span>`;
+  const rows = on.length ? on.slice(0, 4) : last ? [last] : [];
+  return `<div class="dval">${val}</div>` + (rows.length ? `<div class="pldash">${rows.map(line).join("")}${on.length > 4 ? `<div class="pldrow pldtime">and ${on.length - 4} more</div>` : ""}</div>` : "");
+}
+const plDashOwn = phDashOwn;
+phDashOwn = k => k === "pipelines" ? plTile() : plDashOwn(k);
+// asked for by naming the component, so it joins an arranged Dashboard once, at the top; taking it out sticks
+try {
+  const mine = JSON.parse(localStorage.getItem("phonedash"));
+  if (Array.isArray(mine) && !localStorage.getItem("phonedashpipelines")) {
+    localStorage.setItem("phonedashpipelines", "1");
+    if (!mine.some(t => t?.k === "pipelines")) phDashSave([{k: "pipelines", w: 2}, ...mine]);
+  }
+} catch (e) {}
+document.addEventListener("click", e => {
+  if (phDashEdit || e.target.closest("a") || !e.target.closest('#phone .ph-dash .dtile[data-k="pipelines"]') || !phToolbar().includes("pipelines")) return;
+  localStorage.setItem("phonetab", "pipelines"); $("#phone .ph-body").scrollTop = 0; phoneDraw();
+});
 const plHtml = (big = false) => `<div class="teamlog pipelines" data-name="~pipelines"><div class="thead"><span>Pipelines</span><span class="plsum">${plActive().length ? plActive().length + " active" : ""}</span>${maxButton(big)}</div><div class="daylog plbody">${plBody()}</div></div>`;
 COMPONENT_PANES.pipelines = {...COMPONENT_PANES.pipelines, html: big => plHtml(big), phone: {html: () => `<div class="ph-pane">${plHtml()}</div>`}};
