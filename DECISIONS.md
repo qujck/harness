@@ -701,3 +701,10 @@ scripts' contracts and the page's side.
   who stopped, and keeps beside it who was running then; Start brings back both and the lead, so a machine that goes
   down before every agent has stopped still brings them all back. The team shows stopping until no team agent runs, or
   for half an hour.
+
+- **2026-12-11 — a root service puts WSL's interop entry back: `team/wsl-interop-keeper.sh`.** The owner: "this happens now
+  and then - is there a permanent solution?", of PowerShell terminals on the team page that closed as they opened. Test
+  containers running privileged with systemd had cleared the kernel's `binfmt_misc` list, which is shared by the whole
+  machine. Masking `systemd-binfmt` in those containers stops that one cause, but the next such container brings it back, so
+  the machine repairs itself whatever the cause. It is a loop rather than a path unit because the kernel sends no file
+  events for `binfmt_misc`, and it logs only when it puts the entry back.
