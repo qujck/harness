@@ -162,6 +162,19 @@ expect("live of a ticket not delivered is refused", wq("lane", "live", "ml-2").r
 M = next(l for l in json.loads(wq("lane", "list", "--json").stdout) if l["name"] == "Mail")
 expect("  a lane's progress leaves out its released tickets", (M["done"], M["total"]), (0, 1))
 
+fresh()
+wq("lane", "new", "Mail")
+for k in ("ml-1", "ml-2"):
+    wq("lane", "add", "Mail", k)
+wq("start", "ml-1", "--who", "Tim")
+wq("stop", "ml-1")
+wq("lane", "assign", "Mail", "Dick")
+expect("a ticket released before it is done is still done: delivered in its lane, in Done once",
+       (wq("done", "ml-1").returncode, bool(lanes()["Mail"]["items"][0].get("delivered")),
+        [i["key"] for i in json.load(open(Q))["done"]]), (0, True, ["ml-1"]))
+expect("  and the next developer free is not handed it", picked("Dick"), ("ml-2", "Mail"))
+expect("done of an id in no list and no lane is refused still", wq("done", "zz-1").returncode, 1)
+
 # --- the pick
 fresh({"next": [{"key": "nx-1", "title": "N"}], "later": [{"key": "lt-1", "title": "L"}]})
 wq("lane", "new", "Mail")

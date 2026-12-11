@@ -157,7 +157,7 @@ happened() {
     start|pass) [[ "$st" == in_progress ]] || return 1
                 own="$(ledger "$1" ticket-owner "$3")"; own="${own%%$'\t'*}"; own="${own#owner:}"
                 [[ -n "$own" && "${own,,}" == "${4,,}" ]] ;;
-    stop)       [[ -n "$st" && "$st" != in_progress ]] ;;
+    stop)       case "$st" in ''|in_progress|archived|wont_do) return 1 ;; esac ;;   # a finished one is done, below
     done)       [[ "$st" == archived || "$st" == wont_do ]] ;;
     *)          return 1 ;;
   esac
@@ -198,6 +198,8 @@ run() {
     while read -r kind id to; do
       [[ "$kind" == start && ( "$role" != developer || -z "$who" ) ]] && continue   # a tester's claim is not the work
       n="$(number "$top" "$id")"; [[ -n "$n" ]] || continue
+      # a close-out archives and releases at once, in either order: finished is done, never just out of Now
+      [[ "$kind" == stop ]] && happened "$top" done "$n" "" && kind=done
       happened "$top" "$kind" "$n" "${to:-$who}" || continue
       case "$kind" in
         start) ans="$(queue "$top" start "$n" --who "$who")" && [[ -n "$ans" ]] && said+=("$n doing in the work queue") ;;
@@ -341,6 +343,10 @@ done 7003"
   p 'bash scripts/ledger-db.sh release fix_a_thing done; bash scripts/ledger-db.sh archive 7002 merged' | GIT_AUTHOR_NAME= bash "$HERE/work-marker-hook.sh" PostToolUse >/dev/null
   _t "a release takes it out of Now, an archive moves it to Done, whoever runs them" "$(cat "$d/queue")" "stop 7001
 done 7002"
+  : > "$d/queue"
+  : > "$d/queue"
+  p 'bash scripts/ledger-db.sh archive 7002 merged; bash scripts/feature-ticket.sh release 7002' | GIT_AUTHOR_NAME=Ada bash "$HERE/work-marker-hook.sh" PostToolUse >/dev/null
+  _t "a close-out that archives and releases is done, never just out of Now" "$(sort -u "$d/queue")" "done 7002"
   : > "$d/queue"
   tickets 'fix_a_thing 7001 in_progress Lisa'
   p 'bash scripts/ledger-db.sh hand-over 7001 Lisa why' | GIT_AUTHOR_NAME=Ada bash "$HERE/work-marker-hook.sh" PostToolUse >/dev/null

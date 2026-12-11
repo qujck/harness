@@ -1067,8 +1067,12 @@ def main(argv):
                     it.pop("delivered", None)
                 q[args[1]].append(stamped(q[name].pop(i), args[1]))
         elif cmd == "done":
-            name, i = find(q, key)
-            into_done(q, {**q[name].pop(i), **options(args[1:], ("note", "fix"))})
+            o, it = options(args[1:], ("note", "fix")), next(iter(lane_items(q, key)), None)
+            if it and not where(q, key):   # out of Now already (released before it was archived): its lane still has it
+                into_done(q, {"key": key, "title": it.get("title") or key, "who": "", "note": "", "url": "", **o})
+            else:
+                name, i = find(q, key)
+                into_done(q, {**q[name].pop(i), **o})
         elif cmd in ("up", "down"):
             name, i = find(q, key)
             j = i - 1 if cmd == "up" else i + 1
