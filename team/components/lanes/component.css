@@ -375,3 +375,17 @@
 .worklanes.wlph .wlde{grid-template-columns:auto auto minmax(0,1fr);gap:4px 8px;padding:4px 10px}
 .worklanes.wlph .wlde .wldtx{grid-column:1/-1}
 .worklanes .wladding{margin:4px 0 2px;padding:6px 8px;border:1px dashed var(--amber);border-radius:6px;color:var(--mute);font-size:.9em}
+
+/* a line at the foot of the page for ten seconds, its time running out along its edge */
+.wltoast{position:fixed;z-index:1200;left:50%;bottom:28px;transform:translateX(-50%);display:flex;align-items:center;gap:14px;max-width:calc(100vw - 24px);padding:10px 12px 12px 16px;border:1px solid var(--line2);border-radius:var(--r-m);background:var(--box);color:var(--text);box-shadow:0 12px 34px -8px #00000080;overflow:hidden}
+.wltoast button{min-height:28px;padding:2px 14px;border:0;border-radius:var(--r-s);background:var(--green);color:#fff;font:inherit;font-weight:650;cursor:pointer}
+:root:not(.light) .wltoast button{color:#04130a}
+.wltoast > i{position:absolute;left:0;bottom:0;width:100%;height:3px;background:var(--green);transform-origin:left;animation:wltoast 10s linear forwards}
+@keyframes wltoast{to{transform:scaleX(0)}}
+
+/* a ticket being dragged: a line where it will go, and no buttons */
+body.wldragging .worklanes .wltools{opacity:0}
+.worklanes .wldr:is(.wlinsb,.wlinsa){position:relative;overflow:visible}
+.worklanes .wldr:is(.wlinsb,.wlinsa)::after{content:"";position:absolute;z-index:3;left:0;right:0;height:3px;border-radius:2px;background:var(--wlkey);pointer-events:none}
+.worklanes .wldr.wlinsb::after{top:-3px}
+.worklanes .wldr.wlinsa::after{bottom:-3px}

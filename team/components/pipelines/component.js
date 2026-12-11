@@ -1,8 +1,9 @@
 // The Pipelines pane: the CI runs the team is waiting for, the longest-waiting first, then those that finished lately.
 // The data is S.pipelines, from component.py; a run opens its own page at its provider.
-const plAll = () => S?.pipelines?.runs || [];
+let plEvery = false; try { plEvery = localStorage.getItem("plevery") === "1"; } catch (e) {}   // everyone's runs, or those of the team
+const plAll = () => (S?.pipelines?.runs || []).filter(r => plEvery || r.mine !== false);
 const plActive = () => plAll().filter(r => ["running", "queued", "waiting"].includes(r.state)).sort((a, b) => a.started - b.started);
-Object.defineProperty(PANE_TYPES, "pipelines", {get: () => plActive().length ? `Pipelines (${plActive().length})` : "Pipelines", enumerable: true});
+Object.defineProperty(PANE_TYPES, "pipelines", {get: () => plActive().length && Date.now() / 1000 - (S.pipelines.at || 0) < 300 ? `Pipelines (${plActive().length})` : "Pipelines", enumerable: true});
 (PANE_GROUPS.find(([g]) => g === "Work") || PANE_GROUPS[0])[1].push(["pipelines", "The CI runs the team is waiting for"]);
 PANE_ICON.pipelines = `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><circle cx="3" cy="8" r="1.6"/><circle cx="13" cy="4" r="1.6"/><circle cx="13" cy="12" r="1.6"/><path d="M4.6 8H7c2 0 2-4 4.4-4M7 8c2 0 2 4 4.4 4"/></svg>`;
 PH_TABS.push(["pipelines", "Pipelines"]);
@@ -12,9 +13,11 @@ PH_ICON.pipelines ??= PANE_ICON.pipelines.replace('stroke-width="1.4"', 'stroke-
 const plTime = s => { s = Math.max(0, Math.round(s)); const m = Math.floor(s / 60), h = Math.floor(m / 60);
   return h ? `${h}h ${m % 60}m` : m ? `${m}m ${s % 60}s` : `${s}s`; };
 const plAgo = t => ago(Math.max(0, Math.round(Date.now() / 1000 - t)));
-// whose run it is: the commit's author, else a title's closing "— Name", when that is one of the team
+// whose run it is: the commit's author, else a title's closing "— Name", when that is one of the team; else the developer
+// on the ticket its title or branch names
 const plWho = r => { const all = [...(S.agents || []), ...(S.bench || [])], named = /\s—\s(\w+)$/.exec(r.title)?.[1];
-  return [r.by, named].map(n => n && all.find(a => a.name.toLowerCase() === n.toLowerCase())).find(Boolean); };
+  const key = /\b[A-Z][A-Z0-9]+-\d+/.exec(r.title)?.[0] || /[A-Z][A-Z0-9]+-\d+/.exec(r.branch || "")?.[0], on = key && r.mine !== false ? all.filter(a => a.ticket === key) : [];
+  return [r.by, named].map(n => n && all.find(a => a.name.toLowerCase() === n.toLowerCase())).find(Boolean) || on.find(a => a.role === "dev") || on[0]; };
 const plTitle = (r, who) => who ? r.title.replace(new RegExp(`\\s—\\s${who.name}$`, "i"), "") : r.title;
 const plPlace = r => r.place.split("/").pop();
 // what an active run is doing: its running jobs, each with its step; with none yet, what it waits for
@@ -42,7 +45,7 @@ function plRow(r) {
 function plBody() {
   const d = S?.pipelines || {}, on = plActive(), past = plAll().filter(r => plMark[r.state]).sort((a, b) => b.ended - a.ended).slice(0, 8);
   const bad = (d.errors || []).map(e => `<div class="plerr">${esc(e.place)} could not be read: ${esc(e.text)}</div>`).join("");
-  if (!d.at) return `<div class="blank">Reading the pipelines…</div>`;
+  if (!d.at) return `<div class="blank">${d.every === 0 && !d.reading ? "Not being read: press the refresh button, or pick how often" : "Reading the pipelines…"}</div>`;
   return bad + (on.length ? on.map(plRow).join("") : `<div class="blank">No pipeline is running</div>`) +
     (past.length ? `<h4 class="plh">Just finished</h4>${past.map(plRow).join("")}` : "");
 }
@@ -77,5 +80,43 @@ document.addEventListener("click", e => {
   if (phDashEdit || e.target.closest("a") || !e.target.closest('#phone .ph-dash .dtile[data-k="pipelines"]') || !phToolbar().includes("pipelines")) return;
   localStorage.setItem("phonetab", "pipelines"); $("#phone .ph-body").scrollTop = 0; phoneDraw();
 });
-const plHtml = (big = false) => `<div class="teamlog pipelines" data-name="~pipelines"><div class="thead"><span>Pipelines</span><span class="plsum">${plActive().length ? plActive().length + " active" : ""}</span>${maxButton(big)}</div><div class="daylog plbody">${plBody()}</div></div>`;
+document.addEventListener("click", e => {
+  const b = e.target.closest("[data-plwhose]"); if (!b) return;
+  plEvery = b.dataset.plwhose === "1"; localStorage.setItem("plevery", plEvery ? "1" : ""); draw(); if ($("#phone .pipelines")) phoneDraw();
+});
+// How often the builds are read, and a read now, as a database client has them: the time between reads is the server's, so
+// every browser showing the page shares it. One minute is the least, as what may be asked of Bitbucket is shared with the agents.
+const PL_TIMES = [[0, "Off"], [60, "1 min"], [120, "2 min"], [300, "5 min"], [900, "15 min"]];
+const plEach = s => !s ? "Off" : s % 60 ? `${s}s` : s % 3600 ? `${s / 60} min` : `${s / 3600} h`;
+const PL_CLOCK = `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="8" r="5.8"/><path d="M8 4.8V8l2.2 1.6"/></svg>`;
+function plTools() {
+  const d = S?.pipelines || {}, at = d.at ? new Date(d.at * 1000).toLocaleTimeString("en-GB") : "";
+  return `<span class="pltools"><button class="plnow${d.reading ? " on" : ""}" data-plnow title="Read the builds now${at ? `: last read ${at}` : ""}" aria-label="Read the builds now">${MENU_ICON.refresh}</button>` +
+    `<button class="plevery" data-plevery title="How often the builds are read" aria-haspopup="menu">${PL_CLOCK}${esc(plEach(d.every ?? 60))}</button></span>`;
+}
+async function plAsk(body) {
+  const r = await fetch("/api/pipelines", {method: "POST", headers: {"Content-Type": "application/json", "X-Team-Say": "1"}, body: JSON.stringify(body)}).catch(() => null);
+  if (!r?.ok) return alert("Not changed: " + (r ? (await r.text()).trim() : "the page did not answer"));
+  S.pipelines = await r.json(); draw(); if ($("#phone .pipelines")) phoneDraw();
+}
+function plEveryMenu(anchor) {
+  const cur = S?.pipelines?.every ?? 60, own = !PL_TIMES.some(([s]) => s === cur); if (menuOn("plevery")) return menuOff(true);
+  menuAt(anchor, "plevery", `<div class="hd"><div>Read the builds every</div></div>` + PL_TIMES.map(([s, t]) => `<div class="mi" data-plset="${s}">${esc(t)}${MENU_ICON.check.replace("<svg", `<svg class="tick${s === cur ? "" : " off"}"`)}</div>`).join("") +
+    `<form class="plown"><label>Custom <input class="askin" type="number" min="1" max="1440" step="1" required value="${own ? Math.round(cur / 60) : ""}" placeholder="10"> min</label><button>Set</button></form>`, false);
+  menu.querySelectorAll("[data-plset]").forEach(m => m.onclick = e => { e.stopPropagation(); menuOff(true); plAsk({every: +m.dataset.plset}); });
+  const f = menu.querySelector(".plown"); f.onclick = e => e.stopPropagation();
+  f.onsubmit = e => { e.preventDefault(); const n = Math.round(+f.querySelector("input").value); if (n >= 1 && n <= 1440) { menuOff(true); plAsk({every: n * 60}); } };
+}
+// the builds are read only while they are on a screen: this says they are
+let plLooked = 0;
+setInterval(() => {
+  if (document.visibilityState !== "visible" || Date.now() - plLooked < 15000 || !S?.pipelines || ![...document.querySelectorAll('.pipelines, #phone .dtile[data-k="pipelines"]')].some(el => el.getClientRects().length)) return;
+  plLooked = Date.now();
+  fetch("/api/pipelines", {method: "POST", headers: {"Content-Type": "application/json", "X-Team-Say": "1"}, body: '{"looking":true}'}).catch(() => {});
+}, 1000);
+document.addEventListener("click", e => {
+  if (e.target.closest("[data-plnow]")) plAsk({now: true});
+  const b = e.target.closest("[data-plevery]"); if (b) { e.stopPropagation(); plEveryMenu(b); }
+});
+const plHtml = (big = false) => `<div class="teamlog pipelines" data-name="~pipelines"><div class="thead"><span>Pipelines</span><span class="plsum">${plActive().length ? plActive().length + " active" : ""}</span><span class="seg plwhose" title="Whose runs are shown">${[["", "Team"], ["1", "Everyone"]].map(([v, t]) => `<b data-plwhose="${v}" class="${!!v === plEvery ? "on" : ""}">${t}</b>`).join("")}</span>${plTools()}${maxButton(big)}</div><div class="daylog plbody">${plBody()}</div></div>`;
 COMPONENT_PANES.pipelines = {...COMPONENT_PANES.pipelines, html: big => plHtml(big), phone: {html: () => `<div class="ph-pane">${plHtml()}</div>`}};

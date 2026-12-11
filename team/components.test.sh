@@ -259,7 +259,7 @@ stamp = lambda s: time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(t0 - s))
 def ghrun(ident, status, conclusion, began, ended, branch="b", event="pull_request"):
     return {"id": ident, "workflow_id": 7, "event": event, "name": "ci", "display_title": f"run {ident}", "head_branch": branch, "status": status,
             "conclusion": conclusion, "created_at": stamp(began), "run_started_at": stamp(began), "updated_at": stamp(ended),
-            "html_url": f"https://example.test/{ident}", "head_commit": {"author": {"name": "Dev"}}, "pull_requests": [{"number": 5}]}
+            "html_url": f"https://example.test/{ident}", "head_commit": {"author": {"name": "Dev"}}, "pull_requests": [{"number": 5}], "actor": {"login": "Own" if ident == 1 else "other"}}
 ghruns = [ghrun(1, "in_progress", None, 60, 0), ghrun(2, "completed", "failure", 300, 200), ghrun(3, "completed", "skipped", 300, 299, "s"),
           ghrun(4, "queued", None, 30, 0, "q"), ghrun(5, "completed", "failure", 900, 800, "c"), ghrun(6, "completed", "success", 9000, 8900, "c"),
           ghrun(7, "completed", "success", 9900, 9700, "old"), ghrun(8, "completed", "success", 9990, 9690, "old2")]
@@ -273,12 +273,17 @@ with open(os.path.join(T, "plbin", "gh"), "w") as f:
     f.write('#!/bin/sh\ncase "$2" in\n  repos/me/good/*/jobs*) cat %s/plbin/jobs;;\n  repos/me/good/*) cat %s/plbin/runs;;\n  *) echo "gh: Not Found (HTTP 404)" >&2; exit 1;;\nesac\n' % (T, T))
 os.chmod(os.path.join(T, "plbin", "gh"), 0o755)
 path0 = os.environ["PATH"]
-os.environ.update(PATH=os.path.join(T, "plbin") + ":" + path0, AGENT_PIPELINES="github:me/good github:me/gone gitlab:me/x")
+os.environ.update(AGENT_OWNER_GITHUB="own", AGENT_OWNER_BITBUCKET_UUID="{me}", PATH=os.path.join(T, "plbin") + ":" + path0, AGENT_PIPELINES="github:me/good github:me/gone gitlab:me/x")
 w, err = load("pipelines", os.path.join(here, "components"))
 expect("the shipped pipelines component loads with its state and its pane", (err, "pipelines" in w.COMPONENT_STATE, "COMPONENT_PANES.pipelines" in w.PAGE), ("", True, True))
 expect("  the phone Dashboard can hold its tile, which the desktop bar is not offered", [x in w.PAGE for x in ("PH_DASH_OWN.push(\"pipelines\")", "phDashOwn = k => k === \"pipelines\" ? plTile() : plDashOwn(k)", "Object.defineProperty(BAR_ITEMS, \"pipelines\"")], [True] * 3)
 pl = w.COMPONENTS[0]
+pl.WEB.setting = lambda k: os.environ.get(k, "")
+w.COMPONENT_STATE["pipelines"](); time.sleep(0.3)
+expect("  with no pane on a screen nothing is read", (pl._last, pl._data["at"]), (0.0, None))
+pl._looked = time.time()
 expect("  its state never waits: nothing is read yet", w.COMPONENT_STATE["pipelines"]()["at"], None)
+expect("  it is read once a minute until the owner says otherwise", w.COMPONENT_STATE["pipelines"]()["every"], 60)
 for _ in range(100):
     if pl._data["at"]: break
     time.sleep(0.05)
@@ -300,8 +305,56 @@ expect("  another provider is one file", ([(r["id"], r["provider"]) for r in pl.
 os.remove(os.path.join(T, "pl", "providers", "gitlab.py"))
 pl.read()
 expect("  one that stops answering keeps the runs it last gave", (len(pl._data["runs"]), len(pl._data["errors"])), (1, 1))
-os.environ.pop("AGENT_PIPELINES"); os.environ["AGENTS_PR_REPO"] = "me/good"
+expect("  a run the owner's account started is the team's", {k: r["mine"] for k, r in got.items()}, {"1": True, "4": False, "5": False})
+pl.HERE = os.path.join(here, "components", "pipelines")
+iso = lambda s: stamp(s)[:-1] + ".123456Z"
+def bbrun(n, state, inner=None, pr=None, began=600, ended=None, ref="main", who="{me}"):
+    return {"uuid": f"{{{n}}}", "build_number": n, "created_on": iso(began), **({"completed_on": iso(ended)} if ended else {}), "creator": {"uuid": who},
+            "state": {"name": state, **({"result": {"name": inner}} if state == "COMPLETED" else {"stage": {"name": inner}} if inner else {})},
+            "target": {"type": "x", "selector": {"type": "pull-requests" if pr else "branches", "pattern": "**"}, "commit": {"message": "Say it\n\nmore"},
+                       **({"source": ref, "pullrequest": {"id": pr, "title": f"PR {pr}"}} if pr else {"ref_type": "branch", "ref_name": ref})}}
+asked, bbruns = [], [bbrun(1, "IN_PROGRESS", "RUNNING", pr=3, ref="a"), bbrun(2, "IN_PROGRESS", "PAUSED", pr=4, ref="b", who="{you}"), bbrun(3, "IN_PROGRESS", "PAUSED", ref="rel"),
+                     bbrun(4, "IN_PROGRESS", "PAUSED", ref="rel", began=700), bbrun(5, "COMPLETED", "FAILED", began=900, ended=800)]
+def bbget(url, user, token):
+    asked.append(url.split("/repositories/")[1].split("?")[0]); p = asked[-1]
+    if p == "acme": return {"values": [{"slug": "shop", "updated_on": iso(300)}, {"slug": "old", "updated_on": iso(90000)}]}
+    if p == "acme/shop/pipelines": return {"values": bbruns}
+    return {"values": [{"name": "build", "state": {"name": "COMPLETED"}, "completed_on": iso(120)}, {"name": "test", "state": {"name": "IN_PROGRESS"}}, {"name": "ship", "state": {"name": "PENDING"}}]}
+os.environ.update(AGENT_BITBUCKET_EMAIL="e", AGENT_BITBUCKET_TOKEN="t")
+pl.provider("bitbucket").ask = bbget
+os.environ["AGENT_PIPELINES"] = "bitbucket:acme"
+pl.read()
+bb = {r["id"]: r for r in pl._data["runs"]}
+expect("Bitbucket: a workspace's repositories pushed to lately, their runs as any other", (pl._data["errors"], {k: (r["state"], r["pr"], r["title"], r["name"], r["place"], r["mine"]) for k, r in bb.items()}),
+       ([], {"{1}": ("running", 3, "PR 3", "", "acme/shop", True), "{2}": ("passed", 4, "PR 4", "", "acme/shop", False), "{3}": ("waiting", None, "Say it", "branch rel", "acme/shop", True), "{5}": ("failed", None, "Say it", "branch main", "acme/shop", True)}))
+expect("  a run says which step it is on, of how many", [j for j in bb["{1}"]["jobs"] if j["state"] == "running"], [{"name": "test", "state": "running", "step": "", "done": 1, "steps": 3}])
+first = len(asked); pl.read()
+expect("  read again at once, Bitbucket is asked nothing", len(asked) - first, 0)
+bbmod = pl.provider("bitbucket"); bbmod._lists.clear()
+import urllib.error
+def limited(*a): asked.append("no"); raise urllib.error.HTTPError("u", 429, "", {}, None)
+bbmod.ask = limited; pl.read(); pl.read()
+expect("  told it has asked too much, it keeps what it had and asks no more for a while", (len(asked) - first, len(pl._data["runs"]), "too many requests" in pl._data["errors"][0]["text"]), (1, 4, True))
+s = serve(w)
+reads, pl._last = [], 0.0
+def one_read():
+    reads.append(pl._now); pl._now = pl._reading = False
+pl.read = one_read
+setp = lambda q: (call(w, "/api/pipelines", "POST", json.dumps(q).encode())[0], time.sleep(0.2))[0]
+expect("how often it is read: a minute at least, or not at all, and kept", (setp({"every": 30}), setp({"every": 300}), pl.state()["every"], setp({"every": 0}), pl.state()["every"]), (400, 200, 300, 200, 0))
+pl._last, reads[:] = 0.0, []
+pl.state(); time.sleep(0.2); off = len(reads); setp({"now": True}); setp({"now": True})
+expect("  off, it is read only when asked, and not twice in ten seconds", (off, reads), (0, [True]))
+s.shutdown()
+for k in ("AGENT_PIPELINES", "AGENT_OWNER_GITHUB", "AGENT_OWNER_BITBUCKET_UUID", "AGENT_BITBUCKET_EMAIL", "AGENT_BITBUCKET_TOKEN"): os.environ.pop(k)
+os.environ["AGENTS_PR_REPO"] = "me/good"
 expect("  with none named it is the project's repository on GitHub", pl.watched(), ["github:me/good"])
-os.environ.pop("AGENTS_PR_REPO"); os.environ["PATH"] = path0
+os.environ.pop("AGENTS_PR_REPO")
+os.environ["PATH"] = path0
+bar = os.path.join(T, "bar"); os.makedirs(bar)
+for f in ("one.sh", "one.sh.bak", "two.bak-2026-10-20", "bakery"):
+    open(os.path.join(bar, f), "w").write("#!/bin/sh\n"); os.chmod(os.path.join(bar, f), 0o755)
+w.SHIPPED_BAR, w.bar_dir, w.run_plugin = bar, lambda: os.path.join(T, "none"), lambda *a: None
+expect("a bar plug-in's backup beside it is not run as another", [p["key"] for p in w.plugins({})], ["bakery", "one"])
 sys.exit(1 if fails else 0)
 EOF

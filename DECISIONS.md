@@ -731,3 +731,18 @@ scripts' contracts and the page's side.
   counts, since a rule alone would be forgotten. The lead's declined findings are counted by grade too, to show whether the
   grades are inflated. Whether a change followed is read from the next request's head and costs nobody a word. Counts are
   per verdict, not per finding. A grade does not change what holds a merge.
+
+- **2026-12-11 — the SQL and K8s panes hold no login: a program of the project's own does.** The page knows only what
+  `AGENT_SQL_PROGRAM` and `AGENT_K8S_PROGRAM` print, so a project can reach its databases and clusters however it does, and
+  nothing about them is in this repository. Only the owner runs a query or confirms a change. An agent can put a
+  statement in the box, and reads rows only once the owner attaches it, as with a terminal. Rows are never written to disk
+  by the server; the browser tab keeps those on show so that a refresh does not lose them.
+- **2026-12-11 — a pane asks outside only while it is on a screen.** The owner: "this should be true for any panel". The
+  Pipelines pane says every few seconds that it is showing, and its providers are asked for nothing otherwise, once a
+  minute at most: Bitbucket's hourly allowance is shared with the agents' own work. It shows the runs the team's account
+  started, or everyone's.
+- **2026-12-11 — a ticket taken out of a lane can be put back for ten seconds.** The owner pressed the cross to close
+  a popup and lost a ticket. `work-queue.py lane restore` puts it back where it was with its notes. A dragged ticket lands where a line shows,
+  anywhere in Due, so nowhere there is a miss.
+- **2026-12-11 — a message in a conversation with no ticket goes to the agent asking there.** It went to the delivery lead,
+  who had no part in it. A ticket's thread still goes to the lead.

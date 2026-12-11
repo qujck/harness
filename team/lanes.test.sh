@@ -409,6 +409,11 @@ expect("  the other lane commands take the number too", (r.returncode, lanes()["
 r = lwq("lane", "add", "Mail", "anything_at_all", lookup=False)
 expect("  unset: add takes any id, as before", r.returncode, 0)
 
+wq("lane", "new", "Undo", "--list"); [wq("lane", "add", "Undo", k, "t") for k in ("UN-1", "UN-2", "UN-3")]; wq("lane", "hold", "UN-2", "why")
+undo = lanes()["Undo"]["items"]; wq("lane", "remove", "UN-2")
+expect("restore puts one taken out back where it was, as it was", ([i["key"] for i in lanes()["Undo"]["items"]], wq("lane", "restore", "UN-2").returncode, lanes()["Undo"]["items"]), (["UN-1", "UN-3"], 0, undo))
+expect("  once, and only one that was taken out", (wq("lane", "restore", "UN-2").returncode, wq("lane", "restore", "UN-9").returncode), (1, 1))
+[wq("lane", "remove", k) for k in ("UN-1", "UN-2", "UN-3")]; wq("lane", "drop", "Undo")
 sys.exit(1 if fails else 0)
 EOF
 rc=$?

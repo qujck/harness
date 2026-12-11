@@ -56,6 +56,8 @@ so nobody hands it out. Only the lane command and the team page's Lanes pane (te
                                                        order the page shows and a free developer takes them in; Next
                                                        and Later keep theirs)
   team/work-queue.py lane remove ID                    (out of its lane)
+  team/work-queue.py lane restore ID                   (one taken out put back where it was, with all that was said of it;
+                                                       the last 20 taken out are kept)
   team/work-queue.py lane hold ID "reason" | release ID        (held, which is parked: skipped until released, never
                                                        chased; park and unpark say the same)
   team/work-queue.py lane wait-owner ID "what" | unwait ID     (waiting on the owner: skipped, and the developer who
@@ -876,8 +878,20 @@ def lane_change(q, sub, args):
     if sub == "remove":
         need(1, "remove ID")
         l, it = lane_ticket(q, args[0])
+        q["taken"] = [*(t for t in q.get("taken") or [] if t["item"].get("key") != args[0]), {"item": it, "lane": l["name"], "at": l["items"].index(it) + 1}][-20:]
         l["items"].remove(it)
         return f"{args[0]} out of {l['name']}"
+    if sub == "restore":
+        need(1, "restore ID")
+        t = next((t for t in q.get("taken") or [] if t["item"].get("key") == args[0]), None)
+        if t is None:
+            die(f"{args[0]} was not taken out of a lane lately")
+        if lane_of(q, args[0]):
+            die(f"{args[0]} is already in the {lane_of(q, args[0])['name']} lane")
+        l = lane_named(q, t["lane"])
+        lane_place(l, t["item"], str(t["at"]))
+        q["taken"].remove(t)
+        return f"{args[0]} back in {l['name']}"
     if sub in ("park", "unpark"):
         sub = "hold" if sub == "park" else "release"
     if sub in ("hold", "wait-owner"):

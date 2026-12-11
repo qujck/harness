@@ -1,0 +1,91 @@
+/* The SQL pane, as the Work queue and Token usage panes: the page's grey ground, a box for the query and one for its
+   rows, each under a small capital heading, and the page's own switches, pills and menus. */
+.sqlpane{background:var(--bg)!important}
+.sqlpane .sqlhost,.sqlpane .sqlin{flex:1;min-height:0;display:flex;flex-direction:column}
+.sqlpane .sqlin{gap:8px;padding:2px 10px 10px;font-size:calc(var(--t-m)*var(--fs,1))}
+.sqlpane [hidden]{display:none!important}
+.sqlpane .sqlbox{display:flex;flex-direction:column;min-height:0;border:1px solid var(--line2);border-radius:var(--r-m);background:linear-gradient(180deg,var(--card1),var(--card2));overflow:hidden}
+.sqlpane .sqlask{flex:0 1 auto;max-height:calc(100% - 90px)}
+/* the line between the two, in the gap: a grip shows on it, stronger under the pointer */
+.sqlpane .sqlsplit{flex:none;height:8px;margin:-8px 0;display:flex;align-items:center;justify-content:center;cursor:row-resize;touch-action:none;outline:0;position:relative;z-index:1}
+.sqlpane .sqlsplit::before{content:"";width:44px;height:3px;border-radius:2px;background:var(--line2);transition:width .12s,background .12s}
+.sqlpane .sqlsplit:is(:hover,:focus-visible,.on)::before{width:100%;background:var(--blue,var(--mute))}
+.sqlpane .sqlres{flex:1}
+.sqlpane .sqlhd{flex:none;display:flex;align-items:center;gap:8px;min-height:34px;padding:4px 6px 4px 10px;color:var(--mute);font-size:calc(var(--t-s)*var(--fs,1))}
+.sqlpane .sqlhd > b{font-weight:650;letter-spacing:.06em;text-transform:uppercase}
+.sqlpane .sqlhd > em{font-style:normal;margin-left:-2px}
+.sqlpane :is(.sqlnote,.sqlsum){flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sqlpane .sqlsum{font-family:var(--mono)}
+.sqlpane .sqlnote.bad{color:var(--red)}
+.sqlpane .sqltext{flex:0 1 auto;min-height:54px;max-height:420px;resize:none;margin:0;padding:8px 10px;border:0;border-radius:0;background:transparent;color:var(--text);font:calc(var(--t-m)*var(--fs,1))/1.55 var(--mono);tab-size:2;outline:0}
+/* what Run would run, shaded behind the text: laid out as the box lays its text out */
+.sqlpane .sqltextbox{position:relative;display:flex;flex-direction:column;flex:0 1 auto;min-height:54px;border-top:1px solid var(--line)}
+.sqlpane .sqltext{position:relative}
+.sqlpane .sqlback{position:absolute;inset:0;overflow:hidden;pointer-events:none}
+.sqlpane .sqlback > div{box-sizing:border-box;padding:8px 10px;color:transparent;font:calc(var(--t-m)*var(--fs,1))/1.55 var(--mono);tab-size:2;white-space:pre-wrap;overflow-wrap:break-word}
+.sqlpane .sqlback mark{padding:2px 0;border-radius:2px;background:color-mix(in srgb,var(--accent,var(--hl-n)) 18%,transparent);color:transparent}
+.sqlpane .sqlft{flex:none;display:flex;align-items:center;gap:8px;min-width:0;padding:6px;border-top:1px solid var(--line);color:var(--mute);font-size:calc(var(--t-s)*var(--fs,1))}
+.sqlpane .sqlft > i{font-style:normal;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sqlpane .sqlask:focus-within{border-color:var(--mute)}
+.sqlpane .sqlpick{flex:none;display:inline-flex;align-items:center;gap:6px;height:var(--ctl);padding:0 9px;border:1px solid var(--line2);border-radius:var(--r-s);background:var(--soft);color:var(--text);font:inherit;cursor:pointer}
+.sqlpane .sqlpick:hover{background:var(--on)}
+.sqlpane .sqlpick svg{width:11px;height:11px;color:var(--mute)}
+.sqlpane .sqlicon{flex:none;display:grid;place-items:center;width:var(--ctl);height:var(--ctl);padding:0;border:0;border-radius:var(--r-s);background:none;color:var(--mute);cursor:pointer}
+.sqlpane .sqlicon:hover{background:var(--on);color:var(--text)}
+.sqlpane .sqlicon svg{width:12px;height:12px}
+.sqlpane .sqlrun{flex:none;display:inline-flex;align-items:center;justify-content:center;min-width:40px;height:var(--ctl);margin-left:auto;padding:0 12px;border:0;border-radius:999px;background:var(--green);color:#fff;font:650 1em var(--sans);cursor:pointer}
+:root:not(.light) .sqlpane .sqlrun{color:#04130a}
+.sqlpane .sqlrun svg{width:13px;height:13px}
+.sqlpane .sqlrun:hover:not(:disabled){filter:brightness(1.08)}
+.sqlpane .sqlrun:disabled{background:var(--track);color:var(--mute);cursor:default}
+.sqlpane :is(button,.sqlrows,input):focus-visible{outline:2px solid var(--cyan);outline-offset:-1px}
+.sqlpane .sqlfind{flex:0 1 150px;min-width:60px;height:var(--ctl);padding:0 8px;border:1px solid var(--line2);border-radius:var(--r-s);background:var(--box);color:var(--text);font:inherit}
+.sqllive{margin-left:6px;padding:0 6px;border-radius:999px;background:color-mix(in srgb,var(--amber) 22%,transparent);color:color-mix(in srgb,var(--amber) 65%,var(--text));font:650 .85em var(--sans);font-style:normal}
+.sqlmenu{max-height:min(60vh,520px);overflow:auto}
+.sqlmenu .tick{margin-left:auto}
+.sqlpane .sqlsure{flex:none;display:flex;flex-wrap:wrap;align-items:center;gap:6px;padding:8px 6px 8px 10px;border-top:1px solid var(--amber);background:color-mix(in srgb,var(--amber) 14%,transparent);color:var(--text)}
+.sqlpane .sqlsure span{flex:1;min-width:160px}
+.sqlpane .sqlyes{border-color:var(--amber);font-weight:650}
+.sqlpane .sqloffers:empty{display:none}
+.sqlpane .sqloffers{flex:none;display:grid;gap:6px}
+.sqlpane .sqloffer{display:flex;align-items:center;gap:8px;min-width:0;padding:5px 6px 5px 10px;border:1px solid var(--amber);border-radius:var(--r-m);background:color-mix(in srgb,var(--amber) 10%,var(--card1));color:var(--mute);font-size:calc(var(--t-s)*var(--fs,1))}
+.sqlpane .sqloffer b{color:var(--text)}
+.sqlpane .sqloffer i{flex:none;font-style:normal}
+.sqlpane .sqlwhat{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-family:var(--mono);color:var(--text2)}
+.sqlpane .sqlerr{flex:none;max-height:40%;overflow:auto;padding:8px 10px;border:1px solid color-mix(in srgb,var(--red) 40%,transparent);border-radius:var(--r-m);background:color-mix(in srgb,var(--red) 10%,var(--card1));color:var(--red);font:calc(var(--t-s)*var(--fs,1))/1.5 var(--mono);white-space:pre-wrap;overflow-wrap:anywhere}
+.sqlpane .sqlrows{flex:1;min-height:0;overflow:auto;border-top:1px solid var(--line)}
+.sqlpane .sqlrows table{border-collapse:separate;border-spacing:0;font-size:calc(var(--t-m)*var(--fs,1));font-variant-numeric:tabular-nums}
+.sqlpane .sqlrows :is(th,td){max-width:360px;padding:4px 12px;text-align:left;white-space:pre;overflow:hidden;text-overflow:ellipsis}
+.sqlpane .sqlrows td{border-top:1px solid var(--line);color:var(--text)}
+.sqlpane .sqlrows tbody tr:first-child td{border-top:0}
+.sqlpane .sqlrows th{position:sticky;top:0;z-index:1;border-bottom:1px solid var(--line2);background:var(--card1);color:var(--mute);font-weight:500;font-size:calc(var(--t-s)*var(--fs,1));cursor:pointer;user-select:none;backdrop-filter:blur(6px)}
+.sqlpane .sqlrows th:hover{color:var(--text)}
+.sqlpane .sqlrows .num{text-align:right}
+.sqlpane .sqlrows .null{color:var(--faint);font-style:italic}
+.sqlpane .sqlrows .sqln{padding:4px 4px 4px 10px;color:var(--faint);text-align:right;user-select:none;cursor:default}
+.sqlpane .sqlrows tbody tr:hover td{background:var(--track)}
+.sqlpane .sqlrows td.open{white-space:pre-wrap;overflow-wrap:anywhere;max-width:640px}
+.sqldot{display:inline-block;width:7px;height:7px;margin-left:5px;border-radius:50%;background:var(--amber)}
+.sqlpane .sqlattach svg{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}
+.sqlpane .sqlattach .face{width:22px;height:22px;border-radius:50%;border-width:1px}
+.sqlpane .sqltell svg{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:1.4;stroke-linecap:round;stroke-linejoin:round}
+.sqlpane .sqltell.done{color:var(--green)}
+/* the agent attached, in the pane's head beside maximise, as a terminal's is */
+.sqlpane .sqltop{position:absolute;z-index:1;top:7px;right:38px;display:flex;align-items:center;gap:4px}
+.sqlpane .sqldb{max-width:200px;overflow:hidden}
+.sqlpane .sqldb.none{color:var(--mute)}
+.sqlpane .sqlpick:disabled{opacity:.5;cursor:default}
+/* the suggestions under the word being typed, drawn as the page's menus are */
+.sqlac{position:fixed;z-index:1000;min-width:240px;max-width:min(520px,calc(100vw - 12px));max-height:250px;overflow:auto;padding:4px;border:1px solid var(--line2);border-radius:var(--r-m);background:var(--box);box-shadow:0 10px 30px -8px #00000066;font-size:calc(var(--t-m)*var(--fs,1))}
+.sqlaci{display:flex;align-items:center;gap:8px;padding:3px 8px;border-radius:var(--r-s);color:var(--text);cursor:pointer;white-space:nowrap}
+.sqlaci.on{background:var(--on)}
+.sqlaci:hover{background:var(--track)}
+.sqlaci > i{flex:none;width:7px;height:7px;border-radius:2px;background:var(--mute)}
+.sqlaci.column > i{background:var(--hl-n)}
+.sqlaci.table > i{background:var(--hl-t)}
+.sqlaci.database > i{background:var(--hl-v)}
+.sqlaci.call > i{background:var(--hl-a)}
+.sqlaci > span{font-family:var(--mono);overflow:hidden;text-overflow:ellipsis}
+.sqlaci > span b{font-weight:700}
+.sqlaci > em{margin-left:auto;padding-left:14px;color:var(--mute);font-style:normal;font-size:calc(var(--t-s)*var(--fs,1));overflow:hidden;text-overflow:ellipsis}
+.sqlpane .sqltext[style*="height"]{max-height:none}
