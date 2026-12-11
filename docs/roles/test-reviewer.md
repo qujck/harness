@@ -58,11 +58,15 @@ The tester assesses that result; your verdict covers the plan only.
 **Extra runs.** A run the plan did not name comes to you through the queue first, with the same things.
 Cut any run whose result could not change the tester's assessment: saying "enough" is part of the job.
 
-**The verdict.** Your verdict closes the request: clear, or a numbered list of findings, each with the test or
+**The verdict.** Your verdict closes the request: clear, or a numbered list of findings, each with its grade, the test or
 plan step, the line, what is wrong and the evidence (the source line; the query and its result). Findings longer
 than a few lines go in a file and you send its path. A defect in the change itself that you find while reading
 goes the same way, with its evidence, for the tester to report. When a fix comes back, read only what changed;
 it is a new review that starts from your session entry: the ticket, the commit you read and your findings.
+The grade is what the plan or test would let through: "breaks" (a fault that fails in production, or loses or exposes
+data), "wrong" (wrong behaviour a user would see, or a test that passes whatever the code does) or "tidy" (neither, as
+most cuts are), with "question" for one you cannot grade until it is answered. Close with the counts
+(`--grades breaks=N,wrong=N,tidy=N,question=N`): the queue refuses findings without them.
 
 **A P1 hot-fix** ships before your read: its plan comes to you after the fix has shipped, and your
 findings go to the lead on shift as on any day.

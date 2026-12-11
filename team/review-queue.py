@@ -14,14 +14,25 @@ before. The team page's Work pane draws it.
                                         work queue has only in Done goes back to Now, work-queue.py reopen)
   team/review-queue.py take code|test          (the reviewer: the request it has in hand, else the first waiting, not held)
   team/review-queue.py close ID --clean "words"      (the reviewer: approved or cleared, nothing to decide)
-  team/review-queue.py close ID --findings "words"   (the reviewer: a finding, a cut or a question, for the delivery lead)
+  team/review-queue.py close ID --findings "words" --grades breaks=N,wrong=N,tidy=N,question=N
+                                       (the reviewer: a finding, a cut or a question, for the delivery lead; how many of
+                                        each grade, a grade left out being none)
   team/review-queue.py up ID | down ID | hold ID | release ID    (the delivery lead: order among the waiting; held is skipped)
-  team/review-queue.py passed ID               (the delivery lead: a findings verdict decided and passed on)
+  team/review-queue.py passed ID [--declined breaks=N,wrong=N,tidy=N,question=N]
+                                       (the delivery lead: a findings verdict decided and passed on, and how many of each
+                                        grade were not passed on for a change; left out, none)
+  team/review-queue.py grades [--since YYYY-MM-DD]   (what each reviewer's verdicts came to: read-only)
   team/review-queue.py drop ID [--taken]      (the requester or the delivery lead: no longer wanted; a request a
                                               reviewer has taken needs --taken, and the reviewer is told to stop)
   team/review-queue.py untake ID           (whoever took it, or the delivery lead: a request taken by mistake goes back
                                               to waiting, where it was in the order; the taker is told)
   team/review-queue.py list [code|test]
+
+Each finding has a grade, by what reaches production if it is ignored: breaks (it fails there, or loses or exposes
+data), wrong (a user sees wrong behaviour, and nothing breaks) or tidy (the user loses nothing). A test reviewer's is what
+the plan or test would let through. A question is one not graded until it is answered. Findings are refused without the
+counts, and the counts go with the words. The next request of the same kind for the ticket puts its head on the findings
+before it ("next_head"): another head means a change followed them.
 
 Who is next after a clean verdict: after the code reviewer's, the delivery lead to arm it when a tester has signed the
 ticket off at the request's head (`scripts/ledger-db.sh verdicts KEY`), else a tester (or the head of testing) holding
@@ -34,8 +45,10 @@ The queue is $AGENT_REVIEW_QUEUE, else ~/.local/state/<project>/review-queue.jso
 of the directory it is run in (project_root), whichever worktree or path it is run from:
   {"items": [item, ...], "notices": [{"id", "to", "text", "at"}, ...], "next": the next id, "at", "by"}
 where an item is {"id", "kind": "code"|"test", "key", "pr", "head", "files", "changed", "read_for", "owner", "by", "added",
-"state": "waiting"|"taken"|"lead"|"done", "held", "taken_by", "taken", "verdict": "clean"|"findings", "words", "closed"}.
-A change is made under a lock and written whole, and a closed request is kept DONE_DAYS days. Who runs a command is
+"state": "waiting"|"taken"|"lead"|"done", "held", "taken_by", "taken", "verdict": "clean"|"findings", "words", "closed",
+"grades": {grade: count}, "declined": {grade: count}, "next_head"}.
+A change is made under a lock and written whole, and a closed request is kept DONE_DAYS days; what `grades`
+counts of it is then kept in GRADES_LOG, beside the queue. Who runs a command is
 AGENT_NAME, else the name of the Claude session it runs in; the roles come from agents/roster.json ($ROSTER_FILE)."""
 import fcntl
 import functools
@@ -120,8 +133,13 @@ TESTERS = ("tester", "head-of-testing")
 DONE_DAYS = 14
 # The fixed form's limits: the request is the reviewer's whole brief, so it says what changed and what to read for,
 # and the pull request says the rest.
-LIMITS = {"changed": 400, "read_for": 400, "files": 400, "owner": 300, "words": 600}
+LIMITS = {"changed": 400, "read_for": 400, "files": 400, "owner": 300, "words": 600, "clean": 600, "findings": 600}
 NOTICE_DAYS = 1
+GRADES = ("breaks", "wrong", "tidy", "question")
+GRADES_HELP = ("close --findings needs --grades breaks=N,wrong=N,tidy=N,question=N, at least one of them above 0: breaks fails in "
+               "production, or loses or exposes data; wrong shows a user wrong behaviour, and nothing breaks; tidy loses the user "
+               "nothing; question needs an answer before it can be graded")
+GRADES_LOG = os.path.join(os.path.dirname(QUEUE), "review-grades.jsonl")   # what `grades` counts of the items the queue no longer keeps
 TAG = "[review-queue, not the owner]"
 
 
@@ -220,8 +238,13 @@ def read():
 def write(q, who):
     now = int(time.time())
     keep = DONE_DAYS * 86400
+    old = [i for i in q["items"] if i.get("state") == "done" and now - i.get("closed", now) >= keep]
+    if counted := [i for i in old if i.get("verdict") in ("clean", "findings")]:
+        with open(GRADES_LOG, "a", encoding="utf-8") as f:
+            f.writelines(json.dumps({k: i[k] for k in ("id", "kind", "key", "head", "taken_by", "closed", "verdict", "grades", "declined", "next_head") if k in i}) + "\n"
+                         for i in counted)
     q.update(at=now, by=who,
-             items=[i for i in q["items"] if i.get("state") != "done" or now - i.get("closed", now) < keep],
+             items=[i for i in q["items"] if i not in old],
              notices=[n for n in q["notices"] if now - n.get("at", now) < NOTICE_DAYS * 86400])
     fd, tmp = tempfile.mkstemp(dir=os.path.dirname(QUEUE), prefix=".review-queue.")
     with os.fdopen(fd, "w", encoding="utf-8") as f:
@@ -233,6 +256,76 @@ def write(q, who):
 def notify(q, to, text):
     if to:
         q["notices"].append({"id": f"{int(time.time())}-{len(q['notices'])}-{to}", "to": to, "text": f"{TAG} {text}", "at": int(time.time())})
+
+
+def same_head(a, b):
+    """One commit, however many characters of its sha each side keeps."""
+    return bool(a and b) and (a.startswith(b) or b.startswith(a))
+
+
+def graded(text, wrong=GRADES_HELP):
+    """--grades' counts, {grade: count} with every grade in it, or an end with what they should be (wrong)."""
+    out = dict.fromkeys(GRADES, 0)
+    for part in (text or "").replace(" ", "").split(","):
+        m = re.fullmatch(r"(\w+)=(\d{1,3})", part)
+        if not m or m[1] not in out:
+            die(wrong)
+        out[m[1]] = int(m[2])
+    return out if any(out.values()) else die(wrong)
+
+
+def verdict_of(args):
+    """(verdict, words, grades or None) from close's --clean "words", or --findings "words" --grades ...: the grades are
+    needed with findings, and have no place in a clean verdict."""
+    o = options(args, ("clean", "findings", "grades"))
+    if ("clean" in o) == ("findings" in o):
+        die('close needs an id and --clean "words" or --findings "words" --grades breaks=N,wrong=N,tidy=N,question=N')
+    if "clean" in o:
+        return ("clean", o["clean"], None) if "grades" not in o else die("a clean verdict has no findings to grade")
+    return "findings", o["findings"], graded(o.get("grades"))
+
+
+def grade_line(grades):
+    """The line of counts that goes with a findings verdict's words."""
+    return "Grades: " + ", ".join(f"{n} {g}" for g, n in grades.items() if n or g != "question") + "."
+
+
+def followed(q, item):
+    """A new request: the findings of its kind for its ticket (and pull request) that came before it are followed
+    by its head."""
+    for i in q["items"]:
+        if i is not item and i["kind"] == item["kind"] and i["key"] == item["key"] and i.get("verdict") == "findings" and "next_head" not in i \
+                and (not i.get("pr") or not item.get("pr") or i["pr"] == item["pr"]):
+            i["next_head"] = item["head"]
+
+
+def grades_report(since):
+    """Each reviewer's closes since a time, with what their findings came to."""
+    items = read()["items"]
+    try:
+        with open(GRADES_LOG, encoding="utf-8") as f:
+            items = [json.loads(line) for line in f if line.strip()] + items
+    except OSError:
+        pass
+    rows = {}
+    for i in items:
+        if i.get("verdict") in ("clean", "findings") and i.get("closed", 0) >= since and i.get("taken_by"):
+            rows.setdefault((i["kind"], i["taken_by"]), []).append(i)
+    # a declined count of one number, from before they were split by grade, is of no known grade
+    no = lambda f, g: sum(i["declined"].get(g, 0) for i in f if isinstance(i.get("declined"), dict))
+    heads = ["kind", "who", "clean", "findings", *GRADES, "ungraded", *(f"-{g}" for g in GRADES), "-unknown", "new head"]
+    out = [heads]
+    for (kind, who), its in sorted(rows.items(), key=lambda r: ([*KINDS].index(r[0][0]), r[0][1])):
+        f = [i for i in its if i["verdict"] == "findings"]
+        out.append([kind, who, len(its) - len(f), len(f), *(sum((i.get("grades") or {}).get(g, 0) for i in f) for g in GRADES),
+                    sum(not i.get("grades") for i in f), *(no(f, g) for g in GRADES),
+                    sum(i["declined"] for i in f if isinstance(i.get("declined"), int)),
+                    sum(bool(i.get("next_head")) and not same_head(i["next_head"], i["head"]) for i in f)])
+    wide = [max(len(str(r[c])) for r in out) for c in range(len(heads))]
+    for r in out:
+        print("  ".join(str(x).ljust(w) if c < 2 else str(x).rjust(w) for c, (x, w) in enumerate(zip(r, wide))).rstrip())
+    print("findings to new head: findings verdicts, each grade's findings, verdicts with no grades, findings of each grade "
+          "the lead declined (-unknown: grade not recorded), and verdicts a new head followed")
 
 
 def find(q, ident):
@@ -321,6 +414,14 @@ def main(argv):
             die("list takes code or test")
         show(read(), args[0] if args else None)
         return
+    if cmd == "grades":
+        day = options(args, ("since",)).get("since", "1970-01-01")
+        try:
+            since = time.mktime(time.strptime(day, "%Y-%m-%d"))
+        except ValueError:
+            die(f"--since {day!r} is not a date like 2026-12-11")
+        grades_report(since)
+        return
     who = me()
     if not who:
         die("this is not a named Claude session (or set AGENT_NAME)")
@@ -348,6 +449,7 @@ def main(argv):
                     "read_for": o["read_for"], "owner": o.get("owner", ""), "by": who, "added": now, "state": "waiting", "held": False}
             q["next"] += 1
             q["items"].append(item)
+            followed(q, item)
             ahead = len(waiting(q, args[0])) - 1
             notify(q, holder(KINDS[args[0]]), f"A request is waiting for you ({ahead} ahead of it): {item['key']} from {who}. "
                                               f"Run `team/review-queue.py take {args[0]}` when you are free.")
@@ -363,22 +465,24 @@ def main(argv):
                     print("nothing waiting")
                     return
                 item.update(state="taken", taken_by=who, taken=now)
-            out = brief(item) + f"\nClose it with: team/review-queue.py close {item['id']} --clean \"...\"  or  --findings \"...\""
+            out = brief(item) + f"\nClose it with: team/review-queue.py close {item['id']} --clean \"...\"  or  --findings \"...\" --grades breaks=N,wrong=N,tidy=N,question=N"
         elif cmd == "close":
-            if len(args) != 3 or args[1] not in ("--clean", "--findings"):
-                die('close needs an id and --clean "words" or --findings "words"')
+            if not args:
+                die("close needs a request id")
             item = find(q, args[0])
             need(who, KINDS[item["kind"]])
             if item["state"] not in ("taken", "waiting"):
                 die(f"#{item['id']} is already closed")
-            words = options(["--words", args[2]], ("words",))["words"]
-            verdict = args[1][2:]
+            verdict, words, grades = verdict_of(args[1:])
+            if grades:
+                item["grades"] = grades
+                words = f"{words}\n\n{grade_line(grades)}"
             item.update(verdict=verdict, words=words, closed=now, taken_by=item.get("taken_by") or who,
                         state="done" if verdict == "clean" else "lead")
             lead = holder(LEAD)
             if verdict == "findings":
                 notify(q, lead, f"{who}, as {said(KINDS[item['kind']])}, has findings on {item['key']} ({where(item)}): "
-                                f"{words} When you have decided and passed them on, run `team/review-queue.py passed {item['id']}`.")
+                                f"{words} When you have decided and passed them on, run `team/review-queue.py passed {item['id']}`, with --declined breaks=N,wrong=N,tidy=N,question=N for any you did not pass on for a change.")
                 out = f"#{item['id']} closed with findings; the delivery lead is told"
             elif item["kind"] == "code":
                 signer = signed_off(item["key"], item["head"])
@@ -423,14 +527,21 @@ def main(argv):
                 notify(q, was, f"{who} gave #{item['id']} ({item['key']}) back to the queue: it is not yours. Leave it.")
             out = f"#{item['id']} back to waiting" + (f"; {was} is told" if was and was != who else "")
         elif cmd in ("up", "down", "hold", "release", "passed"):
-            if len(args) != 1:
+            if not args or len(args) != 1 and cmd != "passed":
                 die(f"{cmd} needs a request id")
             item = find(q, args[0])
             need(who, LEAD)
             if cmd == "passed":
                 if item["state"] != "lead":
                     die(f"#{item['id']} has no findings waiting on the lead")
-                item.update(state="done", passed=now)
+                had, no = item.get("grades"), options(args[1:], ("declined",)).get("declined")
+                if no is not None:
+                    why = "--declined is how many of each grade were not passed on, as breaks=N,wrong=N,tidy=N,question=N" + \
+                          (f"; #{item['id']} had {grade_line(had)[8:-1]}" if had else "") + ". Leave it out when all went on"
+                    no = graded(no, why)
+                    if had and any(no[g] > had[g] for g in GRADES):
+                        die(why)
+                item.update(state="done", passed=now, declined=no or dict.fromkeys(GRADES, 0))
             elif cmd in ("hold", "release"):
                 item["held"] = cmd == "hold"
             else:
