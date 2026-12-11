@@ -144,5 +144,32 @@ r = subprocess.run(["node", os.path.join(T, "card.js")], input=json.dumps(feed),
 expect("a ticket's card leaves out lines of another ticket's thread that mention it, and keeps its own",
        json.loads(r.stdout or "null") if r.returncode == 0 else r.stderr[:300],
        ["AB-1: started on the retirement", "the host goes on Friday"])   # its tag shown as the card is that thread
+
+# whom a message from a Combined pane's thread goes to before the owner has written in it
+with open(os.path.join(T, "to.js"), "w") as f:
+    f.write("\n".join(["const S = {lead: 'Lead', agents: ['Lead', 'Ann', 'Ben'].map(name => ({name, live: true}))}, combPick = {}, combSent = {}, LINES = JSON.parse(process.argv[2]), combinedLines = () => LINES;",
+        part("const TICKET_TH =", "\n"), part("function combTo(", "\n}\n"),
+        "console.log(combTo('pane', JSON.parse(process.argv[3]), {}, ['Lead', 'Ann', 'Ben']))"]))
+def to(thread, lines=[]):
+    r = subprocess.run(["node", os.path.join(T, "to.js"), json.dumps(lines), json.dumps({"asks": [], "agents": [], **thread})], capture_output=True, text=True)
+    return r.stdout.strip() if r.returncode == 0 else r.stderr[:300]
+expect("a conversation goes to the agent asking in it, not the lead", to({"name": "New panels", "asks": [{"agent": "Ann"}], "agents": ["Lead", "Ann"]}), "Ann")
+expect("with nothing asked, to the last of its agents to speak", to({"name": "New panels", "agents": ["Ben", "Ann"]}), "Ben")
+expect("a ticket's thread goes to the lead", to({"name": "AB-1", "asks": [{"agent": "Ann"}], "agents": ["Ann"]}), "Lead")
+expect("either goes to whom the owner last wrote to in it", to({"name": "AB-1", "agents": ["Ann"]}, [{"kind": "owner", "_thread": "AB-1", "_agent": "Ben", "ts": "2026-11-15T10:00:01Z"}]), "Ben")
+
+# the threads a Combined pane's box finds as a name is typed in it
+with open(os.path.join(T, "found.js"), "w") as f:
+    f.write("\n".join([part("const TICKET_TH =", "\n"), part("function thFound(", "\n}\n"),
+        "const list = [['AB-422', 'A bigger volume', 5], ['CD-1422', 'Unused limit', 9], ['AB-421', 'Runs out of disk', 7], ['New panels', '', 8]].map(([name, title, at]) => ({name, title, at, said: name !== 'CD-1422'}));",
+        "console.log(thFound(list, process.argv[2]).map(t => t.name).join())"]))
+def found(q):
+    r = subprocess.run(["node", os.path.join(T, "found.js"), q], capture_output=True, text=True)
+    return r.stdout.strip() if r.returncode == 0 else r.stderr[:300]
+expect("a number alone finds its ticket first", found("422"), "AB-422,CD-1422")
+expect("the start of a key finds each, the latest first, and the key as typed last", found("ab-42"), "AB-421,AB-422,AB-42")
+expect("words of a title find it", found("disk out"), "AB-421")
+expect("a conversation is found by its name", found("new p"), "New panels")
+expect("nothing typed lists what was said, the latest first", found(""), "New panels,AB-421,AB-422")
 sys.exit(1 if fails else 0)
 EOP

@@ -45,6 +45,7 @@ def runs(place):
             "id": str(r["id"]), "kind": f"{r['workflow_id']} {r['event']}", "name": r.get("name") or "",
             "title": r.get("display_title") or "", "branch": r.get("head_branch") or "", "pr": pr,
             "by": ((r.get("head_commit") or {}).get("author") or {}).get("name") or "", "url": r.get("html_url") or "",
+            "who": (r.get("actor") or {}).get("login") or "",
             "state": st, "started": at(r.get("run_started_at") or r["created_at"]),
             "ended": at(r["updated_at"]) if r["status"] == "completed" else None})
     for r in out:

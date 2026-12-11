@@ -1909,7 +1909,7 @@ def plugins(facts=None):
         for f in names:
             path, name = os.path.join(d, f), re.sub(r"\.[A-Za-z0-9]+$", "", f)
             key = prefix + re.sub(r"[^a-z0-9_-]", "-", name.lower())
-            if f.startswith(".") or not os.path.isfile(path) or not os.access(path, os.X_OK):
+            if f.startswith(".") or re.search(r"\.bak(\W|$)", f) or not os.path.isfile(path) or not os.access(path, os.X_OK):
                 continue
             was = _plugged.get(path)
             if (not was or now - was["at"] >= max(4, was.get("every", 60))) and path not in _plugging:   # the state is built as often as once a second
@@ -5794,6 +5794,8 @@ def term_runs(name, items):
             it = {"kind": "said", "who": "", "ts": r["ts"], "lane": "owner", "with": "", "term": t.tid, "text": text}
             if r["kind"] == "run":
                 it["termCmd"] = r["cmd"] if len(r["cmd"]) <= 300 else r["cmd"][:300] + "\n…"
+                if not r["done"]:
+                    it["termRun"] = t.label   # the page marks its thread while it runs
                 it["termOut"] = term_run_styled(r["raw"], r["cmd"], 6, t.kind) if r["raw"] else []
             at = next((i for i, x in enumerate(items) if (x.get("ts") or "") > r["ts"] or x["kind"] in ("live", "pending")), len(items))
             items = items[:at] + [it] + items[at:]
@@ -8366,6 +8368,12 @@ html.phone #menu .thjoinkey{font-size:16px}
 .feed > .earlier{flex:none;width:auto !important;margin-bottom:8px;padding:4px 14px;border:1px solid var(--line2);border-radius:999px;background:none;color:var(--mute);font:calc(var(--t-m)*var(--fs,1)) var(--sans);cursor:pointer}
 .feed > .earlier:hover{color:var(--text);border-color:var(--mute)}
 .teamlog .chead .cto{color:var(--mute);font-size:calc(var(--t-m)*var(--fs,1))}
+.thrun{display:inline-grid;place-items:center;flex:none;align-self:center;width:18px;height:18px;border-radius:50%;color:var(--green);animation:thrun 1.6s ease-in-out infinite}
+.thrun svg{width:13px;height:13px}
+.thmini .thrun{width:14px;height:14px}
+.thmini .thrun svg{width:10px;height:10px}
+@keyframes thrun{0%,100%{background:color-mix(in srgb,var(--green) 12%,transparent)}50%{background:color-mix(in srgb,var(--green) 45%,transparent)}}
+@media (prefers-reduced-motion:reduce){.thrun{animation:none;background:color-mix(in srgb,var(--green) 25%,transparent)}}
 .thitem .thwho{display:flex;flex:none;flex-wrap:wrap;align-items:center;gap:3px;margin:2px 0;padding:0}
 .thitem .thwho > span{display:flex}
 :is(#main,#detail) .thitem .thwho :is(.ph-por.pp,.pp-ini){width:20px;height:20px;font-size:8px}
@@ -13097,6 +13105,7 @@ function combinedThreads(key, chosen = thChosen(key), out = [], lines = combined
     const mine = !out.includes(ppAgent(a)?.role), ask = ppBenched(a) || !mine ? null : t.ask, m = by.get(t.name) || by.set(t.name, {...t, last: 0, any: 0, at: "", ask: null, asks: [], answered: 0, latest: "", said: 0, parts: [], agents: []}).get(t.name);
     m.parts.push([a, {...t, ask}]);
     if (t.any && (mine || t.name === sel)) m.agents.push(a);
+    if (t.running && t.running !== m.running) m.running = [...new Set([...m.running || [], ...t.running])];
     if (t.latest && t.last >= m.said) { m.latest = t.latest; m.said = t.last; }
     m.last = Math.max(m.last, t.last); m.any = Math.max(m.any, t.any); m.answered = Math.max(m.answered, t.answered); if ((t.at || "") > m.at) m.at = t.at;
     if (ask) m.asks.push({agent: a, ask});
@@ -13127,9 +13136,9 @@ function combinedUnseen(lines) {
   return out;
 }
 // Who a message from a Combined pane's open thread goes to: whoever was picked for it, else the agent the owner last
-// wrote to in it, else the delivery lead, else the agent whose ask is open in it, else the last of its agents to speak
-// that is running, else its chat's. It stays as it is while the thread is shown, so that nobody's speaking changes it
-// under a message being written.
+// wrote to in it, else, on a ticket, the delivery lead; in a conversation with no ticket, and where the lead is not
+// running, the agent whose ask is open in it, else the last of its agents to speak, else its chat's. It stays as it is
+// while the thread is shown, so that nobody's speaking changes it under a message being written.
 const combPick = {};   // pane + thread -> agent
 // whom this browser last sent to in each thread, and when: thread -> [agent, ms]. An agent's feed holds only its newest
 // lines, so after a long turn of tool calls the owner's last message to it there may not be in it.
@@ -13144,7 +13153,8 @@ function combTo(key, t, n, chosen) {
   if (!can(combPick[k])) {
     const line = combinedLines(chosen).filter(it => it.kind === "owner" && (it._in ?? it._thread ?? "") === t.name).pop(), sent = combSent[t.name];
     const wrote = sent && can(sent[0]) && !(line && Date.parse(line.ts) > sent[1]) ? sent[0] : line?._agent;
-    combPick[k] = [wrote, S.lead, t.asks[0]?.agent, ...t.agents, n.chat].find(can) || "";
+    const talk = t.name && !TICKET_TH.test(t.name);
+    combPick[k] = [wrote, ...(talk ? [] : [S.lead]), t.asks[0]?.agent, ...t.agents, S.lead, n.chat].find(can) || "";
   }
   return combPick[k];
 }
@@ -13202,7 +13212,7 @@ function combinedHtml(path, n, full, big) {
   const re = one || (combRe[key] && combRe[key].agent === n.chat ? all.find(t => t.name === combRe[key].th) || {name: combRe[key].th, title: combRe[key].th} : null);
   const chat = talk ? `<div class="chat" style="--c:${talk.colour}"><div class="chead"><span class="cto">To</span>${n.badge === "icon" || n.badge === "card" ? face(talk, pick, " pick")
     : ""}<span class="name pick" style="--c:${talk.colour}" ${pick}>${esc(shown(talk.name))} ▾</span>${all.length ? reTag(re) : ""}${termMark(talk.name)}${one ? "" : `<span class="x" data-chat="${esc(path)}" title="Close the chat">${MENU_ICON.close}</span>`}</div>${sayRow(talk)}</div>` : "";
-  const feed = `<div class="feed" data-key="${esc(fkey)}"${keep ? " data-kept" : ""}>${keep ? "" : !chosen.length ? `<div class="empty">no agent in these roles is running</div>` : thr && !one ? `<div class="empty">the roles counted have no threads</div>` : head + feedHtml(log, "", !full, ALL, one ? one.name : null, mark)}</div>${full ? `<button class="newest" title="Back to the newest turn">↓ Newest</button>` : ""}${chat}`;
+  const feed = `<div class="feed" data-key="${esc(fkey)}"${keep ? " data-kept" : ""}>${keep ? "" : !chosen.length ? `<div class="empty">no agent in these roles is running</div>` : thr && !one ? `<div class="empty">the roles counted have no threads</div>` : one && !log.length && thAsked(key) === one.name ? head + `<div class="empty">No messages about ${esc(one.name)} are kept from the agents shown here</div>` : head + feedHtml(log, "", !full, ALL, one ? one.name : null, mark)}</div>${full ? `<button class="newest" title="Back to the newest turn">↓ Newest</button>` : ""}${chat}`;
   const un = thr ? combinedUnseen(tl) : {}, unFirst = thUnreadFirst(all, un, one?.name), tbtn = roleFilter(n, "troles", path, "Counting");
   const body = thr ? `<div class="thbody${thFolded() ? " thfold" : ""}"><div class="thlist">${thListHtml(thHoldOrder(unFirst, $(`#main .pane[data-path="${path}"] .teamlog.combined .thlist`)), one?.name, un, key, talk?.colour || colours[one?.agents[0]] || "")}</div>` +
     `<div class="thchips">${tbtn}${thChipsHtml(unFirst, one?.name, un)}</div>${feed}</div>` : feed;
@@ -14426,6 +14436,7 @@ function threadsOf(items, name, sel = phTh[name] ?? localStorage.getItem("thread
     const th = it._thread || "", ts = Date.parse(it.ts) || 0, t = shows(it) ? get(th) : {};
     const upto = Math.max(ts, ...(it._asked || []).map(x => Date.parse(x) || 0)); t.any = Math.max(t.any, upto); if (counts(it)) t.last = Math.max(t.last, upto);
     const at = (it._asked || [it.ts]).at(-1) || ""; if (at > (t.at || "")) t.at = at;
+    if (it.termRun) (t.running ||= []).push(it.termRun);
     if (it._ask && !it.past) ask[th] = it;   // one of an earlier conversation's ended with it
     if (it._withdraws) ask[th] = null;
     if (["owner", "echo", "pending"].includes(it.kind)) { if (ask[th]) t.answered = ts; ask[th] = null; }
@@ -14459,7 +14470,9 @@ function threadsOf(items, name, sel = phTh[name] ?? localStorage.getItem("thread
   // in a Combined pane, a pinned thread whose lines are no longer in the conversations loaded is there all the same, empty
   if (key.startsWith(COMB)) for (const p of pins) if (!by.has(p)) by.set(p, {name: p, last: 0, any: 0, at: "", ask: null, answered: 0, latest: ""});
   for (const th of by.keys()) tkWant(th);
-  return [...by.values()].filter(t => !t.name || !shut(t) && (!hid[t.name] || (t.at || "") > hid[t.name])).map(t => ({...t, key: isKey(t.name) ? t.name : "", closed: isKey(t.name) && closed(t.name), stage: isKey(t.name) ? stage(t.name) : "", title: t.name ? isKey(t.name) && title(t.name) || t.name : "General"}))
+  const askedFor = key.startsWith(COMB) && thAsked(key) === sel && sel ? sel : null;   // one opened by its name is there while it is open, hidden, empty or not
+  if (askedFor && !by.has(askedFor)) by.set(askedFor, {name: askedFor, last: 0, any: 0, at: "", ask: null, answered: 0, latest: ""});
+  return [...by.values()].filter(t => !t.name || !shut(t) && (!hid[t.name] || t.name === askedFor || (t.at || "") > hid[t.name])).map(t => ({...t, key: isKey(t.name) ? t.name : "", closed: isKey(t.name) && closed(t.name), stage: isKey(t.name) ? stage(t.name) : "", title: t.name ? isKey(t.name) && title(t.name) || t.name : "General"}))
     .sort(thOrder())
     .reduce((xs, t) => (xs.push(t), xs), [{name: EVERY, title: "All", key: "", last: Math.max(0, ...[...by.values()].map(t => t.last)), ask: null, answered: 0, latest: ""}]);
 }
@@ -14623,6 +14636,49 @@ document.addEventListener("click", e => {
 // are counted, the order, Remove closed, Full or Summary and how its agents are shown; an agent's, the order and Remove
 // closed. A line over the list says what they are.
 const thSetBtn = key => `<b class="thsetbtn" data-thset="${esc(key)}" title="Who is shown, what is counted and the order">${MENU_ICON.more}</b>`;
+// Open a thread by its name (the owner could not find one to open): a Combined
+// pane's button over its list opens a box that finds, as it is typed in, any thread its agents have spoken in and any
+// ticket the page knows, closed and hidden ones too: by key, by number alone, or by words of its title. Enter opens the
+// first, or the one the arrows are on; a whole key that nothing matches can be opened all the same.
+const thAsked = key => localStorage.getItem("thasked:" + key);
+const thFindBtn = key => key.startsWith(COMB) ? `<b class="thsetbtn" data-thfind="${esc(key)}" title="Open a ticket or thread by its name">${MENU_ICON.search}</b>` : "";
+function thFindList(key) {
+  const d = wkData(true), all = new Map(), put = (name, title, at = 0, said = false) => { if (!name || name === EVERY) return;
+    const t = all.get(name) || all.set(name, {name, title: "", at: 0, said: false}).get(name); t.title ||= title || ""; t.at = Math.max(t.at, at || 0); t.said ||= said; };
+  for (const it of combinedLines(thChosen(key))) put(it._in ?? it._thread ?? "", "", Date.parse(it.ts) || 0, true);
+  d.tickets.forEach(t => put(t.id || t.ref, t.title)); d.queue.forEach(i => put(i.key, i.title));
+  d.history.forEach(h => put(h.key, String(h.title || "").replace(new RegExp("^\\[?" + h.key + "\\]?[\\s:·-]*"), ""), (h.t || 0) * 1000));
+  return [...all.values()];
+}
+function thFound(list, q) {
+  const low = q.trim().toLowerCase(); if (!low) return list.filter(t => t.said).sort((a, b) => b.at - a.at);
+  const words = low.split(/\s+/), rank = t => { const n = t.name.toLowerCase(), num = n.match(/[-#](\d+)$/)?.[1] || "";
+    return n === low ? 0 : num && num === low ? 1 : n.startsWith(low) ? 2 : num && num.startsWith(low) ? 3 : n.includes(low) ? 4 : words.every(w => (n + " " + t.title.toLowerCase()).includes(w)) ? 5 : 9; };
+  const hits = list.map(t => [rank(t), t]).filter(([r]) => r < 9).sort((a, b) => a[0] - b[0] || b[1].at - a[1].at).map(([, t]) => t);
+  const key = q.trim().toUpperCase();
+  return TICKET_TH.test(key) && !hits.some(t => t.name === key) ? [...hits.slice(0, 11), {name: key, title: "", at: 0, said: false}] : hits;
+}
+function thFindMenu(btn, key) {
+  if (menuOn("thfind:" + key)) return menuOff(true);
+  menuAt(btn, "thfind:" + key, `<div class="hd"><div>Open a ticket or thread</div></div><input class="srch" type="search" placeholder="Its number, or words of its title" aria-label="A ticket or thread's name" autocomplete="off" spellcheck="false"><div class="sres thfound"></div>`);
+  const box = menu.querySelector(".srch"), res = menu.querySelector(".sres"), list = thFindList(key); let hits = [], at = 0;
+  const show = () => { res.innerHTML = hits.length ? hits.map((t, i) => `<div class="mi wmi${i === at ? " at" : ""}" data-i="${i}"><span class="wtxt"><b>${esc(t.name)}</b><span>${esc(t.title || (TICKET_TH.test(t.name) ? "" : "Conversation"))}${t.said ? "" : `${t.title ? " · " : ""}no messages kept here`}</span></span></div>`).join("") : `<div class="mi off">Nothing of that name</div>`;
+    res.querySelector(".at")?.scrollIntoView({block: "nearest"}); };
+  const find = () => { hits = thFound(list, box.value).slice(0, 12); at = 0; show(); };
+  const go = t => { if (!t) return; menuOff(true); localStorage.setItem("thasked:" + key, t.name); thOpen(key, t.name); draw(); };
+  box.oninput = find;
+  box.onkeydown = e => { e.stopPropagation();
+    if (e.key === "Escape") menuOff(true); else if (e.key === "Enter") { e.preventDefault(); go(hits[at]); }
+    else if (["ArrowDown", "ArrowUp"].includes(e.key) && hits.length) { e.preventDefault(); at = (at + (e.key === "ArrowDown" ? 1 : hits.length - 1)) % hits.length; show(); } };
+  res.onclick = e => { const mi = e.target.closest("[data-i]"); if (mi) { e.stopPropagation(); go(hits[+mi.dataset.i]); } };
+  find(); setTimeout(() => box.focus(), 0);
+}
+document.addEventListener("click", e => {
+  const b = e.target.closest?.("[data-thfind]"); if (!b) return;
+  e.stopImmediatePropagation(); e.preventDefault(); thFindMenu(b, b.dataset.thfind);
+}, true);
+// a terminal beside a thread's name while a command the owner ran for it is still running there
+const thRuns = t => t.running ? `<span class="thrun" role="img" aria-label="Running" title="Running in ${esc([...new Set(t.running)].join(", "))}">${PANE_ICON.shell}</span>` : "";
 const thSortWords = () => TH_SORTS.find(([k]) => k === thSort())[1].toLowerCase();
 // who a Combined pane shows, in a few words
 const thRoleName = r => plural(roleList().find(x => x.role === r)?.name || r);
@@ -14715,12 +14771,12 @@ function thUnreadFirst(all, un, sel) {
 function thListHtml(list, sel, un = {}, key = "", colour = "") {
   // the open one's colour, where the list's own place has none; any other in its latest agent's, for its unread count
   const c = t => { const k = t.name === sel ? colour : colours[t.agents?.[0]]; return k ? ` style="--c:${k}"` : ""; };
-  if (thFolded()) return THMORE + `<div class="thtools">${thSetBtn(key)}${thFoldBtn()}</div>` + list.map(t => {
+  if (thFolded()) return THMORE + `<div class="thtools">${thFindBtn(key)}${thSetBtn(key)}${thFoldBtn()}</div>` + list.map(t => {
     const u = t.name === sel || sel === EVERY ? null : thUn(un, t.name), badge = u?.n ? unseenBadge(u.n, u.ask && !!t.ask) : "";   // Everything open: all of it is in view
     const tip = t.title + (t.ask ? `: waiting on you, asked ${t.ask._asked.length}×` : "");
-    return `<div class="thitem thmini${t.name === sel ? " on" : ""}"${c(t)} data-thread="${esc(t.name)}" title="${esc(tip)}">${badge}${thPinBtn(t)}<span class="thl${t.ask ? " ask" : ""}">${esc(t.key || (t.name === EVERY ? "All" : t.name) || "General")}</span>${thX(t)}</div>`;
+    return `<div class="thitem thmini${t.name === sel ? " on" : ""}"${c(t)} data-thread="${esc(t.name)}" title="${esc(tip)}">${badge}${thRuns(t)}${thPinBtn(t)}<span class="thl${t.ask ? " ask" : ""}">${esc(t.key || (t.name === EVERY ? "All" : t.name) || "General")}</span>${thX(t)}</div>`;
   }).join("");
-  return `<div class="thtools"><span class="thsumm" title="${esc(thSummary(key))}">${esc(thSummary(key))}</span>${THMORE}${thSetBtn(key)}${thFoldBtn()}</div>` + list.map(t => {
+  return `<div class="thtools"><span class="thsumm" title="${esc(thSummary(key))}">${esc(thSummary(key))}</span>${THMORE}${thFindBtn(key)}${thSetBtn(key)}${thFoldBtn()}</div>` + list.map(t => {
     const u = t.name === sel || sel === EVERY ? null : thUn(un, t.name), badge = u?.n ? unseenBadge(u.n, u.ask && !!t.ask) : "";   // Everything open: all of it is in view
     const tag = t.ask ? `<span class="thl ask">waiting on you · asked ${t.ask._asked.length}×</span>`
       : t.answered && Date.now() - t.answered < ANSWERED_FOR ? `<span class="thl ok">answered</span>`
@@ -14730,7 +14786,7 @@ function thListHtml(list, sel, un = {}, key = "", colour = "") {
     const closed = t.closed ? `<span class="thl thclosed" title="Done in Work">closed</span>` : "";
     const ags = unFaces(t.agents || [], u), who = t.name && ags.length ? `<span class="thwho ppdesk">${ags.slice(0, 5).map(x => `<span title="${esc(shown(x))}${ppBenched(x) ? " (benched)" : ""}">${unFace(x, u?.by?.[x])}</span>`).join("")}${ags.length > 5 ? `<i title="${esc(ags.slice(5).map(shown).join(", "))}">+${ags.length - 5}</i>` : ""}</span>` : "";
     // its key (else its name), with its count, who is in it and the time since its last line; a ticket's title under it
-    const head = `<b class="thtop">${who ? "" : badge}<span${t.key ? ` class="thk"` : ""}>${esc(t.key || t.title)}</span>${closed}${who}${ago}</b>` + (t.key && t.title !== t.key ? `<span class="thkey">${esc(t.title)}</span>` : "");
+    const head = `<b class="thtop">${who ? "" : badge}<span${t.key ? ` class="thk"` : ""}>${esc(t.key || t.title)}</span>${thRuns(t)}${closed}${who}${ago}</b>` + (t.key && t.title !== t.key ? `<span class="thkey">${esc(t.title)}</span>` : "");
     return `<div class="thitem${t.name === sel ? " on" : ""}"${c(t)} data-thread="${esc(t.name)}">${head}${thX(t)}${thPinBtn(t)}${tag}</div>`;
   }).join("");
 }
@@ -14867,6 +14923,7 @@ function threadMenu(el, agent, th) {
     group("Links in it", [...links.map(u => link(u, esc(u.replace(/^https?:\/\/(www\.)?/, "").replace(/^(.{20}).{6,}(.{32})$/, "$1…$2")), "", u)),
       ...docs.map(p => link("/doc?p=" + encodeURIComponent(p), esc(p.split("/").pop()), "", p))]);
   const acts = (th && a?.live && free ? act("update", MENU_ICON.said, comb ? `Ask ${esc(shown(a.name))} for an update…` : "Ask for an update…") : "") +
+    (key && window.wlLaneMenu ? act("lane", PANE_ICON.worklanes || MENU_ICON.plus, esc(window.wlLaneWords(key))) : "") +
     (t.ask ? act("dealt", MENU_ICON.check, "Dealt with") : "") + (un?.n ? act("read", MENU_ICON.check, "Mark as read") : "") +
     (th && !key ? act("join", MENU_ICON.join, "Join to a ticket…") : "") + thWas(key).map(w => act("part:" + w, MENU_ICON.join, `Take “${esc(w)}” out again`)).join("") +
     (th ? act("pin", MENU_ICON.pin, thPinned(t) ? "Unpin" : "Pin to the top") : "") +
@@ -14899,6 +14956,7 @@ function threadMenu(el, agent, th) {
     if (go === "agent") return openDetail(arg);
     if (go === "join") return thJoinMenu(el, agent, th, keys, threads);
     if (go === "part") return thJoin(arg, "");
+    if (go === "lane") return window.wlLaneMenu(el, key);
     if (go === "copy") { try { await navigator.clipboard.writeText(key || t.name); } catch (err) {} return; }
     if (go === "update") {   // written in the thread's box, to be sent or changed
       const name = agent; thOpen(name, th); thShow(name, view);
@@ -17225,8 +17283,7 @@ function phMixFeed(of, only, full, key) {
   }
   return {html: out.join("") || `<div class="empty">nothing here lately</div>`, log};
 }
-// The message box: to whoever combTo says for the thread open (whom the owner last wrote to there, else the delivery
-// lead), in that thread; in the flat feed
+// The message box: to whoever combTo says for the thread open (its order is there), in that thread; in the flat feed
 // to whoever was picked, else whoever asks in the thread picked, else the last to speak, in the thread picked, else the
 // one with the newest ask open (General: none). It is built again only when whom it is to changes.
 let phMixTo = null, phMixRe = null;   // the flat feed's picks, until a message is sent

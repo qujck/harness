@@ -42,3 +42,13 @@
 #phone .ph-dash .pldrow .pltime{flex:none;color:var(--mute);font-variant-numeric:tabular-nums}
 #phone .ph-dash .pldrow .pltime.bad{color:var(--red)}
 #phone .ph-dash .dtile:not(.wide) .pldwide,#phone .ph-dash .dtile.wide .pldhalf{display:none}
+/* a read now, and how often */
+.pipelines .pltools{display:inline-flex;gap:4px;margin-left:8px}
+.pipelines .pltools button{display:inline-flex;align-items:center;gap:5px;height:24px;padding:0 7px;border:1px solid var(--line2);border-radius:var(--r-s);background:var(--soft);color:var(--text);font:inherit;font-weight:400;font-size:calc(var(--t-s)*var(--fs,1));cursor:pointer}
+.pipelines .pltools button:hover{background:var(--track)}
+.pipelines .pltools svg{width:13px;height:13px}
+.pipelines .plnow.on svg{animation:plspin 1s linear infinite}
+@keyframes plspin{to{transform:rotate(360deg)}}
+.plown{display:flex;align-items:center;gap:8px;padding:6px 8px;border-top:1px solid var(--line);font-size:calc(var(--t-m)*var(--fs,1))}
+.plown input{width:58px;height:24px;padding:0 6px;border:1px solid var(--line2);border-radius:var(--r-s);background:var(--soft);color:var(--text);font:inherit}
+.plown button{height:24px;padding:0 10px;border:1px solid var(--line2);border-radius:var(--r-s);background:var(--soft);color:var(--text);font:inherit;cursor:pointer}

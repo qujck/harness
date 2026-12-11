@@ -79,7 +79,7 @@ const wlAdding = {};          // lane -> the ticket keys being added to it, show
 let wlDropAsk = "";          // the lane whose Remove is being confirmed in its settings
 let wlPop = null;             // the popover open: {kind: "edit"|"new"|"hold"|"wait-owner", lane, key}
 const wlDraft = {};           // what has been typed in the popover and the add lines, by field, kept across redraws
-let wlBusy = false, wlSaid = "", wlDrag = null;
+let wlBusy = false, wlDone = null, wlSaid = "", wlDrag = null;   // wlDone: the change being made, as a promise
 const wlLanes = () => S?.worklanes?.lanes || [];
 const wlAgo = t => { if (!t) return ""; const m = Math.max(0, Math.round((Date.now() / 1000 - t) / 60));
   return m < 60 ? `${m}m` : m < 1440 ? `${Math.floor(m / 60)}h` : `${Math.floor(m / 1440)}d`; };
@@ -259,7 +259,7 @@ function wlTools(l, it) {
     wlBtn("up", `Move ${it.key} up`, MENU_ICON.up, ` data-key="${k}"`)}${wlBtn("down", `Move ${it.key} down`, MENU_ICON.down, ` data-key="${k}"`)}${
     it.hold ? wlBtn("release", `Unpark ${it.key}`, MENU_ICON.car, ` data-key="${k}" data-on="1"`) : wlBtn("hold", `Park ${it.key}, with a reason`, MENU_ICON.car, ` data-key="${k}" data-lane="${esc(l.name)}"`)}${
     it.wait ? wlBtn("unwait", `${it.key}: sorted`, MENU_ICON.clock, ` data-key="${k}" data-on="1"`) : wlBtn("wait-owner", `${it.key} waits on you, for what`, MENU_ICON.clock, ` data-key="${k}" data-lane="${esc(l.name)}"`)}${
-    wlBtn("remove", `Take ${it.key} out of this lane`, MENU_ICON.close, ` data-key="${k}"`)}</span>`;
+    wlBtn("remove", `Take ${it.key} out of this lane`, WL_BIN, ` data-key="${k}"`)}</span>`;
 }
 // a due ticket as one line: the lead slot (the type, the next arrow or why it is blocked), the quiet key, the title, its age
 function wlRow(d, l, p, it, tools) {
@@ -567,15 +567,39 @@ function wlPhone() {
 
 // one `work-queue lane` command, through the page; a refusal shows above the lanes
 async function wlDo(what, ...args) {
-  if (wlBusy) return false;
-  wlBusy = true;
+  while (wlBusy) { if (!["move", "reorder", "restore"].includes(what)) return false; await wlDone; }   // these wait their turn; a second click on anything else is not a second change
+  wlBusy = true; let done; wlDone = new Promise(ok => { done = ok; });
   const r = await fetch("/api/worklanes", {method: "POST", headers: {"Content-Type": "application/json", "X-Team-Say": "1"},
     body: JSON.stringify({do: what, args: args.map(String)})}).catch(() => null);
   const text = r ? await r.text() : "the page did not answer";
-  wlBusy = false;
+  wlBusy = false; done();
   wlSaid = r && r.ok ? "" : "Not changed: " + text.trim();
   await load(); draw();
   return !!(r && r.ok);
+}
+// A change shown as it is asked for, before the server has answered, which a busy machine can take seconds to do: the
+// ticket in the lane named (before or after another, else at its end), or in none. The answer draws the lanes as they are.
+function wlShow(key, to, side, other) {
+  const from = wlHeldBy(key), dst = wlLanes().find(l => l.name === to), it = from?.items.find(i => i.key === key); if (!it) return;
+  from.items = from.items.filter(i => i !== it);
+  if (dst) { const at = other ? dst.items.findIndex(i => i.key === other) : -1; dst.items.splice(at < 0 ? dst.items.length : at + (side === "--after" ? 1 : 0), 0, it); }
+  draw();
+}
+// a ticket taken out of its lane, with ten seconds to say it was not meant
+async function wlTakeOut(key) {
+  const lane = wlHeldBy(key)?.name; if (wlBusy || !lane) return;
+  const gone = wlDo("remove", key); wlShow(key, "");
+  wlToast(`${key} taken out of ${lane}`, "Undo", async () => { await gone; if (!await wlDo("restore", key)) wlToast(wlSaid || `${key} was not put back`); });
+  if (!await gone) wlToast(wlSaid || `${key} was not taken out`);
+}
+// a line at the foot of the page for ten seconds, with one thing to press
+let wlToastOff = 0;
+function wlToast(words, button, act) {
+  document.querySelector(".wltoast")?.remove(); clearTimeout(wlToastOff);
+  const el = document.createElement("div"); el.className = "wltoast"; el.setAttribute("role", "status");
+  el.innerHTML = `<span>${esc(words)}</span>${button ? `<button type="button">${esc(button)}</button>` : ""}<i></i>`;
+  const b = el.querySelector("button"); if (b) b.onclick = () => { el.remove(); clearTimeout(wlToastOff); act(); };
+  document.body.append(el); wlToastOff = setTimeout(() => el.remove(), 10000);
 }
 // One of a lane's settings saved as it is changed, as the page saves everything: a click (icon, priority, lead) at once,
 // a typed one (name, min, max) when it is left or Enter is pressed. A renamed lane keeps its settings open.
@@ -592,6 +616,18 @@ async function wlSet(lane, what, v) {
 }
 const wlClearDraft = pre => Object.keys(wlDraft).forEach(k => { if (k.startsWith(pre)) delete wlDraft[k]; });
 // A ticket moved up or down its lane's Due: just before the one above it, or just after the one below
+// A ticket put in a lane from its thread's menu, or moved to another: what its item says, and the lanes to pick from.
+// What the Lanes pane would say of it (not changed, and why) is said here, as the pane may not be on the screen.
+const wlHeldBy = key => wlLanes().find(l => (l.items || []).some(i => i.key === key));
+window.wlLaneWords = key => { const l = wlHeldBy(key); return l ? `Move to another lane… (in ${l.name})` : "Add to a lane…"; };
+window.wlLaneMenu = (anchor, key) => {
+  const now = wlHeldBy(key), lanes = wlLanes().filter(wlEditable);
+  wlMenu(anchor, "wllane:" + key, now ? `Move ${key} to` : `Add ${key} to`, [["", lanes.map(l => [l.name, l.name])]], now?.name, async to => {
+    if (to === now?.name) return;
+    const ok = now ? await wlDo("move", key, "--to", to) : await wlDo("add", to, key);
+    if (!ok || wlSaid) alert(wlSaid || "Not changed: another change to the lanes is being made. Try again in a moment.");
+  });
+};
 function wlMove(key, by) {
   const l = wlLanes().find(x => (x.items || []).some(i => i.key === key));
   if (!l) return;
@@ -656,7 +692,8 @@ async function wlAct(b) {
     if (ok) { wlPop = null; wlClearDraft("a:"); draw(); }
     return;
   }
-  if (["release", "unwait", "remove"].includes(w)) return wlDo(w, key);
+  if (w === "remove") return wlTakeOut(key);
+  if (["release", "unwait"].includes(w)) return wlDo(w, key);
 }
 // A ticket anywhere on the pane (a Done row, a Doing card, a Due card or row) opens the Work page's card, over this pane,
 // for it; its links, its buttons and its drag handle keep their own clicks.
@@ -718,9 +755,16 @@ document.addEventListener("paste", e => {
   if (!i || !wlKeysIn(v).length || i.value.trim()) return;
   e.preventDefault(); wlAddFrom(i, v);
 });
-// Dragging a ticket, a Due row or its handle or a Doing card: onto another Due ticket puts it just before that
-// one, in that lane (dragged down its own lane, just after it); anywhere else on a lane (its head, Doing, Due or its folded rail) puts it at the end of
-// that lane's Due.
+// Dragging a ticket, a Due row or its handle or a Doing card: a line shows where it will go, between the two Due tickets
+// the pointer is nearest, above the first or below the last, so nowhere in Due is a miss. On another lane's head, Doing or
+// folded rail it goes at the end of that lane's Due; on its own lane's, to the top.
+const wlDropAt = (c, e) => {
+  const due = c.querySelector(".wldue"), own = c.dataset.lane === wlDrag.lane, rows = due?.classList.contains("wlshut") ? [] : [...c.querySelectorAll(".wldl .wldr")].filter(r => r.dataset.key !== wlDrag.key);
+  if (!rows.length || !own && e.clientY < due.getBoundingClientRect().top) return null;
+  const row = rows.find(r => { const b = r.getBoundingClientRect(); return e.clientY < b.top + b.height / 2; });
+  return row ? {row, side: "--before"} : {row: rows.at(-1), side: "--after"};
+};
+const wlRowMark = t => { document.querySelectorAll(".worklanes :is(.wlinsb,.wlinsa)").forEach(x => x.classList.remove("wlinsb", "wlinsa")); t?.row.classList.add(t.side === "--before" ? "wlinsb" : "wlinsa"); };
 const wlDropLane = e => {
   const c = wlDrag && e.target.closest?.(".worklanes .wlcol[data-lane]"), l = c && wlLanes().find(x => x.name === c.dataset.lane);
   return l && wlEditable(l) ? c : null;
@@ -748,10 +792,12 @@ document.addEventListener("dragstart", e => {
   if (!g) return;
   wlDrag = {key: g.dataset.key, lane: g.dataset.lane};
   e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", g.dataset.key);
+  document.body.classList.add("wldragging");   // its buttons are put away, so neither what is dragged nor what it passes over carries them
+  const row = g.closest(".wldr"); if (row && row !== g) e.dataTransfer.setDragImage(row, 20, 10);
 });
 document.addEventListener("dragover", e => {
   if (wlDrag?.whole) { const t = wlLaneDrop(e); wlLaneMark(t); if (t) e.preventDefault(); return; }
-  const c = wlDropLane(e); if (wlDrag) wlDropMark(c); if (c) e.preventDefault();
+  const c = wlDropLane(e); if (wlDrag) { wlDropMark(c); wlRowMark(c && wlDropAt(c, e)); } if (c) e.preventDefault();
 });
 document.addEventListener("drop", e => {
   if (wlDrag?.whole) {
@@ -761,16 +807,14 @@ document.addEventListener("drop", e => {
     return;
   }
   const c = wlDropLane(e);
-  wlDropMark(null);
+  wlDropMark(null); wlRowMark(null); document.body.classList.remove("wldragging");
   if (!c) return;
   e.preventDefault();
-  const drag = wlDrag; wlDrag = null;
-  const to = c.dataset.lane, onto = e.target.closest(".wldl .wldr")?.dataset.key;
-  const keys = (wlLanes().find(x => x.name === to)?.items || []).map(i => i.key), on = onto && onto !== drag.key ? onto : "";
-  const down = to === drag.lane && keys.indexOf(drag.key) > -1 && keys.indexOf(drag.key) < keys.indexOf(on);   // down its own lane: after it
-  const at = on ? [down ? "--after" : "--before", on] : [];
-  if (to === drag.lane) { if (on) wlDo("reorder", drag.key, ...at); }
-  else wlDo("move", drag.key, "--to", to, ...at);
+  const drag = wlDrag, t = wlDropAt(c, e); wlDrag = null;
+  const to = c.dataset.lane, at = t ? [t.side, t.row.dataset.key] : [];
+  if (to === drag.lane && !t) return;   // the only ticket in its lane
+  if (to === drag.lane) wlDo("reorder", drag.key, ...at); else wlDo("move", drag.key, "--to", to, ...at);
+  wlShow(drag.key, to, ...at);
 });
-document.addEventListener("dragend", () => { wlDrag = null; wlDropMark(null); wlLaneMark(null); });
+document.addEventListener("dragend", () => { wlDrag = null; wlDropMark(null); wlLaneMark(null); wlRowMark(null); document.body.classList.remove("wldragging"); });
 COMPONENT_PANES.worklanes = {...COMPONENT_PANES.worklanes, html: big => wlHtml(big), phone: {tab: "lanes", html: () => wlPhone()}};
