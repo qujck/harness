@@ -257,7 +257,7 @@ function sqlButtons(p) {
   const asks = sqlAsks(p), back = sqlDb(sqlSafe(p)), sure = $1(".sqlsure");
   if (sure.hidden === asks) sure.hidden = !asks;
   if (asks) {
-    const say = `${c.name} is a live production server. Are you sure you want to use it?`;
+    const say = `${c.name} is a live production server. Are you sure you want to use it?${c.private ? " No agent reads what you run there." : ""}`;
     if (sure.firstChild.textContent !== say) sure.firstChild.textContent = say;
     $1(".sqlyes").textContent = `Use ${c.name}`; $1(".sqlno").textContent = back && back.id !== c.id ? `Go back to ${back.name}` : ""; $1(".sqlno").hidden = !back || back.id === c.id;
   }
@@ -420,8 +420,8 @@ function sqlAcDraw() {
   el.querySelector(".on")?.scrollIntoView({block: "nearest"});
 }
 function sqlTake() {
-  const {p, got, at} = sqlAc, o = got.hits[at], ta = p.el.querySelector(".sqltext"), own = ["word", "call"].includes(o.kind);
-  const text = own ? got.upper ? o.text.toUpperCase() : o.text : /^[A-Za-z_][\w$]*$/.test(o.text) && !SQL_WORDS.includes(o.text.toLowerCase()) ? o.text : "`" + o.text + "`";
+  const {p, got, at} = sqlAc, o = got.hits[at], ta = p.el.querySelector(".sqltext"), own = ["word", "call"].includes(o.kind), pg = sqlDb(p.conn)?.kind === "postgres";   // Postgres keeps a name's capitals only in double quotes
+  const text = own ? got.upper ? o.text.toUpperCase() : o.text : (pg ? /^[a-z_][a-z0-9_]*$/ : /^[A-Za-z_][\w$]*$/).test(o.text) && !SQL_WORDS.includes(o.text.toLowerCase()) ? o.text : pg ? `"${o.text}"` : "`" + o.text + "`";
   const tail = o.tail && ta.value[ta.selectionStart] !== o.tail ? o.tail : "";
   sqlSuggestOff(); ta.focus(); ta.setSelectionRange(got.from, ta.selectionStart);
   if (!document.execCommand("insertText", false, text + tail)) { ta.setRangeText(text + tail, got.from, ta.selectionEnd, "end"); ta.dispatchEvent(new Event("input")); }   // typed, so Ctrl+Z takes it back
