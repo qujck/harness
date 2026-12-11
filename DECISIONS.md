@@ -751,3 +751,7 @@ scripts' contracts and the page's side.
   row, in the lane's own line (solid, dashed, dotted or double), so a lane can be told at a glance outside its pane. The
   threads' menu has Lane colours, on unless unticked and kept by each browser. A lane's item is matched to a thread by its
   id or by its number in the ledger.
+
+- **2026-12-11 — a ticket's card covers the pane it was opened from, and its message goes to one person.** Opened from Lanes
+  it took the whole window. Its "To" is now a face and a name that open a menu, as in a Combined pane, and picks one agent
+  at a time where it used to take several.
