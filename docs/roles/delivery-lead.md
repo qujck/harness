@@ -111,6 +111,9 @@ you. On a verification day the head of testing is the lead on shift and all of t
   the open thing finished; never work round the refusal. With lanes on (your `lanes` optional rule), a developer
   benched with `team/agent-bench.sh <Name> --lane` starts again on its lanes' next ticket, and that rule says how the
   lanes are kept.
+- **Stopping the team.** When the owner asks in words for a shutdown, run `team/team-stop.sh` before you ask anyone to stop.
+  It presses the team page's Stop, which notes who is running so the next Start brings them all back; act on the
+  wind-down message that then comes into your pane. If that message came first, the owner pressed Stop: do not run it.
 
 ### While work is in flight
 

@@ -708,3 +708,9 @@ scripts' contracts and the page's side.
   machine. Masking `systemd-binfmt` in those containers stops that one cause, but the next such container brings it back, so
   the machine repairs itself whatever the cause. It is a loop rather than a path unit because the kernel sends no file
   events for `binfmt_misc`, and it logs only when it puts the entry back.
+
+- **2026-12-11 — asked in words to shut down, the lead presses Stop: `team/team-stop.sh`.** The owner: the delivery lead
+  'should "press" the stop button'. The lead had told everyone to stop, and the page's Stop was pressed two minutes
+  later; Stop notes only who is still running, so the next Start brought back four agents of fifteen. The script posts the
+  page's own Stop, so there is one way to stop the team however it is asked for. A Stop pressed again before the next Start
+  now adds to who was running instead of starting the note afresh.

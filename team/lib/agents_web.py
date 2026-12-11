@@ -6441,7 +6441,7 @@ class Handler(BaseHTTPRequestHandler):
         to start the day once it is up), or asks the lead to wind it down, as the owner asks before a shutdown: the lead
         marks the team paused and stops everyone, each agent running team/agent-stopped.sh, which stop_pass acts on.
         The stop file starts empty, so it ends up holding exactly who stopped; who was running is kept beside it, and
-        the next start brings back both."""
+        the next start brings back both. A stop pressed again before that start adds to both instead."""
         # the stop asks whoever leads now; the start brings the delivery lead up and tells them to start the day
         lead = lead_name() if what == "stop" else next((r["name"] for r in roster() if role_of(r["role"])[0] == "lead"), None)
         if not lead:
@@ -6453,9 +6453,11 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send(409, f"{lead} is not running\n".encode(), "text/plain")
             if ok:
                 os.makedirs(STATE_DIR, exist_ok=True)
-                open(TEAM_UP, "w").close()
+                was = names_in(TEAM_WAS_UP)
+                if was is None:
+                    open(TEAM_UP, "w").close()
                 with open(TEAM_WAS_UP, "w") as f:
-                    f.write("".join(n + "\n" for n in running))
+                    f.write("".join(n + "\n" for n in [*running, *sorted((was or set()) - set(running))]))
                 _halting.update(["team", *running])
                 _team_stop["at"] = time.time()
             return self.send(200 if ok else 500, json.dumps({"asked": lead}).encode(), "application/json")
