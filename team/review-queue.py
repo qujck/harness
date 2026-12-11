@@ -49,7 +49,10 @@ where an item is {"id", "kind": "code"|"test", "key", "pr", "head", "files", "ch
 "grades": {grade: count}, "declined": {grade: count}, "next_head"}.
 A change is made under a lock and written whole, and a closed request is kept DONE_DAYS days; what `grades`
 counts of it is then kept in GRADES_LOG, beside the queue. Who runs a command is
-AGENT_NAME, else the name of the Claude session it runs in; the roles come from agents/roster.json ($ROSTER_FILE)."""
+AGENT_NAME, else the name of the Claude session it runs in; the roles come from agents/roster.json ($ROSTER_FILE).
+
+On a verification day (dev-day.json beside the queue says so) the head of testing runs the day: it has all the delivery
+lead's say above and gets its notices, and the delivery lead can still act."""
 import fcntl
 import functools
 import glob
@@ -170,6 +173,23 @@ def role_of(name):
 def holder(role):
     """The first agent on the roster in that role ("" for none)."""
     return next((n for n, r in roster() if r == role), "")
+
+
+def lead_roles():
+    """The roles with the lead's say, whoever is running the day first: the delivery lead, and on a verification day the
+    head of testing before it, the day's kind being dev-day.json's beside the queue (agents-day-budget.sh reads it
+    too). A project with no such record, or one that cannot be read, has the delivery lead alone."""
+    try:
+        with open(os.path.join(os.path.dirname(QUEUE), "dev-day.json"), encoding="utf-8") as f:
+            day = json.load(f)
+    except (OSError, ValueError):
+        day = None
+    return ("head-of-testing", LEAD) if isinstance(day, dict) and day.get("kind") == "verification" else (LEAD,)
+
+
+def lead():
+    """(name, role) of the lead running the day: the first of lead_roles() someone on the roster holds."""
+    return next(((holder(r), r) for r in lead_roles() if holder(r)), ("", LEAD))
 
 
 def ledger(*args):
@@ -479,34 +499,34 @@ def main(argv):
                 words = f"{words}\n\n{grade_line(grades)}"
             item.update(verdict=verdict, words=words, closed=now, taken_by=item.get("taken_by") or who,
                         state="done" if verdict == "clean" else "lead")
-            lead = holder(LEAD)
+            to, role = lead()
             if verdict == "findings":
-                notify(q, lead, f"{who}, as {said(KINDS[item['kind']])}, has findings on {item['key']} ({where(item)}): "
+                notify(q, to, f"{who}, as {said(KINDS[item['kind']])}, has findings on {item['key']} ({where(item)}): "
                                 f"{words} When you have decided and passed them on, run `team/review-queue.py passed {item['id']}`, with --declined breaks=N,wrong=N,tidy=N,question=N for any you did not pass on for a change.")
-                out = f"#{item['id']} closed with findings; the delivery lead is told"
+                out = f"#{item['id']} closed with findings; the {said(role)} is told"
             elif item["kind"] == "code":
                 signer = signed_off(item["key"], item["head"])
                 held = holders(item["key"]) if not signer else []
                 tester = next((n for n, r in roster() if r in TESTERS and n in (held or [])), "")
                 if signer:
-                    notify(q, lead, f"{who}, as code reviewer, approved {item['key']} ({where(item)}) with nothing to "
+                    notify(q, to, f"{who}, as code reviewer, approved {item['key']} ({where(item)}) with nothing to "
                                     f"decide, and {signer} has signed it off at that head: it is ready to arm.")
-                    out = (f"#{item['id']} closed clean; {signer} signed it off at {item['head'][:9]}, so the delivery lead "
+                    out = (f"#{item['id']} closed clean; {signer} signed it off at {item['head'][:9]}, so the {said(role)} "
                            f"is told it is ready to arm")
                 elif tester:
                     notify(q, tester, f"{who}, as code reviewer, approved {item['key']} ({where(item)}) with nothing to "
                                       f"decide: {words} It is your turn to test it.")
                     out = f"#{item['id']} closed clean; {tester}, as tester, is told it is their turn"
                 elif held is None:
-                    notify(q, lead, f"{who}, as code reviewer, approved {item['key']} ({where(item)}) with nothing to "
+                    notify(q, to, f"{who}, as code reviewer, approved {item['key']} ({where(item)}) with nothing to "
                                     f"decide. The ledger could not say who holds it or whether a tester signed it off: "
                                     f"route it.")
-                    out = (f"#{item['id']} closed clean; the ledger could not say who holds {item['key']}, so the delivery "
-                           f"lead is told to route it")
+                    out = (f"#{item['id']} closed clean; the ledger could not say who holds {item['key']}, so the "
+                           f"{said(role)} is told to route it")
                 else:
-                    notify(q, lead, f"{who}, as code reviewer, approved {item['key']} ({where(item)}) and no tester holds "
+                    notify(q, to, f"{who}, as code reviewer, approved {item['key']} ({where(item)}) and no tester holds "
                                     f"the ticket: it is ready for one.")
-                    out = f"#{item['id']} closed clean; no tester holds {item['key']}, so the delivery lead is told it needs one"
+                    out = f"#{item['id']} closed clean; no tester holds {item['key']}, so the {said(role)} is told it needs one"
             else:
                 notify(q, item["by"], f"{who}, as test reviewer, cleared your request on {item['key']} with nothing to change: {words} "
                                       f"Carry on.")
@@ -516,7 +536,7 @@ def main(argv):
                 die("untake needs a request id")
             item = find(q, args[0])
             if who != item.get("taken_by"):
-                need(who, LEAD)
+                need(who, *lead_roles())
             if item["state"] != "taken":
                 die(f"#{item['id']} is not taken")
             was = item.get("taken_by", "")
@@ -530,7 +550,7 @@ def main(argv):
             if not args or len(args) != 1 and cmd != "passed":
                 die(f"{cmd} needs a request id")
             item = find(q, args[0])
-            need(who, LEAD)
+            need(who, *lead_roles())
             if cmd == "passed":
                 if item["state"] != "lead":
                     die(f"#{item['id']} has no findings waiting on the lead")
@@ -557,7 +577,7 @@ def main(argv):
                 die("drop needs a request id, and --taken for one a reviewer has taken")
             item = find(q, args[0])
             if who != item["by"]:
-                need(who, LEAD)
+                need(who, *lead_roles())
             if item["state"] == "done":
                 die(f"#{item['id']} is already closed")
             if item["state"] == "taken" and args[1:] != ["--taken"]:
