@@ -138,9 +138,11 @@ const wlColour = l => WL_COLOURS[l?.colour] || "";
 const wlLine = l => WL_LINES.includes(l?.line) ? l.line : "solid";
 const wlLineVars = s => `--ls:${s};--lw:${s === "double" ? 5 : 3}px`;   // a double line needs the room for its two
 const wlColourStyle = l => wlColour(l) ? ` data-lc style="--wlprio:${wlColour(l)};${wlLineVars(wlLine(l))}"` : "";
-window.wlTicketOpen = key => wlLanes().some(l => (l.items || []).some(i => i.key === key && i.state !== "done"));   // a thread is not closed while it is
-window.wlTicketDoing = key => wlLanes().some(l => (l.items || []).some(i => i.key === key && i.state === "doing"));   // a ticket being worked on: its thread is listed whoever spoke in it
-const wlLaneOf = key => wlLanes().find(x => [...x.items || [], ...x.released || []].some(i => i.key === key));   // released ones keep their lane's colour
+// whether an item is the ticket a thread or a Work row names: by its id, or its number in the ledger ("#12")
+const wlIs = (i, key) => i.key === key || !!i.ref && "#" + String(i.ref).replace(/^#/, "") === key;
+window.wlTicketOpen = key => wlLanes().some(l => (l.items || []).some(i => wlIs(i, key) && i.state !== "done"));   // a thread is not closed while it is
+window.wlTicketDoing = key => wlLanes().some(l => (l.items || []).some(i => wlIs(i, key) && i.state === "doing"));   // a ticket being worked on: its thread is listed whoever spoke in it
+const wlLaneOf = key => wlLanes().find(x => [...x.items || [], ...x.released || []].some(i => wlIs(i, key)));   // released ones keep their lane's colour
 window.wlTicketColour = key => { const l = wlLaneOf(key); return l ? wlColour(l) : ""; };
 window.wlTicketLine = key => wlLineVars(wlLine(wlLaneOf(key)));
 const wlEditable = l => !l.standin;

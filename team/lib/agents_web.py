@@ -7312,6 +7312,17 @@ html.phone #dhead .role .rwith .ricon{width:20px;height:20px}
 .thitem:hover{background:var(--on)}
 .thitem.on{border-color:var(--c,var(--line2));box-shadow:inset 0 0 0 1px var(--c,transparent);background:var(--card1)}   /* in its agent's colour */
 .thitem{position:relative}
+/* a ticket's lane colour (tkLc): a ticket thread's border, and the ticket card's; a Work pane row's, a bar inside its
+   left and right edges. The agent a picked thread's message goes to (--c) then shows as straight lines just inside its
+   left and right edges, as each agent's lines do in a conversation. */
+.thitem.on:not(.thmini){border-color:var(--line2);box-shadow:none}   /* every picked thread alike: its agent as the lines below */
+.thitem[data-lc],.thitem[data-lc]:is(.on,:hover),.thitem.thmini[data-lc]:is(.on,:hover),#wkcard .wkc[data-lc]{border-left:var(--lw,3px) var(--ls,solid) var(--lc);border-right:var(--lw,3px) var(--ls,solid) var(--lc)}   /* its left and right edges, curving with its corners; a picked thread's agent lines sit inside them */
+.wkrow[data-lc]{position:relative}
+:is(.thitem.on:not(.thmini),.wkrow[data-lc])::before,:is(.thitem.on:not(.thmini),.wkrow[data-lc])::after{content:"";position:absolute;top:6px;bottom:6px;left:3px;width:3px;background:var(--lc);pointer-events:none}
+:is(.thitem.on:not(.thmini),.wkrow[data-lc])::after{left:auto;right:3px}
+.thitem.on:not(.thmini)::before{background:var(--c,transparent)}
+.thitem.on:not(.thmini)::after{display:none}   /* a picked thread's agent: one line, on its left, as in a conversation */
+.wkrow[data-lc]:not(.thitem)::before,.wkrow[data-lc]:not(.thitem)::after{width:0;background:none;border-left:var(--lw,3px) var(--ls,solid) var(--lc)}   /* a Work row's bars in its lane's line */
 .thitem > b{font-weight:650;padding-right:16px}
 .thl > .unseen{position:static;display:inline-block;margin-left:6px}
 .unseen.ask{background:var(--amber) !important;color:#000 !important}
@@ -7718,6 +7729,7 @@ code.flat{padding:0;background:none;color:var(--mute)}
 #wkcard .thead .wkc-pin.on svg{fill:var(--amber)}
 #wkcard .wkc-item{flex:none;padding:0 12px 6px}
 #wkcard .wkc-item > .wkrow{border-top:0;cursor:default;padding-left:0;padding-right:0}
+#wkcard .wkc-item > .wkrow[data-lc]::before,#wkcard .wkc-item > .wkrow[data-lc]::after{display:none}   /* the card's own edges carry the lane */
 #wkcard .wkc-cols{flex:1;min-height:0;display:flex;flex-direction:column;padding:0 12px 10px}   /* the details card above, folded or open, and the conversation filling the rest */
 #wkcard .wkc-chat{position:relative}   /* for its ↓ Newest */
 #wkcard :is(.wkc-left,.wkc-chat){min-height:0;display:flex;flex-direction:column;border:1px solid var(--line2);border-radius:10px;background:var(--card1)}
@@ -11763,6 +11775,9 @@ const wkKey = key => { if (!key) return "";
 const wkJira = key => { const site = (ppData() || {}).jira;
   return (workQueue && ["now", "next", "later", "parked", "done"].flatMap(k => workQueue[k] || []).find(i => i.key === key && i.url)?.url)
     || (site && WK_KEY.test(key) ? `${site}/browse/${key}` : ""); };
+// a ticket's lane colour (the Lanes component's wlTicketColour), drawn on its left and right edges wherever it shows
+const laneColours = () => localStorage.getItem("lanecolours") !== "0";   // the thread menu's Lane colours, on unless unticked
+const tkLc = (k, more = "") => { const c = k && laneColours() && window.wlTicketColour?.(k); return c ? ` data-lc style="--lc:${c};${window.wlTicketLine?.(k) || ""};${more}"` : more ? ` style="${more}"` : ""; };   // in its lane's line
 // Everything known, by ticket: the pipeline's row, its questions, its queue entry, its merges and its log entries.
 function wkData(all) {
   const p = ppData() || {}, q = workQueue || {}, log = (dayLog?.rows || []).filter(r => r.type === "entry");
@@ -11833,7 +11848,7 @@ function wkRow(d, key, body, cls = "") {
   if (first) wkOpened = true;
   // each item's pin at its top right: shown while the pointer is on the row, and always once it is pinned
   const pin = key ? `<b class="wkpin${wkPins().includes(key) ? " on" : ""}" data-wkpin="${esc(key)}" title="${wkPins().includes(key) ? "Unpin" : "Pin to the top of Work"}">${MENU_ICON.pin}</b>` : "";
-  return `<div class="wkrow${cls}${open ? " open" : ""}"${key ? ` data-wkkey="${esc(key)}"` : ""}>${body}${pin}</div>${first ? wkDetail(d, key) : ""}`;
+  return `<div class="wkrow${cls}${open ? " open" : ""}"${key ? ` data-wkkey="${esc(key)}"` : ""}${tkLc(key)}>${body}${pin}</div>${first ? wkDetail(d, key) : ""}`;
 }
 // a ticket's title, or nothing where all that is known is its key; its tags, less a "waits on" naming whose it is
 const wkTitle = t => t.title && t.title !== (t.id || t.ref) ? t.title : "";
@@ -12448,7 +12463,7 @@ function wkCardOpen(key, float = false) {
   let box = $("#wkcard");
   if (!box) { document.body.insertAdjacentHTML("beforeend", `<div id="wkcard"></div>`); box = $("#wkcard"); }
   const c = wkCardBody(wkData(true), key);
-  box.innerHTML = `<div class="teamlog wk wkc">${c.head}<div class="wkc-cols"><div class="wkc-left${wkCardMore ? "" : " shut"}">` +
+  box.innerHTML = `<div class="teamlog wk wkc"${tkLc(key)}>${c.head}<div class="wkc-cols"><div class="wkc-left${wkCardMore ? "" : " shut"}">` +
     `${wkHead("Pull requests and who's on it", c.prs, "", `<b class="wkc-fold" data-wkcfold title="${wkCardMore ? "Hide" : "Show"} them">${foldIcon(!wkCardMore)}</b>`)}<div class="wkc-more">${c.left}</div></div><div class="divider drag wkc-split" title="Drag to share the room between the details and the conversation"></div><div class="wkc-chat">` +
     `${wkHead("Conversation")}<div class="wkc-thread">${c.thread}</div><button class="newest" title="Back to the newest line">↓ Newest</button><div class="wkc-tos">${c.to}</div>` +
     `<div class="att" data-name="${esc(CARD + key)}"></div><div class="sayrow">${addButton(CARD + key)}<textarea class="say" rows="1" data-name="${esc(CARD + key)}" ` +
@@ -12813,7 +12828,7 @@ function customHtml(ceil, tabRow) {
   const paneCard = (n, a, path, lead = "") => {
     const big = path === maxed;
     if (!fullView(n) && !big) return card(a, ceil, null, maxButton(false), {lead});
-    const key = paneConv[a.name] && [a.name, a.live, paneVer[a.name], laneOf(a.name), [...openRuns], noImage.size, echoKey(a.name), paintKey, thMode(a.name), localStorage.getItem("thread:" + a.name), thFolded(), JSON.stringify(thHidden[a.name] || {}), wkGet("pins", ""), thMode(a.name) === "threads" && Math.floor(Date.now() / 60000), seen[a.name], JSON.stringify(seenTh[a.name] || {}), JSON.stringify(thCleared[a.name] || {}), joinKey(), thSort(), thNoClosed(), newMarksKey(a.name)].join("|");   // a threaded card redrawn each minute, so "answered" and the times move on
+    const key = paneConv[a.name] && [a.name, a.live, paneVer[a.name], laneOf(a.name), [...openRuns], noImage.size, echoKey(a.name), paintKey, thMode(a.name), localStorage.getItem("thread:" + a.name), thFolded(), JSON.stringify(thHidden[a.name] || {}), wkGet("pins", ""), thMode(a.name) === "threads" && Math.floor(Date.now() / 60000), seen[a.name], JSON.stringify(seenTh[a.name] || {}), JSON.stringify(thCleared[a.name] || {}), joinKey(), thSort(), thNoClosed(), laneColours(), newMarksKey(a.name)].join("|");   // a threaded card redrawn each minute, so "answered" and the times move on
     const keep = !!key && $(`#main .pane[data-path="${path}"] .card.full[data-name="${CSS.escape(a.name)}"] .feed`)?.dataset.key === key;
     return card(a, ceil, paneConv[a.name] || a.feed, maxButton(big), {key, keep, lead});
   };
@@ -14704,7 +14719,8 @@ function thSetHtml(key) {
   const sort = TH_SORTS.find(([k]) => k === thSort());
   const order = TH_SORTS.map(([k, , l]) => item("sort:" + k, l, k === thSort())).join("") + `<i class="remsep"></i>` +
     item("noclosed", "Remove closed", thNoClosed(), "", "Leave out each thread whose ticket is closed, unless it has something unread or is open");
-  if (!n) return `<div class="thset"><div class="hd"><div>Order</div></div>${order}</div>`;
+  const lanecol = `<div class="sep"></div>` + item("lanecol:", "Lane colours", laneColours(), "", "Show each ticket's lane colour on its thread, its card and its Work row");
+  if (!n) return `<div class="thset"><div class="hd"><div>Order</div></div>${order}${lanecol}</div>`;
   const {list, on} = rolesIn(n, "troles"), every = !pickedAny(n), cw = thCountWords(n).replace(/^counting /, "");
   const pages = [
     ["who", "Shown", thWho(n), () => item("who:", "Everyone", every || roleList().every(r => roleLit(n, r.role))) + roleList().map(r => item("who:" + r.role, r.name, !every && roleLit(n, r.role), roleMark(r))).join("")],
@@ -14715,7 +14731,7 @@ function thSetHtml(key) {
   const pg = pages.find(([k]) => k === thSetAt);
   if (pg) return `<div class="thset"><div class="hd thback" data-thpage="">${PH_ICON.chev}<div>${pg[1]}</div></div>${pg[3]()}</div>`;
   return `<div class="thset">` + pages.map(([k, l, v]) => `<div class="mi" data-thpage="${k}">${l}<span class="thv">${esc(v)}</span>${PH_ICON.chev}</div>`).join("") +
-    `<div class="sep"></div><div class="mi" data-ths="readall:" title="Count every message in these threads as seen">Mark all as read</div></div>`;
+    `<div class="sep"></div><div class="mi" data-ths="readall:" title="Count every message in these threads as seen">Mark all as read</div>${lanecol}</div>`;
 }
 document.addEventListener("click", e => {
   const b = e.target.closest?.("[data-thset]"), it = e.target.closest?.("#menu [data-ths]"), pg = e.target.closest?.("#menu [data-thpage]");
@@ -14730,6 +14746,7 @@ document.addEventListener("click", e => {
   if (what === "readall") { seenUpTo(combinedLines(thChosen(key))); menuOff(true); draw(); return; }
   if (what === "sort") localStorage.setItem("thsort", v);
   else if (what === "noclosed") localStorage.setItem("thnoclosed", thNoClosed() ? "0" : "1");
+  else if (what === "lanecol") localStorage.setItem("lanecolours", laneColours() ? "0" : "1");
   else if (what === "who") { change(n => pickRole(n, v)); setTimeout(load); }
   else if (what === "count") change(n => { const out = rolesOut(n, "troles"), every = rolesIn(n, "troles").list.map(x => x.role);
     n.troles = v !== "*" ? out.includes(v) ? out.filter(x => x !== v) : [...out, v] : every.some(x => out.includes(x)) ? [] : every; });
@@ -14770,7 +14787,7 @@ function thUnreadFirst(all, un, sel) {
 }
 function thListHtml(list, sel, un = {}, key = "", colour = "") {
   // the open one's colour, where the list's own place has none; any other in its latest agent's, for its unread count
-  const c = t => { const k = t.name === sel ? colour : colours[t.agents?.[0]]; return k ? ` style="--c:${k}"` : ""; };
+  const c = t => { const k = t.name === sel ? colour : colours[t.agents?.[0]]; return tkLc(t.key, k ? `--c:${k}` : ""); };   // and its lane's colour
   if (thFolded()) return THMORE + `<div class="thtools">${thFindBtn(key)}${thSetBtn(key)}${thFoldBtn()}</div>` + list.map(t => {
     const u = t.name === sel || sel === EVERY ? null : thUn(un, t.name), badge = u?.n ? unseenBadge(u.n, u.ask && !!t.ask) : "";   // Everything open: all of it is in view
     const tip = t.title + (t.ask ? `: waiting on you, asked ${t.ask._asked.length}×` : "");
