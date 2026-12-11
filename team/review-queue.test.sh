@@ -18,6 +18,7 @@ cat > "$T/roster.json" <<'JSON'
  {"name": "Rev", "role": "code-reviewer", "status": "active"},
  {"name": "Tre", "role": "test-reviewer", "status": "active"},
  {"name": "Po", "role": "project-office", "status": "active"},
+ {"name": "Hot", "role": "head-of-testing", "status": "active"},
  {"name": "Gone", "role": "tester", "status": "retired"}]}
 JSON
 # the ledger stand-in: `agent-tickets` prints the rows in $T/held, holder|id|status|park_kind; `verdicts KEY` prints
@@ -153,6 +154,35 @@ expect("the taker can untake its own", rq("untake", str(n6), who="Rev").stdout.s
 rq("drop", str(n6), who="Dev")
 expect("an unnamed session is refused", subprocess.run([os.path.join(here, "review-queue.py"), "take", "code"], capture_output=True,
        env={k: v for k, v in os.environ.items() if k not in ("AGENT_NAME", "CLAUDE_CODE_SESSION_ID")} | ENV).returncode, 1)
+
+# A verification day (dev-day.json beside the queue): the head of testing has the lead's say and gets its notices.
+DAY = os.path.join(os.path.dirname(Q), "dev-day.json")
+def day(text):
+    open(DAY, "w").write(text)
+add("code", "AB-70", "abc7070")
+add("code", "AB-71", "abc7071")
+i70, i71 = [str(i["id"]) for i in q()["items"] if i["key"] in ("AB-70", "AB-71")]
+def state(ident):
+    return [i["state"] for i in q()["items"] if str(i["id"]) == ident]
+for what, text in (("with no day recorded", None), ("on a development day", '{"kind": "development"}'),
+                   ("with a day record that is not JSON", "verification"), ("with a day record that is not an object", '["verification"]')):
+    if text is not None:
+        day(text)
+    expect(f"{what}, the head of testing is refused the lead's verbs", rq("hold", i71, who="Hot").returncode, 1)
+day('{"kind": "verification"}')
+lead0, hot0 = len(notices("Lead")), len(notices("Hot"))
+r = rq("close", i70, "--findings", "a finding that day", who="Rev")
+expect("on a verification day findings go to the head of testing, and not the delivery lead",
+       (r.stdout.strip(), len(notices("Hot")) - hot0, len(notices("Lead")) - lead0),
+       (f"#{i70} closed with findings; the head of testing is told", 1, 0))
+expect("a developer still cannot pass them on", rq("passed", i70, who="Dev").returncode, 1)
+expect("a refusal names both roles", "the head of testing or delivery lead" in rq("passed", i70, who="Dev").stderr, True)
+expect("the head of testing passes them on", (rq("passed", i70, who="Hot").returncode, state(i70)), (0, ["done"]))
+expect("it can hold and release", [rq(v, i71, who="Hot").returncode for v in ("hold", "release")], [0, 0])
+expect("it can move a request", [rq(v, i71, who="Hot").returncode for v in ("up", "down")], [0, 0])
+expect("the delivery lead still can", rq("hold", i71, who="Lead").returncode, 0)
+expect("it can drop somebody else's", (rq("drop", i71, who="Hot").returncode, state(i71)), (0, []))
+os.remove(DAY)
 
 # A clean code review on a ticket a tester has already signed off at the request's head (#7155: Jezzy signed 7069 off
 # ten minutes before Addy's approve, and the queue said no tester held it): the lead is told it is ready to arm.
