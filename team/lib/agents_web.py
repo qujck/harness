@@ -4248,7 +4248,7 @@ def state():
 # A conversation that becomes a ticket has two threads, its own name's and the ticket's. A join shows the first as part of
 # the second, whoever wrote in it: an agent makes it by opening a message "[SE-2736 · was Billing block]", the owner from
 # the thread's menu, where it is also undone. The messages themselves are never changed.
-JOIN_TAG = re.compile(r"^[ \t]*\[([A-Z][A-Z0-9]+-\d+|#[1-9]\d*)\s*·\s*was\s+([^\]\n]{1,60}?)(?:\s*·\s*ask)?\]", re.M)
+JOIN_TAG = re.compile(r"^[ \t]*`?\[([A-Z][A-Z0-9]+-\d+|#[1-9]\d*)\s*·\s*was\s+([^\]\n]{1,60}?)(?:\s*·\s*ask)?\]", re.M)
 JOIN_TO = re.compile(r"[A-Z][A-Z0-9]+-\d+|#[1-9]\d*")
 _joins_lock = threading.Lock()
 
@@ -9785,9 +9785,10 @@ const seekWrap = html => {
 // the same thread before the owner has written there, or marked it dealt with, is folded into the first, which keeps the times it was asked (_asked).
 // An ask in other words is a new message and is shown: the owner wrote elsewhere and the agent answered him in the open
 // thread, so folding it hid every word of it (owner, 2026-11-23: "I can't see your messages").
-const THREAD_TAG = /^\s*\[([^\]\n]{1,60}?)(?:\s*·\s*was\s+[^\]\n]{1,60}?)?(\s*·\s*ask)?\]\s*/, THREAD_RE = /^Re ([^:\n]{1,60}): /, RAW_LINE = /^[!/]/, THREAD_KEY = /^\s*\[([A-Z][A-Z0-9]+-\d+|#[1-9]\d*)\]/;
+// (an agent may write its tag as code, `[New panels]`: it is the same tag)
+const THREAD_TAG = /^\s*`?\[([^\]\n]{1,60}?)(?:\s*·\s*was\s+[^\]\n]{1,60}?)?(\s*·\s*ask)?\]`?\s*/, THREAD_RE = /^Re ([^:\n]{1,60}): /, RAW_LINE = /^[!/]/, THREAD_KEY = /^\s*`?\[([A-Z][A-Z0-9]+-\d+|#[1-9]\d*)\]/;
 // A message whose later paragraphs open with their own tags is several, one a thread: each part from its tag to the next.
-const THREAD_PARA = /(?:^|\n)\s*\[[^\]\n]{1,60}?(?:\s*·\s*was\s+[^\]\n]{1,60}?)?(?:\s*·\s*ask)?\]/g;
+const THREAD_PARA = /(?:^|\n)\s*`?\[[^\]\n]{1,60}?(?:\s*·\s*was\s+[^\]\n]{1,60}?)?(?:\s*·\s*ask)?\]/g;
 // A thread joined to a ticket's ("[#12 · was Billing block]", or the thread's menu) is the ticket's from its first
 // line: thTo gives the thread a name is shown as, thWas the names shown as a ticket's, joinKey what memos keep by.
 const thTo = th => (th && S?.joins?.[th.toLowerCase()]?.to) || th;

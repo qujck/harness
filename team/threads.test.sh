@@ -145,6 +145,8 @@ expect("a ticket's card leaves out lines of another ticket's thread that mention
        json.loads(r.stdout or "null") if r.returncode == 0 else r.stderr[:300],
        ["AB-1: started on the retirement", "the host goes on Friday"])   # its tag shown as the card is that thread
 
+expect("a tag written as code is the same tag, its ask too", threads(said("`[New panels · ask]` **Shall I?** words")), [("said", "New panels")])
+expect("  and in a later paragraph", threads(said("intro\n\n`[Budget]` done")), [("said", ""), ("said", "Budget")])
 # whom a message from a Combined pane's thread goes to before the owner has written in it
 with open(os.path.join(T, "to.js"), "w") as f:
     f.write("\n".join(["const S = {lead: 'Lead', agents: ['Lead', 'Ann', 'Ben'].map(name => ({name, live: true}))}, combPick = {}, combSent = {}, LINES = JSON.parse(process.argv[2]), combinedLines = () => LINES;",
