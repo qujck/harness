@@ -8166,6 +8166,7 @@ html.phone #detail.phthread .box .rail{display:none !important}   /* a thread fu
 #menu .micopy + .micopy{margin-left:2px}
 #menu .micopy svg{width:14px;height:14px}
 #menu[data-key^="thread:"]{max-height:calc(100vh - 12px);overflow:auto}
+#menu[data-key^="views:"],#menu[data-key="view"]{max-height:calc(100vh - 12px);overflow:auto;overscroll-behavior:contain}
 #menu[data-key^="threadjoin:"]{width:340px;max-width:calc(100vw - 12px)}
 #menu .thjoinkey{display:block;width:calc(100% - 20px);margin:4px 10px 6px;padding:5px 8px;font:inherit;color:var(--text);background:var(--bg);border:1px solid var(--line2);border-radius:var(--r-s);outline:none}
 html.phone #menu[data-key^="threadjoin:"]{width:auto;max-width:none}
