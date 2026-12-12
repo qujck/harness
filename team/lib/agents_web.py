@@ -6970,6 +6970,8 @@ html.phone #menu .wbtns button{min-height:44px}
 .bench{position:relative}
 .bench .rrow.all{position:absolute;z-index:30;flex-wrap:wrap;padding:6px;margin:-7px 0 0 -7px;border:1px solid var(--line2);border-radius:var(--r-m);background:var(--box);box-shadow:0 10px 28px #0008}
 .bench em.more:hover{color:var(--text)}
+.bchip{display:flex;flex:none;cursor:pointer}
+:is(#bench,#favs,#active) .bchip .ph-por.pp{width:22px;height:22px}   /* over .ppdesk's 28px: a thread row's size, in the header's line */
 .bench em{flex:none;font-style:normal;padding:1px 7px;border-radius:var(--r-s);border:2px solid var(--c);color:var(--mute)}
 .face{position:relative;flex:none;width:34px;height:34px;overflow:hidden;border-radius:var(--r-s);background:var(--chtile)}   /* a Characters tile, smaller */
 .face::after{content:"";position:absolute;inset:auto 0 0;height:3px;background:var(--c)}   /* its role colour laid over the portrait's foot, so the portrait stays square */
@@ -10642,9 +10644,9 @@ function draw() {
   // unlocked, shows them by name or as icons (their portrait, else their role's shadow, as a pane's Icon badge); until
   // one is picked, icons while a Characters pane is on the page.
   const style = benchStyle(), benchSel = localStorage.getItem("page") === "custom" && !pageLocked(), onBench = barWho("bench");
-  $("#bench").innerHTML = onBench.length ? `<span>${benchSel ? filterBtn("benchsel", "bench", [style], ["name", "icon"], BENCH_STYLES, "") : ""}</span><span class="rrow">${onBench.map(b => {
+  $("#bench").innerHTML = onBench.length ? `<span>${benchSel ? filterBtn("benchsel", "bench", [style], BENCH_STYLES.map(([v]) => v), BENCH_STYLES, "") : ""}</span><span class="rrow">${onBench.map(b => {
     const tip = `data-name="${esc(b.name)}"`;
-    return style === "icon" ? face(b, tip, " benched")
+    return style === "icon" ? face(b, tip, " benched") : style === "chip" ? benchChip(b, tip)
       : `<em style="--c:${b.colour}" ${tip}>${esc(b.name)}</em>`; }).join("")}</span>` : "";
   // each one's menu, its details only, on a rest or a right-click, as an agent's tile
   document.querySelectorAll("#bench .rrow [data-name]").forEach(m => {
@@ -10656,7 +10658,7 @@ function draw() {
   // bar can have an actives bar"). Each is drawn as the bench is, after its icon; a click opens a running one, or shows the question of one waiting
   // with a prompt open, as the Waiting badge does.
   for (const k of ["favs", "active"]) agentRow($("#" + k), k, style);
-  if (onBench.length && benchSel) filterButton($("#bench .benchsel"), BENCH_STYLES, () => [benchStyle()], v => `The bench by ${v === "icon" ? "icon" : "name"}`,
+  if (onBench.length && benchSel) filterButton($("#bench .benchsel"), BENCH_STYLES, () => [benchStyle()], v => `The bench by ${BENCH_STYLES.find(([k]) => k === v)?.[1].toLowerCase() || "name"}`,
     v => { menuOff(true); localStorage.setItem("bench", v); draw(); }, "Bench");
 
 
@@ -10783,7 +10785,10 @@ function draw() {
   fitBench(); beat(); fitBars();
   if (tileGuess) { tileGuess = false; draw(); }   // a Characters pane drawn for the first time is sized again, now it can be measured
 }
-const BENCH_STYLES = [["name", "Name"], ["icon", "Icon"]];
+const BENCH_STYLES = [["name", "Name"], ["icon", "Icon"], ["chip", "Chip"]];
+// A chip (owner, 2026-12-12): the small round face a thread's row shows, its portrait in a ring of its role's colour,
+// greyed while it is not running.
+const benchChip = (a, tip) => `<span class="bchip ppdesk" ${tip}>${phPor({...a, live: undefined}, a.live ? " pp" : " pp bench", false)}</span>`;
 const benchStyle = () => ({card: "icon"}[localStorage.getItem("bench")] || localStorage.getItem("bench"))   // "card" was the icon's old name
   || (localStorage.getItem("page") === "custom" && leaves(layout().root).some(([, n]) => n.show === "characters") ? "icon" : "name");
 // A pane's scrolling part fades at an edge while there is more beyond it.
@@ -17175,7 +17180,7 @@ const BAR_ROW = {favs: ["Favourites: star an agent from its menu", "none yet", "
 function agentRow(el, k, style) {
   const html = `<span title="${esc(BAR_ROW[k][0])}">${ADD_ICON[k]}</span><span class="rrow">${barWho(k).map(a => {
     const tip = `data-name="${esc(a.name)}" data-fav="${esc(a.name)}"`;
-    return style === "icon" ? face(a, tip, a.live ? "" : " benched") : `<em class="${a.live ? "" : "off"}" style="--c:${a.colour}" ${tip}>${esc(shown(a.name))}</em>`; }).join("") || `<span class="none">${BAR_ROW[k][1]}</span>`}</span>`;
+    return style === "icon" ? face(a, tip, a.live ? "" : " benched") : style === "chip" ? benchChip(a, tip) : `<em class="${a.live ? "" : "off"}" style="--c:${a.colour}" ${tip}>${esc(shown(a.name))}</em>`; }).join("") || `<span class="none">${BAR_ROW[k][1]}</span>`}</span>`;
   if (el.dataset.html !== html) { el.innerHTML = html; el.dataset.html = html; }
   el.querySelectorAll(".rrow [data-name]").forEach(m => {
     m.onmouseenter = () => menuSoon(m, 350); m.onmouseleave = () => { clearTimeout(menuShow); if (menu.dataset.rested) menuOff(); };
