@@ -7949,6 +7949,7 @@ table.md th{background:var(--line);font-weight:650}
   .card.full > .top .lanes{grid-column:7;align-self:center;margin:0 -8px 0 4px}
   .card.full > .top .thseg{grid-column:8;align-self:center;margin:0 0 0 8px}   /* Threads | All, in a column of its own */
   .card.full > .top > .maxbtn{grid-column:9;align-self:center;margin:0 10px 0 0;position:static}
+  .card.full > .top > .msctl{grid-column:9;align-self:center;margin:0 10px 0 0;position:static}   /* a side bar's buttons, where its maximise button would be */
   .card.full > .top .foldbtn{grid-column:6;align-self:center;margin:0 0 0 4px}   /* the header's controls on one line, centred on it */
   .card.full > svg.spark{height:16px}
 }
@@ -7984,6 +7985,27 @@ html.phembed.phone #detail .box > .head,html.phembed.phone #detail .box .rail{di
 .shellwrap{flex:1;min-height:0;display:flex;flex-direction:column;padding:6px 10px 10px;gap:6px;--shbg:#0c0c0c;--shfg:#cccccc}
 .shellbox{flex:1;min-height:0;display:flex;border:1px solid var(--line2);border-radius:var(--r-m);background:var(--shbg);overflow:hidden}
 .shellwrap.light{--shbg:#fafafa;--shfg:#383a42}
+/* A maximised Terminal or SQL pane's side bar (maxSide): the attached agent's card beside the pane's own body, on the
+   right unless moved, or folded to a strip of its face and an arrow; its inner edge is a grip as between sections. */
+.maxside{flex:1;min-height:0;display:flex}
+.maxside.left{flex-direction:row-reverse}
+.msmain{flex:1;min-width:0;min-height:0;display:flex;flex-direction:column}
+.msbar{position:relative;flex:0 0 var(--msw,380px);min-width:0;max-width:60%;min-height:0;display:flex;flex-direction:column;border-left:1px solid var(--line)}
+.maxside.left .msbar{border-left:0;border-right:1px solid var(--line)}
+.maxside.min .msbar{flex-basis:32px}
+.msbar > .cards{padding:8px}
+.msgrip{position:absolute;top:8px;bottom:8px;left:-7px;width:14px;cursor:col-resize;z-index:3}
+.maxside.left .msgrip{left:auto;right:-7px}
+.msgrip::after{content:"";position:absolute;inset:0 5px;border-radius:var(--r-xs);background:transparent;transition:background .15s}
+.msgrip:hover::after,.msgrip.drag::after{background:var(--line2)}
+.msstrip{flex:1;display:flex;flex-direction:column;align-items:center;gap:8px;padding:10px 0;cursor:pointer}
+.msstrip .face{width:24px;height:24px}
+.msstrip:hover .msbtn{background:var(--on);color:var(--text)}
+.msctl{flex:none;display:flex;gap:2px}
+.msbtn{flex:none;display:grid;place-items:center;width:22px;height:20px;border-radius:var(--r-s);color:var(--mute);cursor:pointer}
+.msbtn:hover{background:var(--on);color:var(--text)}
+.card > .top:has(> .msctl){padding-right:58px}
+.card > .top > .msctl{position:absolute;top:10px;right:10px}
 .shellhost{flex:1;min-height:0;display:flex;padding:6px 0 6px 8px;overflow:hidden}
 .shtools{flex:none;display:flex;align-items:center;gap:4px;min-width:0;overflow-x:auto;scrollbar-width:none}   /* above the terminal, outside its box */
 .shtab{display:flex;align-items:center;gap:6px;height:26px;padding:0 8px;flex:none;border-radius:var(--r-s);color:var(--mute);font:500 calc(var(--t-s)*var(--fs,1)) var(--sans);cursor:pointer}
@@ -12856,17 +12878,19 @@ function customHtml(ceil, tabRow) {
   // or one of MAX_PANES.
   let maxed = localStorage.getItem("custom:max");
   const maxNode = maxed && leaves(l.root).find(([p]) => p === maxed)?.[1];
-  const maxName = maxNode && (MAX_PANES.includes(maxNode.show) ? "~" + maxNode.show : maxNode.show === "agent" ? maxNode.name
+  // a component's pane (SQL's, say) maximises whole, as MAX_PANES do: it draws its own maximise button (its html's big)
+  const maxName = maxNode && (MAX_PANES.includes(maxNode.show) ? "~" + maxNode.show : COMPONENT_PANES[maxNode.show] ? "~" + maxNode.show : maxNode.show === "agent" ? maxNode.name
     : paneAgents(maxNode).some(a => a.name === localStorage.getItem("custom:maxname")) && localStorage.getItem("custom:maxname"));
   if (maxed && !maxName) { localStorage.removeItem("custom:max"); localStorage.removeItem("custom:maxname"); maxed = null; }
   // A card shows the whole conversation unless its pane is set to the summary (the pane bar's Full/Summary, while the
   // layout is being changed); a maximised one always does. Every card has the maximise button docked at the end of its head.
-  const paneCard = (n, a, path, lead = "") => {
+  // extra is what ends the card's head: the maximise button, or a side bar's own buttons (see maxSide)
+  const paneCard = (n, a, path, lead = "", extra = maxButton(path === maxed)) => {
     const big = path === maxed;
-    if (!fullView(n) && !big) return card(a, ceil, null, maxButton(false), {lead});
+    if (!fullView(n) && !big) return card(a, ceil, null, extra, {lead});
     const key = paneConv[a.name] && [a.name, a.live, paneVer[a.name], laneOf(a.name), [...openRuns], noImage.size, echoKey(a.name), paintKey, thMode(a.name), localStorage.getItem("thread:" + a.name), thFolded(), JSON.stringify(thHidden[a.name] || {}), wkGet("pins", ""), thMode(a.name) === "threads" && Math.floor(Date.now() / 60000), seen[a.name], JSON.stringify(seenTh[a.name] || {}), JSON.stringify(thCleared[a.name] || {}), joinKey(), thSort(), thNoClosed(), laneColours(), newMarksKey(a.name)].join("|");   // a threaded card redrawn each minute, so "answered" and the times move on
     const keep = !!key && $(`#main .pane[data-path="${path}"] .card.full[data-name="${CSS.escape(a.name)}"] .feed`)?.dataset.key === key;
-    return card(a, ceil, paneConv[a.name] || a.feed, maxButton(big), {key, keep, lead});
+    return card(a, ceil, paneConv[a.name] || a.feed, extra, {key, keep, lead});
   };
   const pane = (n, path) => {
     const of = paneAgents(n);
@@ -12946,6 +12970,10 @@ function customHtml(ceil, tabRow) {
     } else if (n.show === "grid" || n.show === "tabs") {
       body = `<div class="blank">No agent in these roles is running</div>`;
     }
+    // maximised, a Terminal or SQL pane with an agent attached has that agent's card beside it (see maxSide); a minimised
+    // bar needs no card drawn
+    const mate = path === maxed && paneMate(n);
+    if (mate) body = maxSide(body, mate, msPref().min ? "" : `<div class="cards" style="grid-template-columns:minmax(0,1fr)"><div class="cell">${paneCard(n, mate, path, "", msButtons())}</div></div>`);
     // unlocked, the bar: the grip, the tabs, + for another tab and the pane's menu; under them the showing tab's own
     // settings: its roles, agent, document, badges or gauges, and Full or Summary
     const locked = pageLocked(), full = n.show && !["others", "characters", "file", "machine", "daylog", "search", "workqueue", "pipeline", "work", "tokens", "shell", ...Object.keys(COMPONENT_PANES)].includes(n.show);
@@ -12978,7 +13006,7 @@ function customHtml(ceil, tabRow) {
     const grow = s => side ? (s === side ? `flex:0 0 ${size}px` : "flex-grow:1") : `flex-grow:${s === "a" ? n.at : 1 - n.at}`;
     return `<div class="lay ${n.split}" data-path="${path}"><div class="half" style="${grow("a")}">${node(n.a, path + "a")}</div><div class="divider drag" data-path="${path}"></div><div class="half" style="${grow("b")}">${node(n.b, path + "b")}</div></div>`;
   };
-  return !maxed ? node(l.root, "r") : MAX_PANES.includes(maxNode.show) ? pane(maxNode, maxed) : pane({...maxNode, show: "agent", name: maxName}, maxed);
+  return !maxed ? node(l.root, "r") : MAX_PANES.includes(maxNode.show) || COMPONENT_PANES[maxNode.show] ? pane(maxNode, maxed) : pane({...maxNode, show: "agent", name: maxName}, maxed);
 }
 const fullView = n => n.view !== "summary";
 // A Characters pane beside another is a whole number of tiles wide: one, two or three (two unless set) as its divider
@@ -13040,6 +13068,47 @@ function maxToggle() {
   return true;
 }
 function unmax() { if (!localStorage.getItem("custom:max")) return false; localStorage.removeItem("custom:max"); localStorage.removeItem("custom:maxname"); draw(); return true; }
+// A Terminal or SQL pane maximised with an agent attached keeps that agent's card in a side bar, its conversation and its
+// message box, so the owner can talk to it while watching what it runs (owner, 2026-12-12). The bar's buttons move it
+// to the other side and fold it to a strip, its face and an arrow to open it again; its inner edge drags its width,
+// double-click putting it back. All three are this browser's, kept as "maxside". A phone draws no panes, so has none.
+const MS_W = 380, MS_MIN = 260, MS_MAX = 760;   // the bar's width as it opens, and the least and most it drags to, px
+const msPref = () => { let p = null; try { p = JSON.parse(localStorage.getItem("maxside")); } catch (e) {}
+  return {side: p?.side === "left" ? "left" : "right", min: !!p?.min, w: Math.max(MS_MIN, Math.min(MS_MAX, +p?.w || MS_W))}; };
+const msSet = o => { try { localStorage.setItem("maxside", JSON.stringify({...msPref(), ...o})); } catch (e) {} };
+// the agent attached to a Terminal pane's showing terminal, or to a SQL pane (its n.sq, "main" unless set); none for any other
+const paneMate = n => { const t = n.show === "shell" && n.terms?.[Math.min(n.termAt || 0, n.terms.length - 1)];
+  const who = t ? S?.termAgents?.[t.sh]?.agent : n.show === "sql" ? S?.sql?.attached?.[n.sq || "main"] : null;
+  return who && !document.documentElement.classList.contains("phone") && S.agents.find(a => a.name === who) || null; };
+// an arrow pointing to a side: the fold button points out of the pane, the strip's back into it
+const msArrow = to => `<svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="${to === "left" ? "M7.5 2.5 4 6l3.5 3.5" : "M4.5 2.5 8 6l-3.5 3.5"}"/></svg>`;
+const MS_SWAP = `<svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M1.5 4h9M8 1.5 10.5 4 8 6.5M10.5 8h-9M4 5.5 1.5 8 4 10.5"/></svg>`;
+const msButtons = () => { const p = msPref(), other = p.side === "left" ? "right" : "left";
+  return `<span class="msctl"><b class="msbtn" data-ms="swap" title="Move this to the ${other}">${MS_SWAP}</b><b class="msbtn" data-ms="min" title="Fold this to a strip">${msArrow(p.side)}</b></span>`; };
+// the pane's body beside the bar: inner, the agent's card in its cell, or none when the bar is folded to its strip
+function maxSide(body, a, inner) {
+  const p = msPref(), back = p.side === "left" ? "right" : "left";
+  const bar = p.min ? `<div class="msstrip" data-ms="open" title="Show ${esc(shown(a.name))}'s conversation">${face(a, "")}<b class="msbtn">${msArrow(back)}</b></div>`
+    : `<div class="msgrip" title="Drag to resize, double-click to reset"></div>${inner}`;
+  return `<div class="maxside ${p.side}${p.min ? " min" : ""}" style="--msw:${p.w}px"><div class="msmain">${body}</div><div class="msbar">${bar}</div></div>`;
+}
+// taken before a card's own click (which aims its message box) and the pane's
+document.addEventListener("click", e => {
+  const b = e.target.closest?.("#main .maxside [data-ms]"); if (!b) return;
+  e.stopPropagation();
+  const p = msPref(), what = b.dataset.ms;
+  msSet(what === "swap" ? {side: p.side === "left" ? "right" : "left"} : {min: what === "min"});
+  draw();   // folded or not, the conversation is read with every load (loadPaneConvs), so it is there to open
+}, true);
+document.addEventListener("dblclick", e => { if (e.target.closest?.("#main .msgrip")) { msSet({w: MS_W}); draw(); } });
+document.addEventListener("pointerdown", e => {
+  const g = e.target.closest?.("#main .msgrip"); if (!g || e.button !== 0) return;
+  e.preventDefault(); g.setPointerCapture(e.pointerId); g.classList.add("drag"); document.body.classList.add("resizing"); resizing = true;
+  const box = g.closest(".maxside"), left = box.classList.contains("left"), r = box.getBoundingClientRect();
+  let w = msPref().w;
+  g.onpointermove = mv => { w = Math.round(Math.max(MS_MIN, Math.min(MS_MAX, r.width - 200, left ? mv.clientX - r.left : r.right - mv.clientX))); box.style.setProperty("--msw", w + "px"); };
+  g.onpointerup = () => { g.onpointermove = g.onpointerup = null; g.classList.remove("drag"); document.body.classList.remove("resizing"); resizing = false; msSet({w}); draw(); };
+});
 // Each agent pane's longer conversation, as the agent's own view reads it, fetched with every load of the page. A
 // conversation's version goes up only when it changes, so an unchanged one is not drawn again.
 const paneConv = {}, paneVer = {}, paneText = {};
@@ -13278,7 +13347,7 @@ async function loadPaneConvs() {
   const custom = (localStorage.getItem("page") || "grid") === "custom", max = localStorage.getItem("custom:max");
   const names = !custom || EMBED ? [] : [...new Set(leaves(layout().root).flatMap(([p, n]) =>
     n.show === "combined" ? combinedAgents(n).map(a => a.name) : !fullView(n) && p !== max ? [] : n.show === "agent" ? (n.name ? [n.name] : [])
-      : ["grid", "tabs"].includes(n.show) ? paneAgents(n).map(a => a.name) : []))];
+      : ["grid", "tabs"].includes(n.show) ? paneAgents(n).map(a => a.name) : p === max && paneMate(n) ? [paneMate(n).name] : []))];
   LV.names = names; lvWatch();
   if (!custom) return;
   if (EMBED) { await Promise.all([loadDayLog(), loadWorkQueue()]); return; }
@@ -19497,6 +19566,14 @@ backlog) echo '{"counts":{"selected":3}}'; case "$*" in *--status*) for i in 3 2
         t("a Characters pane shows the whole team, benched agents greyed, and a File pane has a header and maximises",
           ('[...S.agents, ...S.bench].filter(a => a.role === r).sort(byName)' in PAGE, '.chr.bench{' in PAGE,
            'const MAX_PANES = ["team", "combined", "meeting", "file", "workqueue", "work", "tokens", "shell"]' in PAGE, 'class="teamlog filelog"' in PAGE), (True, True, True, True))
+        t("  a SQL pane maximises whole too, and a maximised Terminal or SQL pane with an agent attached has its card in a side bar",
+          ('COMPONENT_PANES[maxNode.show] ? "~" + maxNode.show' in PAGE, "MAX_PANES.includes(maxNode.show) || COMPONENT_PANES[maxNode.show] ? pane(maxNode, maxed)" in PAGE,
+           "const mate = path === maxed && paneMate(n);" in PAGE, "if (mate) body = maxSide(body, mate," in PAGE,
+           "p === max && paneMate(n) ? [paneMate(n).name]" in PAGE), (True,) * 5)
+        t("    its bar moves left or right, folds to a strip of the agent's face and drags wider, kept in this browser; none on a phone",
+          ('data-ms="swap"' in PAGE, 'data-ms="min"' in PAGE, '<div class="msstrip" data-ms="open"' in PAGE, 'localStorage.setItem("maxside"' in PAGE,
+           ".maxside.left{flex-direction:row-reverse}" in PAGE, ".maxside.min .msbar{flex-basis:32px}" in PAGE, 'class="msgrip"' in PAGE,
+           '!document.documentElement.classList.contains("phone") && S.agents.find(a => a.name === who)' in PAGE), (True,) * 8)
         t("  a poll is not sent while the last one is out, and one state build runs at a time",
           ("setInterval(once(() => load(true)), 4000)" in PAGE, isinstance(_state_build, type(threading.Lock()))), (True, True))
         seen, kick, stir = FileWatch(), socket.socketpair(), os.path.join(T, "stir")
