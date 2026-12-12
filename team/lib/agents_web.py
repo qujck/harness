@@ -6971,8 +6971,9 @@ html.phone #menu .wbtns button{min-height:44px}
 .bench .rrow.all{position:absolute;z-index:30;flex-wrap:wrap;padding:6px;margin:-7px 0 0 -7px;border:1px solid var(--line2);border-radius:var(--r-m);background:var(--box);box-shadow:0 10px 28px #0008}
 .bench em.more:hover{color:var(--text)}
 .bchip{display:flex;flex:none;cursor:pointer}
-:is(#bench,#favs,#active) .bchip .ph-por.pp{display:block;flex:none;width:22px;height:22px}   /* block, not the .bench grid its "bench" class would give it (greyed); over .ppdesk's 28px: a thread row's size, in the header's line */
-:is(#bench,#favs,#active) .bchip .ph-por.pp > .fr{display:block}   /* not the flex the .bench rule gives a first child span */
+:is(#bench,#favs,#active) .bchip .ph-por{position:relative;display:block;flex:none;width:22px;height:22px}   /* a thread row's face, in the header's line; block, not the .bench grid its "bench" class (greyed) would give it */
+:is(#bench,#favs,#active) .bchip .ph-por > .fr{display:block;width:100%;height:100%;box-sizing:border-box;border:2px solid var(--c);border-radius:50%;overflow:hidden;background:var(--chtile)}
+:is(#bench,#favs,#active) .bchip .ph-por img,:is(#bench,#favs,#active) .bchip .ph-por svg{display:block;width:100%;height:100%;object-fit:cover}
 .bench em{flex:none;font-style:normal;padding:1px 7px;border-radius:var(--r-s);border:2px solid var(--c);color:var(--mute)}
 .face{position:relative;flex:none;width:34px;height:34px;overflow:hidden;border-radius:var(--r-s);background:var(--chtile)}   /* a Characters tile, smaller */
 .face::after{content:"";position:absolute;inset:auto 0 0;height:3px;background:var(--c)}   /* its role colour laid over the portrait's foot, so the portrait stays square */
@@ -10789,7 +10790,7 @@ function draw() {
 const BENCH_STYLES = [["name", "Name"], ["icon", "Icon"], ["chip", "Chip"]];
 // A chip (owner, 2026-12-12): the small round face a thread's row shows, its portrait in a ring of its role's colour,
 // greyed while it is not running.
-const benchChip = (a, tip) => `<span class="bchip ppdesk" ${tip}>${phPor({...a, live: undefined}, a.live ? " pp" : " pp bench", false)}</span>`;
+const benchChip = (a, tip) => `<span class="bchip" ${tip}>${phPor({...a, live: undefined}, a.live ? " pp" : " pp bench", false)}</span>`;
 const benchStyle = () => ({card: "icon"}[localStorage.getItem("bench")] || localStorage.getItem("bench"))   // "card" was the icon's old name
   || (localStorage.getItem("page") === "custom" && leaves(layout().root).some(([, n]) => n.show === "characters") ? "icon" : "name");
 // A pane's scrolling part fades at an edge while there is more beyond it.
@@ -13090,7 +13091,7 @@ const paneMate = n => { const t = n.show === "shell" && n.terms?.[Math.min(n.ter
 const msArrow = to => `<svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="${to === "left" ? "M7.5 2.5 4 6l3.5 3.5" : "M4.5 2.5 8 6l-3.5 3.5"}"/></svg>`;
 const MS_SWAP = `<svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M1.5 4h9M8 1.5 10.5 4 8 6.5M10.5 8h-9M4 5.5 1.5 8 4 10.5"/></svg>`;
 const msButtons = () => { const p = msPref(), other = p.side === "left" ? "right" : "left";
-  return `<span class="msctl"><b class="msbtn" data-ms="swap" title="Move this to the ${other}">${MS_SWAP}</b><b class="msbtn" data-ms="min" title="Fold this to a strip">${msArrow(p.side)}</b></span>`; };
+  return `<span class="msctl"><b class="msbtn" data-ms="swap" title="Move this to the ${other}">${MS_SWAP}</b><b class="msbtn" data-ms="min" title="Minimise">${msArrow(p.side)}</b></span>`; };
 // the pane's body beside the bar: inner, the agent's card in its cell, or none when the bar is folded to its strip
 function maxSide(body, a, inner) {
   const p = msPref(), back = p.side === "left" ? "right" : "left";
