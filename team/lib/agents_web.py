@@ -6971,7 +6971,8 @@ html.phone #menu .wbtns button{min-height:44px}
 .bench .rrow.all{position:absolute;z-index:30;flex-wrap:wrap;padding:6px;margin:-7px 0 0 -7px;border:1px solid var(--line2);border-radius:var(--r-m);background:var(--box);box-shadow:0 10px 28px #0008}
 .bench em.more:hover{color:var(--text)}
 .bchip{display:flex;flex:none;cursor:pointer}
-:is(#bench,#favs,#active) .bchip .ph-por.pp{width:22px;height:22px}   /* over .ppdesk's 28px: a thread row's size, in the header's line */
+:is(#bench,#favs,#active) .bchip .ph-por.pp{display:block;flex:none;width:22px;height:22px}   /* block, not the .bench grid its "bench" class would give it (greyed); over .ppdesk's 28px: a thread row's size, in the header's line */
+:is(#bench,#favs,#active) .bchip .ph-por.pp > .fr{display:block}   /* not the flex the .bench rule gives a first child span */
 .bench em{flex:none;font-style:normal;padding:1px 7px;border-radius:var(--r-s);border:2px solid var(--c);color:var(--mute)}
 .face{position:relative;flex:none;width:34px;height:34px;overflow:hidden;border-radius:var(--r-s);background:var(--chtile)}   /* a Characters tile, smaller */
 .face::after{content:"";position:absolute;inset:auto 0 0;height:3px;background:var(--c)}   /* its role colour laid over the portrait's foot, so the portrait stays square */
