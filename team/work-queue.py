@@ -205,29 +205,40 @@ def die(words, code=1):
     sys.exit(code)
 
 
-def lanes_on():
-    """Lanes are on: AGENT_LANES from the environment, else the delivery lead's optional rule `lanes` switched on in
-    .claude/local/delivery-lead.md (between the optionals lines the Roles pane writes), read on each call."""
+def lanes_off_why():
+    """Why lanes are off, or "" while they are on: AGENT_LANES from the environment, else the delivery lead's optional
+    rule `lanes` switched on in .claude/local/delivery-lead.md (between the optionals lines the Roles pane writes), read
+    on each call. A local file that is not there says so and names the path tried: an agent whose shell has no
+    ROLE_LOCAL_DIR reads the default <root>/.claude/local, which a project keeping its local files elsewhere has not got,
+    and that is not the same as the rule being off (qujck/streak#111)."""
     v = os.environ.get("AGENT_LANES")
     if v is not None:
-        return v == "1"
+        return "" if v == "1" else f"AGENT_LANES={v} in the environment"
+    own = setting("ROLE_LOCAL_DIR")
+    path = os.path.join(os.path.expanduser(own or os.path.join(ROOT, ".claude", "local")), "delivery-lead.md")
     inside = False
     try:
-        local = os.path.expanduser(setting("ROLE_LOCAL_DIR") or os.path.join(ROOT, ".claude", "local"))
-        with open(os.path.join(local, "delivery-lead.md"), encoding="utf-8") as f:
+        with open(path, encoding="utf-8") as f:
             for line in f:
                 if line.startswith("<!-- optionals:start"):
                     inside = True
                 elif line.strip() == "<!-- optionals:end -->":
                     inside = False
                 elif inside and line.rstrip("\n") == "<!-- optional: lanes -->":
-                    return True
+                    return ""
     except OSError:
-        pass
-    return False
+        return (f"no delivery lead's local file at {path}"
+                + ("" if own else "; ROLE_LOCAL_DIR is not set (the environment or harness.env), so that default was tried"))
+    return f"the delivery lead's lanes rule is not switched on in {path}"
 
 
-LANES_OFF = "lanes are off (the delivery lead's lanes rule, on the team page's Roles pane, turns them on)"
+def lanes_on():
+    return not lanes_off_why()
+
+
+def lanes_off():
+    """The refusal a lanes-only verb gives while lanes are off, with the reason."""
+    return f"lanes are off: {lanes_off_why()} (the delivery lead's lanes rule, on the team page's Roles pane, turns them on)"
 
 
 def no_lane(key):
@@ -713,7 +724,7 @@ def lane_cmd(args):
             no_lane(args[0])
         return
     if sub not in ("list", "pick") and not lanes_on():
-        die(LANES_OFF)
+        die(lanes_off())
     if sub == "list":
         out = lane_list(read())
         if args == ["--json"]:
@@ -1035,7 +1046,7 @@ def main(argv):
         return lane_cmd(args)
     if cmd == "lanes-migrate":
         if not lanes_on():
-            die(LANES_OFF)
+            die(lanes_off())
         return lanes_migrate(args)
     if not args or not KEY.match(args[0]):
         die(f"{cmd} needs the work's id, as the ledger names it")

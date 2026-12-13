@@ -86,9 +86,18 @@ STAYS="${AGENT_BENCH_STAYS:-$HOME/.local/state/${HARNESS_PROJECT}/bench-stays.ts
 LANE_NEXT="${AGENT_LANE_NEXT:-python3 $_here/lane-next.py}"
 
 # Is the delivery lead's optional rule <id> switched on (between the optionals lines of its local file)? $1 -> 0 | 1
+# A local file that is not there is said, once, naming the path tried: not the same as the rule being off (qujck/streak#111).
+BENCH_LOCAL_SAID=0
 bench_rule_on() { # <id>
+  local f="${ROLE_LOCAL_DIR:-$HARNESS_ROOT/.claude/local}/delivery-lead.md"
+  if [[ ! -r "$f" ]]; then
+    local unset=""; [[ -n "${ROLE_LOCAL_DIR:-}" ]] || unset="; ROLE_LOCAL_DIR is not set (the environment or harness.env)"
+    (( BENCH_LOCAL_SAID )) || echo "agent-bench: no delivery lead's local file at $f$unset, so its rules (lanes, bench-needs-reason) read as off" >&2
+    BENCH_LOCAL_SAID=1
+    return 1
+  fi
   awk -v want="<!-- optional: $1 -->" '/^<!-- optionals:start/ { b = 1; next } /^<!-- optionals:end -->/ { b = 0 }
-    b && $0 == want { f = 1 } END { exit !f }' "${ROLE_LOCAL_DIR:-$HARNESS_ROOT/.claude/local}/delivery-lead.md" 2>/dev/null
+    b && $0 == want { f = 1 } END { exit !f }' "$f"
 }
 # Lanes are on: AGENT_LANES from the environment, else the delivery lead's `lanes` rule (as work-queue.py reads them).
 bench_lanes_on() { if [[ -n "${AGENT_LANES+x}" ]]; then [[ "$AGENT_LANES" == 1 ]]; else bench_rule_on lanes; fi; }
@@ -304,9 +313,14 @@ EOF
   reset; : > "$T/lane.log"; out="$(lrun Ada --lane --dry-run)"; rc=$?
   _has "  a dry run says it would, and runs nothing" "$out|$(cat "$T/lane.log")" "worktree stay.|"
   : > "$T/lane.log"; out="$(lrun Ben --lane)"; rc=$?
+  # This fixture has no .claude/local yet: that is said, once, naming the path tried (qujck/streak#111).
+  _t "  a local file that is not there is said once, with the path tried" \
+    "$(command grep -c "^agent-bench: no delivery lead's local file at $T/repo/.claude/local/delivery-lead.md; ROLE_LOCAL_DIR is not set" <<<"$out")" 1
+  out="$(command grep -v "^agent-bench: no delivery lead's local file" <<<"$out")"
   _has "  a developer already on the bench is handed over too" "$rc|$out" "0|Ben has no running session"
   _t "  (lane-next asked for it)" "$(cat "$T/lane.log")" "Ben"
   : > "$T/lane.log"; out="$(lrun Ben --lane --dry-run)"; rc=$?
+  out="$(command grep -v "^agent-bench: no delivery lead's local file" <<<"$out")"
   _has "  and a dry run for one says what lane-next would start" "$rc|$out" "0|Ben has no running session"
   _has "  (said)" "$out" "lane    would start Ben on feat_next"
   _t "  (asked only as a dry run)" "$(cat "$T/lane.log")" "Ben --dry-run"

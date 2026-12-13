@@ -144,7 +144,9 @@ def main(argv):
     name, dry = argv[0], argv[1:] == ["--dry-run"]
     if argv[1:] and not dry:
         die("usage: lane-next.py NAME [--dry-run]")
-    if not WQ.lanes_on():   # lanes off: the bench is all there is
+    why = WQ.lanes_off_why()
+    if why:   # lanes off: the bench is all there is, and it is said (qujck/streak#111)
+        print(f"{name} stays benched: lanes are off: {why}")
         return 0
     role = RQ.role_of(name)
     if not role:
