@@ -78,6 +78,17 @@ open(os.path.join(ROOT, "harness.env"), "w").write(f"ROLE_LOCAL_DIR={elsewhere}\
 expect("  and from harness.env", wq_at("lane", "new", "Elsewhere2").returncode, 0)
 os.remove(os.path.join(ROOT, "harness.env"))
 expect("  unset, .claude/local again (switched off there)", wq_at("lane", "new", "Elsewhere3").returncode, 1)
+r = wq_at("lane", "new", "Elsewhere3")
+expect("  switched off: the refusal names the file whose rule is off", (r.returncode, f"lanes rule is not switched on in {local}" in r.stderr), (1, True))
+gone = os.path.join(ROOT, "gone")
+r = wq_at("lane", "new", "Gone", ROLE_LOCAL_DIR=gone)
+expect("a local file that is not there is said, with the path tried, not read as the rule off (qujck/streak#111)",
+       (r.returncode, f"no delivery lead's local file at {gone}/delivery-lead.md" in r.stderr, "not switched on" in r.stderr), (1, True, False))
+os.rename(local, local + ".away")
+r = wq_at("lane", "new", "Gone")
+expect("  and with ROLE_LOCAL_DIR unset, the default tried and the setting named",
+       (r.returncode, f"no delivery lead's local file at {local}" in r.stderr, "ROLE_LOCAL_DIR is not set" in r.stderr), (1, True, True))
+os.rename(local + ".away", local)
 
 # --- the lanes kept by the command
 fresh()
@@ -315,6 +326,7 @@ wq("lane", "new", "Mail", "--model", "opus", "--effort", "high")
 wq("lane", "add", "Mail", "ml-1", "the first")
 wq("lane", "assign", "Mail", "Tim")
 expect("off, lane-next does nothing", (ln("Tim", lanes="0").returncode, os.path.exists(os.path.join(T, "spawn.log"))), (0, False))
+expect("  and says so, with the reason (qujck/streak#111)", ln("Tim", lanes="0").stdout.strip(), "Tim stays benched: lanes are off: AGENT_LANES=0 in the environment")
 expect("a tester is not started from a lane", "developers only" in ln("Tess").stdout, True)
 r = ln("Tim", "--dry-run")
 expect("a dry run says what it would start, on the lane's model and effort, and starts nothing",
