@@ -7855,20 +7855,19 @@ code.flat{padding:0;background:none;color:var(--mute)}
 #wkcard .thead .wkc-pin{right:36px}   /* beside the close or maximise, both at the head's end */
 #wkcard .thead .wkc-pin.on{color:var(--amber)}
 #wkcard .thead .wkc-pin.on svg{fill:var(--amber)}
-#wkcard .wkc-item{flex:none;padding:0 12px 6px}
+#wkcard .wkc-item{flex:none;padding:6px 12px 2px}
 /* the card's row of stages over its tabs: each stage's drawing, then the faces of those who do its work; stages done
    and the one it is at in their role's colour, those to come faded */
-#wkcard .wkc-stages{flex:none;display:flex;flex-wrap:wrap;align-items:center;gap:4px 14px;padding:2px 12px 0}
+#wkcard .wkc-stages{flex:none;display:flex;flex-wrap:wrap;align-items:center;gap:4px 14px;padding:8px 12px 0}
 #wkcard .wkc-st{display:inline-flex;align-items:center;gap:3px;color:var(--mute);opacity:.4}
 #wkcard .wkc-st > svg{flex:none;width:15px;height:15px;margin-right:2px}
 #wkcard .wkc-st:is(.on,.at){opacity:1;color:var(--sc)}
 #wkcard .wkc-st.at{padding:3px 3px 3px 7px;border-radius:8px;box-shadow:inset 0 0 0 1.5px var(--sc)}   /* the face's own 5px corners, 3px in */
 #wkcard .wkc-sf{display:inline-flex}
 #wkcard .wkc-tabrow{flex:none;display:flex;padding:8px 12px}
-/* the tab shown: Summary is the details and the conversation under them; Ticket and Pull requests each fill the card */
-#wkcard .wkc-cols > :is(.wkc-ticket,.wkc-prs){display:none}
-#wkcard .wkc-cols:not(.wkc-on-summary) > :is(.wkc-left,.wkc-split,.wkc-chat){display:none}
-#wkcard :is(.wkc-on-ticket > .wkc-ticket,.wkc-on-prs > .wkc-prs){display:flex}
+/* the tab shown, filling the card */
+#wkcard .wkc-cols > :is(.wkc-left,.wkc-ticket,.wkc-prs,.wkc-chat){display:none}
+#wkcard :is(.wkc-on-summary > .wkc-left,.wkc-on-ticket > .wkc-ticket,.wkc-on-prs > .wkc-prs,.wkc-on-chat > .wkc-chat){display:flex}
 #wkcard :is(.wkc-ticket,.wkc-prs){flex:1 1 0;min-height:0;flex-direction:column;overflow:auto;border:1px solid var(--line2);border-radius:10px;background:var(--card1)}
 #wkcard :is(.wkc-ticket,.wkc-prs) > .wkhead{position:sticky;top:0;z-index:1;background:var(--card1);padding-top:10px;padding-bottom:10px;align-items:center}
 #wkcard .wkc-doc{padding:4px 14px 12px;overflow-wrap:anywhere;white-space:pre-wrap}   /* its line breaks kept, as a conversation's are */
@@ -7890,24 +7889,14 @@ code.flat{padding:0;background:none;color:var(--mute)}
 #wkcard .wkc-prh > a:hover{text-decoration:underline}
 #wkcard .wkc-item > .wkrow{border-top:0;cursor:default;padding-left:0;padding-right:0}
 #wkcard .wkc-item > .wkrow[data-lc]::before,#wkcard .wkc-item > .wkrow[data-lc]::after{display:none}   /* the card's own edges carry the lane */
-#wkcard .wkc-cols{flex:1;min-height:0;display:flex;flex-direction:column;padding:0 12px 10px}   /* the details card above, folded or open, and the conversation filling the rest */
+#wkcard .wkc-cols{flex:1;min-height:0;display:flex;flex-direction:column;padding:0 12px 10px}
 #wkcard .wkc-chat{position:relative}   /* for its ↓ Newest */
-#wkcard :is(.wkc-left,.wkc-chat){min-height:0;display:flex;flex-direction:column;border:1px solid var(--line2);border-radius:10px;background:var(--card1)}
-#wkcard .wkc-left{flex:none;max-height:45%;overflow:hidden}
+#wkcard :is(.wkc-left,.wkc-chat){min-height:0;flex-direction:column;border:1px solid var(--line2);border-radius:10px;background:var(--card1)}
+#wkcard .wkc-left{flex:1 1 0;overflow:hidden}
 #wkcard .wkc-more{flex:1;min-height:0;overflow:auto}   /* the details scroll under their title, which stays */
-#wkcard .wkc-left[style*="height"]{max-height:none}   /* sized by a drag of the divider under it */
-#wkcard .wkc-left.shut{height:auto !important}
-/* the divider between the details and the conversation: a pane divider's, running across */
-#wkcard .wkc-split{width:auto;height:10px;cursor:row-resize}
-#wkcard .wkc-split::after{inset:3px 0}
-#wkcard .wkc-left.shut + .wkc-split{pointer-events:none}
-#wkcard .wkc-left.shut + .wkc-split::after{display:none}
 #wkcard .wkc-chat{flex:1 1 0}
-#wkcard .wkc-left.shut > .wkc-more{display:none}
 #wkcard :is(.wkc-left,.wkc-chat) > .wkhead{padding-top:10px;padding-bottom:10px;align-items:center}   /* each card's title in the middle of its bar */
 #wkcard .wkc-chat > .wkhead{border-bottom:1px solid var(--line)}   /* the conversation scrolls under its title, not into it */
-#wkcard .wkc-left .wkhead .wkc-fold{display:grid;place-items:center;width:22px;height:20px;margin-left:auto;border-radius:var(--r-s);color:var(--mute);cursor:pointer}   /* as a card's fold button */
-#wkcard .wkc-left .wkhead .wkc-fold:hover{background:var(--on);color:var(--text)}
 #wkcard .wkc-row{cursor:default}
 #wkcard .wkc-thread{flex:1;min-height:0;overflow:auto;padding:8px 12px}
 #wkcard .wkc-thread > .it + .it{margin-top:10px}
@@ -12527,7 +12516,7 @@ let wkCardHost = "";       // the other pane the card covers (a selector, such a
 const wkCardPaneEl = () => wkCardHost ? [...document.querySelectorAll(wkCardHost)].find(e => e.offsetParent)
   : [...document.querySelectorAll("#main .teamlog.wk")].filter(e => e.offsetParent)[wkCardPane];
 let wkCardPeopleTo = [];   // whom the card's box can send to
-let wkCardKey = "", wkCardTo = [], wkCardPane = 0, wkCardMore = true;    // wkCardMore: the details card open   // wkCardPane: which Work pane on the page (0 the first) the card covers
+let wkCardKey = "", wkCardTo = [], wkCardPane = 0;   // wkCardPane: which Work pane on the page (0 the first) the card covers
 // the card sits over the Work pane it came from, kept on it as the page redraws, resizes or the pane moves
 // (a Work pane in #main: the card is drawn as one too, and must never sit over itself)
 const wkCardTint = () => $("#wkcard .wkc-chat")?.style.setProperty("--c", colours[wkCardTo[0]] || "var(--line2)");
@@ -12627,7 +12616,8 @@ function wkCardBody(d, key) {
   return {head: `<div class="thead">${BACK_BUTTON.replace('class="backbtn" title="Back to Combined"', `class="backbtn" data-wkcclose title="${wkCardFloat ? "Close" : wkCardHost ? "Back" : "Back to Work"} (Esc)"`)}<span>${jira ? `<a href="${esc(jira)}" target="_blank" rel="noopener">${esc(key)}</a>` : esc(key)}</span>` +
       `<span class="tsum">${[title && title !== key ? esc(title) : "", stage ? `<b>${esc(stage)}</b>` : ""].filter(Boolean).join(" · ")}</span><b class="maxbtn wkc-pin${wkPins().includes(key) ? " on" : ""}" data-wkcpin ` +
       `title="${wkPins().includes(key) ? "Unpin" : "Pin to the top of Work"}">${MENU_ICON.pin}</b>${maxButton(wkCardMax).replace('class="maxbtn"', 'class="maxbtn" data-wkcmax')}</div>` +
-      (row ? `<div class="wkc-item">${row}</div>` : ""),
+      "",
+    item: row ? `<div class="wkc-item">${row}</div>` : "",
     stages: wkCardStages(d, key, t),
     left: prs + wkHead("On it") +
       wkDetail(d, key, true).replace(/<div class="wkd"><b>(?:PRs|Merged)<\/b>[\s\S]*?<\/span><\/div>/g, ""),   // the PRs are listed above
@@ -12653,14 +12643,15 @@ async function wkCardShow(key, host = "") {
   if (!panes.length) await Promise.all([loadWorkQueue(true), loadDayLog(true)]);
   wkCardHost = over ? host : ""; wkCardPane = 0; wkCardOpen(key, !over && !panes.length);
 }
-// The card's tabs, opening on Summary (the details and the conversation under them): Ticket, the ticket's own text, and
-// Pull requests, shown only once it has one
-const WKC_TABS = [["summary", "Summary"], ["ticket", "Ticket"], ["prs", "Pull requests"]];
+// The card's tabs: Summary (the ticket, its pull requests and who is on it), Conversation, Ticket (the ticket's own
+// text) and Pull requests, shown only once it has one. It opens on the one last chosen in this browser, else Summary.
+const WKC_TABS = [["summary", "Summary"], ["chat", "Conversation"], ["ticket", "Ticket"], ["prs", "Pull requests"]];
 const WKC_PR = /^https:\/\/(?:bitbucket\.org\/[\w.-]+\/[\w.-]+\/pull-requests|github\.com\/[\w.-]+\/[\w.-]+\/pull)\/\d+$/;
 // the ticket's pull requests on record, open ones first, then those merged
 const wkCardHrefs = (d, key) => { const t = d.tickets.find(x => (x.id || x.ref) === key);
   return [...new Set([...wkTicketPrs(t).map(p => p.href), ...d.history.filter(h => h.key === key).map(h => h.href)].filter(h => WKC_PR.test(h || "")))]; };
 const wkCardTabs = key => WKC_TABS.filter(([v]) => v !== "prs" || wkCardHrefs(wkData(true), key).length);
+const wkCardTab = key => { const t = wkGet("cardtab", "summary"); return wkCardTabs(key).some(([v]) => v === t) ? t : "summary"; };
 // The Ticket and Pull requests tabs, each read from the page's server when first shown on a card: the ticket's text and
 // comments from the tickets plug-in, and each of its pull requests' own, one at a time as it is picked
 let wkCardRead = {};   // on the open card: true for "ticket" and "prs" once asked for
@@ -12733,29 +12724,20 @@ function wkCardOpen(key, float = false) {
   if (!box) { document.body.insertAdjacentHTML("beforeend", `<div id="wkcard"></div>`); box = $("#wkcard"); }
   const c = wkCardBody(wkData(true), key);
   wkCardConvs(wkCardPeopleTo);
+  const tab = wkCardTab(key);
   box.innerHTML = `<div class="teamlog wk wkc"${tkLc(key)}>${c.head}${c.stages}<div class="wkc-tabrow"><span class="seg wkc-tabs">${wkCardTabs(key).map(([v, label]) =>
-    `<b data-wkctab="${v}" class="${v === "summary" ? "on" : ""}">${label}</b>`).join("")}</span></div><div class="wkc-cols wkc-on-summary"><div class="wkc-left${wkCardMore ? "" : " shut"}">` +
-    `${wkHead("Pull requests and who's on it", c.prs, "", `<b class="wkc-fold" data-wkcfold title="${wkCardMore ? "Hide" : "Show"} them">${foldIcon(!wkCardMore)}</b>`)}<div class="wkc-more">${c.left}</div></div><div class="divider drag wkc-split" title="Drag to share the room between the details and the conversation"></div>` +
-    `<div class="wkc-ticket"></div><div class="wkc-prs"></div><div class="wkc-chat">` +
+    `<b data-wkctab="${v}" class="${v === tab ? "on" : ""}">${label}</b>`).join("")}</span></div><div class="wkc-cols wkc-on-${tab}"><div class="wkc-left">${c.item}` +
+    `${wkHead("Pull requests and who's on it", c.prs)}<div class="wkc-more">${c.left}</div></div><div class="wkc-ticket"></div><div class="wkc-prs"></div><div class="wkc-chat">` +
     `${wkHead("Conversation")}<div class="wkc-thread">${c.thread}</div><button class="newest" title="Back to the newest line">↓ Newest</button><div class="wkc-tos">${c.to}</div>` +
     `<div class="att" data-name="${esc(CARD + key)}"></div><div class="sayrow">${addButton(CARD + key)}<textarea class="say" rows="1" data-name="${esc(CARD + key)}" ` +
     `placeholder="Message about ${esc(key)}: sent with it named, to whoever is picked" autocomplete="off"></textarea>${SEND}</div></div></div></div>`;
   box.classList.add("on");
   wkCardPlace(); wkCardTint();
   wkCardRead = {};
-  // the details' height, as the divider was last dragged to (kept in this browser), and the divider's drag
-  const left = box.querySelector(".wkc-left"), split = box.querySelector(".wkc-split"), h = +wkGet("cardsplit", 0);
-  if (h) left.style.height = h + "px";
-  split.onpointerdown = e => {
-    if (left.classList.contains("shut")) return;
-    e.preventDefault(); split.setPointerCapture(e.pointerId); split.classList.add("moving"); document.body.classList.add("resizing-row");
-    const top = left.getBoundingClientRect().top, room = box.querySelector(".wkc-cols").getBoundingClientRect().bottom - top - 140;
-    split.onpointermove = mv => { left.style.height = Math.max(60, Math.min(room, mv.clientY - top - 5)) + "px"; };
-    split.onpointerup = () => { split.onpointermove = split.onpointerup = null; split.classList.remove("moving"); document.body.classList.remove("resizing-row");
-      wkSet("cardsplit", String(Math.round(left.getBoundingClientRect().height))); };
-  };
-  // the conversation as a pane's is: at its newest line unless scrolled up, kept there as the details above it grow or
-  // shrink, and with ↓ Newest while it is not
+  if (tab === "ticket") wkCardTicket(key);
+  if (tab === "prs") wkCardPrs(key);
+  // the conversation as a pane's is: at its newest line unless scrolled up, kept there as it grows or shrinks, and with
+  // ↓ Newest while it is not
   const th = box.querySelector(".wkc-thread"), btn = box.querySelector(".wkc-chat > .newest"), chat = box.querySelector(".wkc-chat");
   const show = () => { btn.style.bottom = (chat.getBoundingClientRect().bottom - th.getBoundingClientRect().bottom + 12) + "px"; btn.classList.toggle("on", !atEnd(th)); };
   th.scrollTop = th.scrollHeight; markEnd(th);
@@ -12821,14 +12803,11 @@ document.addEventListener("click", e => {
 document.addEventListener("click", e => {
   const box = $("#wkcard");
   if (!box?.classList.contains("on") || !e.target.closest?.("#wkcard")) return;
-  if (e.target.closest("[data-wkcpick],[data-wkcclose],[data-wkcfold],[data-wkcpin],[data-wkcmax],[data-wkctab],[data-wkcpr]")) e.stopPropagation();
+  if (e.target.closest("[data-wkcpick],[data-wkcclose],[data-wkcpin],[data-wkcmax],[data-wkctab],[data-wkcpr]")) e.stopPropagation();
   const mx = e.target.closest("[data-wkcmax]");
   if (mx) { wkCardMax = !wkCardMax; mx.outerHTML = maxButton(wkCardMax).replace('class="maxbtn"', 'class="maxbtn" data-wkcmax'); wkCardPlace(); return; }
   const pin = e.target.closest("[data-wkcpin]");
   if (pin) { wkPin(wkCardKey); const on = wkPins().includes(wkCardKey); pin.classList.toggle("on", on); pin.title = on ? "Unpin" : "Pin to the top of Work"; wkRedraw(); return; }
-  const fold = e.target.closest("[data-wkcfold]");
-  if (fold) { wkCardMore = !wkCardMore; fold.closest(".wkc-left").classList.toggle("shut", !wkCardMore);
-    fold.innerHTML = foldIcon(!wkCardMore); fold.title = `${wkCardMore ? "Hide" : "Show"} them`; return; }
   const pp = e.target.closest("[data-wkcpr]");
   if (pp) {   // the pull request shown in the Pull requests tab
     box.querySelectorAll("[data-wkcpr]").forEach(x => x.classList.toggle("on", x === pp));
@@ -12838,11 +12817,12 @@ document.addEventListener("click", e => {
     return;
   }
   const tb = e.target.closest("[data-wkctab]");
-  if (tb) {   // the tab chosen; Summary's conversation shown at its newest line
+  if (tb) {   // the tab chosen, kept for the next card; the conversation shown at its newest line
     const v = tb.dataset.wkctab, cols = box.querySelector(".wkc-cols"), th = box.querySelector(".wkc-thread");
+    wkSet("cardtab", v);
     box.querySelectorAll("[data-wkctab]").forEach(x => x.classList.toggle("on", x === tb));
     WKC_TABS.forEach(([t]) => cols.classList.toggle("wkc-on-" + t, t === v));
-    if (v === "summary") { th.scrollTop = th.scrollHeight; markEnd(th); th.onscroll?.(); }
+    if (v === "chat") { th.scrollTop = th.scrollHeight; markEnd(th); th.onscroll?.(); box.querySelector("textarea.say")?.focus(); }
     if (v === "ticket") wkCardTicket(wkCardKey);
     if (v === "prs") wkCardPrs(wkCardKey);
     box.querySelectorAll(".wkc-thread, .wkc-more").forEach(edges);
@@ -19166,11 +19146,14 @@ backlog) echo '{"counts":{"selected":3}}'; case "$*" in *--status*) for i in 3 2
         os.environ.update({k: v for k, v in was_bb.items() if v is not None})
         t("  the ticket's text through the page, saying when the tickets plug-in did not answer",
           json.loads(code("/api/ticketdetail?key=%237071")[1]), {"error": "The tickets plug-in did not answer for #7071"})
-        t("  the card: a row of stages with whoever does each, its Summary, Ticket and Pull requests tabs (the last once it has one), each read when first shown",
+        t("  the card: a row of stages with whoever does each, its Summary, Conversation, Ticket and Pull requests tabs (the last once it has one), each read when first shown",
           ("stages: wkCardStages(d, key, t)," in PAGE, '${c.head}${c.stages}<div class="wkc-tabrow">' in PAGE,
-           'const WKC_TABS = [["summary", "Summary"], ["ticket", "Ticket"], ["prs", "Pull requests"]];' in PAGE,
+           'const WKC_TABS = [["summary", "Summary"], ["chat", "Conversation"], ["ticket", "Ticket"], ["prs", "Pull requests"]];' in PAGE,
            'WKC_TABS.filter(([v]) => v !== "prs" || wkCardHrefs(wkData(true), key).length)' in PAGE,
            'if (v === "ticket") wkCardTicket(wkCardKey);' in PAGE, "wkCardPr(wkCardKey, pp.dataset.wkcpr);" in PAGE), (True,) * 6)
+        t("  it opens on the tab last chosen in this browser while the card has it, else Summary, and has no fold or divider",
+          ('wkSet("cardtab", v);' in PAGE, 'return wkCardTabs(key).some(([v]) => v === t) ? t : "summary";' in PAGE, '<div class="wkc-cols wkc-on-${tab}">' in PAGE,
+           "data-wkcfold" in PAGE, "wkc-split" in PAGE, "cardsplit" in PAGE), (True, True, True, False, False, False))
         t("  its agents' longer conversation read at once where no pane has it, and kept coming while it is open",
           ("wkCardConvs(wkCardPeopleTo);" in PAGE, "...(wkCardKey ? wkCardPeopleTo.filter(n => ppAgent(n)) : [])" in PAGE), (True, True))
         # the day log: the page runs a program and keeps what it prints to the documented shape
