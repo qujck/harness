@@ -3,6 +3,7 @@
 .pipelines .plbody{display:flex;flex-direction:column;gap:8px}
 .pipelines .plbody > *{flex:none}
 .pipelines .plrow{display:flex;gap:10px;align-items:flex-start;border:1px solid var(--line2);border-radius:var(--r-m);background:var(--card1);padding:8px 10px}
+.pipelines .plnone{color:var(--mute);border-style:dashed;background:transparent}   /* none running: a row's room, not the pane's */
 .pipelines .pl-running{border-color:var(--cyan)}
 .pipelines .pl-waiting{border-color:var(--amber)}
 .pipelines .pl-failed{border-color:var(--red)}
