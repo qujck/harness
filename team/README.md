@@ -23,7 +23,7 @@ its fingerprint, `diff-fingerprint.sh <base> [<head>]` (`diff-fingerprint.test.s
 `review-queue.py` (`$AGENT_REVIEW_QUEUE`, else `review-queue.json` in the state directory; `review-queue.test.sh` tests it): a developer or
 tester adds one in a fixed short form, the reviewer takes the next and closes it with its verdict, a clean one goes
 straight to whoever is next and one with findings to the delivery lead (on a verification day, when `dev-day.json` beside the queue says so, the head of testing, who then has all the lead's say in it), and the waiting-agents mod delivers each
-notice once in the session it names. The Work pane
+notice once in the session it names. With `AGENT_ASSESSOR=1`, each `add code` also starts `assess-change.py` (`assess-change.test.sh` tests it), a read-only run that logs how much checking the change needs, and does nothing else. The Work pane
 brings the pipeline, the work queue, the review queue (its Reviews tab) and the Day log together, by what each ticket needs. `install-claude-code.sh`
 wires all three into `~/.claude/settings.json` once per box, asking first. The page's team button starts the team
 through `team-start.sh`, a placeholder to wire up on the workstation that runs the team. Its wind-down ends with
