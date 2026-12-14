@@ -21,17 +21,6 @@
 // none of this waits on it. On a phone the
 // Lanes tab stacks one card per lane: its head, what is in hand, what is next and what is stuck, opening to its Due.
 // The data is S.worklanes, from component.py, read with the page's state; every change is one `work-queue.py lane` command.
-// The pipeline's stages each as one small drawing, in the page's line style (the strip under a lane's head and the cards)
-const STAGE_ICON = Object.fromEntries(Object.entries({
-  progress: '<path d="M14 4.4a3.9 3.9 0 0 1-5 4.7l-4.6 4.6a1.7 1.7 0 0 1-2.4-2.4L6.6 6.7A3.9 3.9 0 0 1 11.3 1.7L8.9 4.1l.5 2.3 2.3.5z"/>',
-  pr: '<circle cx="4" cy="3.5" r="1.5"/><circle cx="4" cy="12.5" r="1.5"/><circle cx="12" cy="12.5" r="1.5"/><path d="M4 5v6M12 11V6.5a2 2 0 0 0-2-2H7.5M9 3l-1.5 1.5L9 6"/>',
-  reviewed: '<path d="M1.5 8S4 3.5 8 3.5 14.5 8 14.5 8 12 12.5 8 12.5 1.5 8 1.5 8z"/><circle cx="8" cy="8" r="2"/>',
-  tested: '<path d="M6 1.5h4M6.5 1.5v4.2L2.8 12.4a1.4 1.4 0 0 0 1.2 2.1h8a1.4 1.4 0 0 0 1.2-2.1L9.5 5.7V1.5M4.5 10h7"/>',
-  lead: '<circle cx="8" cy="5" r="2.8"/><path d="M2.5 14.5a5.5 5.5 0 0 1 11 0"/>',
-  owner: '<circle cx="4" cy="3.5" r="1.5"/><circle cx="4" cy="12.5" r="1.5"/><circle cx="12" cy="8" r="1.5"/><path d="M4 5v6M4 5c0 2.5 2 3 6.5 3"/>',
-}).map(([k, d]) => [k, `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`]));
-// the developer's colour is a pale one, so its stages are drawn a third of the way towards the text colour, in either theme
-const stageInk = (role, c) => role === "dev" ? `color-mix(in srgb,${c} 65%,var(--text))` : c;
 PANE_TYPES.worklanes = "Lanes";
 (PANE_GROUPS.find(([g]) => g === "Work") || PANE_GROUPS[0])[1].push(["worklanes", "The lanes of work, what is done, doing and due in each"]);
 PANE_ICON.worklanes = `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><rect x="1.5" y="2" width="3.6" height="12" rx="1"/><rect x="6.2" y="2" width="3.6" height="9" rx="1"/><rect x="10.9" y="2" width="3.6" height="6" rx="1"/></svg>`;

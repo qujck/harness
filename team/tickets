@@ -34,6 +34,20 @@ if q.get("want") == "tickets":
     keys = [k for k in q.get("keys") or [] if isinstance(k, str) and NAME.fullmatch(k)]
     rows = {r["ask"]: ticket(r) for r in (ledger("ticket-cards", *keys) if keys else [])}
     print(json.dumps({"tickets": {k: rows[k.lstrip("#")] for k in keys if k.lstrip("#") in rows}}))
+elif q.get("want") == "ticket":
+    key = q.get("key")
+    if not isinstance(key, str) or not NAME.fullmatch(key):
+        sys.exit(1)
+    rows = ledger("ticket-text", key)
+    if not rows:
+        print(json.dumps({"ticket": None}))
+        sys.exit(0)
+    r = rows[0]
+    # what the ticket says: its user-visible behaviour, then its notes and how it is verified
+    text = [r.get("behaviour") or "", f"**Notes**\n\n{r['notes']}" if r.get("notes") else "",
+            "**Verification**\n\n" + "\n".join(f"- {v}" for v in r["verification"]) if r.get("verification") else ""]
+    print(json.dumps({"ticket": {**ticket(r), "key": key, "text": "\n\n".join(x.strip() for x in text if x.strip()),
+                                 "comments": [{"who": c.get("who") or "", "at": c.get("at") or "", "text": c.get("text") or ""} for c in r.get("comments") or []]}}))
 elif q.get("want") == "backlog":
     group = q.get("group") or ""
     n = int(q.get("n") or 50)

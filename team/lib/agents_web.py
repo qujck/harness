@@ -39,6 +39,8 @@
   /api/search?q=     every agent's conversation (a benched one's last) and the Day log, searched for q, by agent
   /api/backlog       the open tickets: how many in each group, and one group's (?group=), a page of them (&from=, &n=)
   /api/tickets       title, status and holder of the tickets ?k= names, for their threads; both from the tickets plug-in
+  /api/ticketdetail?key=   a ticket's text and comments, for the ticket card's Ticket tab, from the tickets plug-in
+  /api/prdetail?href=      a pull request's description and comments (GitHub, or Bitbucket), for its Pull requests tab
   /api/workqueue     the Work queue pane: the work to start, Now, Next and Later, Parked, and Done, as the delivery lead keeps it
   /api/tokens        the Token usage pane: each agent's tokens by day, this week and the two before (see "token usage")
   POST /api/meeting  {"who": [names], "topic", "view"} starts a meeting: a meeting session for each agent in it
@@ -1193,11 +1195,16 @@ def _read_tickets(ids):
 #   a ticket is {"key" (as a thread is named by), "id" (its other name), "title", "status" (the word shown), "closed",
 #   "active" (its holder is on it now), "who" (its holder), "priority" (a short word, "P1", drawn after its key), "note"
 #   (why it waits), "href" (https)}
+#   {"want": "ticket", "key": "#7071"}   (the ticket card's Ticket tab)
+#       {"ticket": ticket, with "text" (what the ticket says, in Markdown) and "comments" ([{"who", "at" (ISO time),
+#       "text"}], oldest first)}, or {"ticket": null} for one it has not. A plug-in that does not answer it leaves the
+#       tab with what the "tickets" question gives: its title, status and holder.
 # Only what is looked at is asked for, as a team's open tickets run to a thousand and more (owner, 2026-11-24): the
 # tickets a thread names, each kept TICKET_CARD_EVERY seconds, and a page of the Backlog at a time.
 TICKET_CARD_EVERY = 60
 TICKET_KEY = re.compile(r"#?[A-Za-z0-9][A-Za-z0-9_.-]{0,200}")
 BACKLOG_PAGE = 50
+TICKET_TEXT_MAX = 20000   # the most of a ticket's text, or of one comment, the Ticket tab shows
 _ticket_cards = {}       # key as asked -> {"at": when read, "card": the ticket, or None}
 _ticket_cards_lock = threading.Lock()
 
@@ -1263,6 +1270,29 @@ def ticket_cards(keys):
                 card = ticket_card(got.get(k)) if isinstance(got, dict) else (_ticket_cards.get(k) or {}).get("card")
                 _ticket_cards[k] = {"at": now, "card": card}
         return {k: _ticket_cards[k]["card"] for k in keys if _ticket_cards[k]["card"]}
+
+
+def ticket_text(key):
+    """A ticket's text and comments for the card's Ticket tab, from the tickets plug-in: the ticket as ticket_card has
+    it, with "text" and "comments"; where the plug-in gives no text, the ticket as the "tickets" question has it, with
+    neither; {"error"} when it knows no such ticket or did not answer. Kept for DETAIL_TTL seconds, an error not kept."""
+    def read():
+        a = ask_tickets({"want": "ticket", "key": key})
+        got = a.get("ticket") if isinstance(a, dict) else None
+        card = ticket_card({**got, "key": key}) if isinstance(got, dict) else None
+        if card:
+            cs = got.get("comments") if isinstance(got.get("comments"), list) else []
+            return {**card, "text": str(got.get("text") or "")[:TICKET_TEXT_MAX],
+                    "comments": [{"who": str(c.get("who") or "")[:100], "at": str(c.get("at") or "")[:40], "text": str(c.get("text") or "")[:TICKET_TEXT_MAX]}
+                                 for c in cs[-200:] if isinstance(c, dict) and c.get("text")]}
+        card = ticket_cards([key]).get(key)
+        if card:
+            return card
+        return {"error": f"The tickets plug-in knows no ticket {key}" if a is not None else f"The tickets plug-in did not answer for {key}"}
+    got = detail_cached(("ticket", key), read)
+    if got.get("error"):
+        detail_cache.pop(("ticket", key), None)
+    return got
 
 
 def backlog(group="", n=BACKLOG_PAGE, find="", who="", start=0):
@@ -4042,8 +4072,80 @@ def standup_pr_text(m):
         text = json.loads(r.stdout)["body"]
     except (OSError, ValueError, KeyError, subprocess.SubprocessError):
         return None
-    text = re.sub(r"```\w*|🤖 Generated with.*", "", text or "", flags=re.S)   # its block's fences, and the footer to its end
-    return re.sub(r"\s+", " ", text).strip()[:STANDUP_PR_MAX]
+    return re.sub(r"\s+", " ", pr_text(text)).strip()[:STANDUP_PR_MAX]
+
+
+def pr_text(text):
+    """A pull request's description to read: without the fences of the code block it is written in, or the
+    generated-by footer to its end."""
+    return re.sub(r"```\w*|🤖 Generated with[\s\S]*", "", text or "").strip()
+
+
+# The ticket card's Ticket and Pull requests tabs read each ticket's text and each pull request as they are shown, and
+# keep it for DETAIL_TTL seconds: {key: (when, what)}.
+DETAIL_TTL = 120
+detail_cache = {}
+PR_HREF = re.compile(r"https://(?:bitbucket\.org/([\w.-]+)/([\w.-]+)/pull-requests|github\.com/([\w.-]+)/([\w.-]+)/pull)/(\d+)")
+
+
+def detail_cached(k, read):
+    """read(), kept for DETAIL_TTL seconds under k."""
+    got = detail_cache.get(k)
+    if got and time.time() - got[0] < DETAIL_TTL:
+        return got[1]
+    out = read()
+    detail_cache[k] = (time.time(), out)
+    return out
+
+
+def bitbucket_get(url):
+    """GET a Bitbucket API URL as JSON with AGENT_BITBUCKET_EMAIL and AGENT_BITBUCKET_TOKEN (the Pipelines pane's
+    login); raises KeyError when they are not set, OSError or ValueError when it cannot be read."""
+    user, token = setting("AGENT_BITBUCKET_EMAIL"), setting("AGENT_BITBUCKET_TOKEN")
+    if not user or not token:
+        raise KeyError("AGENT_BITBUCKET_TOKEN")
+    login = base64.b64encode(f"{user}:{token}".encode()).decode()
+    with urllib.request.urlopen(urllib.request.Request(url, headers={"Authorization": "Basic " + login, "Accept": "application/json"}), timeout=20) as r:
+        return json.load(r)
+
+
+def pr_detail(href):
+    """A pull request's title, state, author, description and comments, for the card's Pull requests tab, which reads
+    each as it is picked: GitHub's with gh, Bitbucket's with the Pipelines pane's login. None for a link that is not a
+    pull request's; "error" set when it cannot be read."""
+    m = PR_HREF.fullmatch(href or "")
+    if not m:
+        return None
+    def read():
+        pr = {"href": href, "ref": f"{m[2] or m[4]} #{m[5]}"}
+        try:
+            if m[1]:
+                api = f"https://api.bitbucket.org/2.0/repositories/{m[1]}/{m[2]}/pullrequests/{m[5]}"
+                b = bitbucket_get(api)
+                cs = bitbucket_get(api + "/comments?pagelen=100").get("values") or []
+                pr.update(title=b.get("title") or "", state=(b.get("state") or "").lower(), who=(b.get("author") or {}).get("display_name") or "",
+                          description=pr_text(b.get("description")),
+                          comments=[{"who": (c.get("user") or {}).get("display_name") or "", "at": c.get("created_on") or "",
+                                     "text": (c.get("content") or {}).get("raw") or "", "file": (c.get("inline") or {}).get("path") or "",
+                                     "reply": bool(c.get("parent"))} for c in cs if not c.get("deleted")])
+            else:
+                r = subprocess.run(["gh", "pr", "view", m[5], "-R", f"{m[3]}/{m[4]}", "--json", "title,state,author,body,comments,reviews"],
+                                   capture_output=True, text=True, timeout=20, check=True)
+                b = json.loads(r.stdout)
+                cs = [*(b.get("comments") or []), *[x for x in b.get("reviews") or [] if x.get("body")]]
+                pr.update(title=b.get("title") or "", state=(b.get("state") or "").lower(), who=(b.get("author") or {}).get("login") or "",
+                          description=pr_text(b.get("body")),
+                          comments=sorted([{"who": (c.get("author") or {}).get("login") or "", "at": c.get("createdAt") or c.get("submittedAt") or "",
+                                            "text": c.get("body") or "", "file": "", "reply": False} for c in cs], key=lambda c: c["at"]))
+        except KeyError:
+            pr["error"] = "could not be read: AGENT_BITBUCKET_EMAIL and AGENT_BITBUCKET_TOKEN are not set"
+        except (OSError, ValueError, subprocess.SubprocessError):
+            pr["error"] = "could not be read"
+        return pr
+    got = detail_cached(("pr", href), read)
+    if got.get("error"):
+        detail_cache.pop(("pr", href), None)
+    return got
 
 
 def standup_notes(text):
@@ -6202,6 +6304,14 @@ class Handler(BaseHTTPRequestHandler):
         elif path == "/api/tickets":
             q = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)
             self.send(200, json.dumps(ticket_cards(q.get("k", [""])[0].split(","))).encode(), "application/json")
+        elif path == "/api/ticketdetail":
+            key = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query).get("key", [""])[0]
+            if not TICKET_KEY.fullmatch(key):
+                return self.send(400, b"a ticket's key, such as #7071\n", "text/plain")
+            self.send(200, json.dumps(ticket_text(key)).encode(), "application/json")
+        elif path == "/api/prdetail":
+            pr = pr_detail(urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query).get("href", [""])[0])
+            self.send(200 if pr else 400, json.dumps(pr).encode() if pr else b"a pull request's link\n", "application/json" if pr else "text/plain")
         elif path == "/api/tool":
             q = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)
             t = tool_json(q.get("name", [""])[0], q.get("id", [""])[0])
@@ -7746,6 +7856,38 @@ code.flat{padding:0;background:none;color:var(--mute)}
 #wkcard .thead .wkc-pin.on{color:var(--amber)}
 #wkcard .thead .wkc-pin.on svg{fill:var(--amber)}
 #wkcard .wkc-item{flex:none;padding:0 12px 6px}
+/* the card's row of stages over its tabs: each stage's drawing, then the faces of those who do its work; stages done
+   and the one it is at in their role's colour, those to come faded */
+#wkcard .wkc-stages{flex:none;display:flex;flex-wrap:wrap;align-items:center;gap:4px 14px;padding:2px 12px 0}
+#wkcard .wkc-st{display:inline-flex;align-items:center;gap:3px;color:var(--mute);opacity:.4}
+#wkcard .wkc-st > svg{flex:none;width:15px;height:15px;margin-right:2px}
+#wkcard .wkc-st:is(.on,.at){opacity:1;color:var(--sc)}
+#wkcard .wkc-st.at{padding:3px 3px 3px 7px;border-radius:8px;box-shadow:inset 0 0 0 1.5px var(--sc)}   /* the face's own 5px corners, 3px in */
+#wkcard .wkc-sf{display:inline-flex}
+#wkcard .wkc-tabrow{flex:none;display:flex;padding:8px 12px}
+/* the tab shown: Summary is the details and the conversation under them; Ticket and Pull requests each fill the card */
+#wkcard .wkc-cols > :is(.wkc-ticket,.wkc-prs){display:none}
+#wkcard .wkc-cols:not(.wkc-on-summary) > :is(.wkc-left,.wkc-split,.wkc-chat){display:none}
+#wkcard :is(.wkc-on-ticket > .wkc-ticket,.wkc-on-prs > .wkc-prs){display:flex}
+#wkcard :is(.wkc-ticket,.wkc-prs){flex:1 1 0;min-height:0;flex-direction:column;overflow:auto;border:1px solid var(--line2);border-radius:10px;background:var(--card1)}
+#wkcard :is(.wkc-ticket,.wkc-prs) > .wkhead{position:sticky;top:0;z-index:1;background:var(--card1);padding-top:10px;padding-bottom:10px;align-items:center}
+#wkcard .wkc-doc{padding:4px 14px 12px;overflow-wrap:anywhere;white-space:pre-wrap}   /* its line breaks kept, as a conversation's are */
+#wkcard .wkc-doc .calm{padding:0}
+#wkcard .wkc-facts{display:flex;flex-wrap:wrap;gap:6px 12px;align-items:baseline}
+#wkcard .wkc-jst{display:inline-block;padding:1px 8px;border:1px solid currentColor;border-radius:999px;font-weight:650;color:var(--pq)}   /* the ticket's status: open in blue, closed in green */
+#wkcard .wkc-jst.closed{color:var(--green)}
+#wkcard .wkc-cm{margin:0 14px 10px;padding:8px 10px;border:1px solid var(--line);border-radius:var(--r-s);background:var(--card2);overflow-wrap:anywhere;white-space:pre-wrap}
+#wkcard .wkc-cm.reply{margin-left:34px}
+#wkcard .wkc-cmh{display:flex;gap:8px;align-items:baseline;margin-bottom:4px;font-size:calc(var(--t-s)*var(--fs,1));color:var(--mute)}
+#wkcard .wkc-cmh b{color:var(--text);font-weight:600}
+#wkcard .wkc-cmh code{margin-left:auto}
+#wkcard .wkc-prh{display:flex;flex-wrap:wrap;gap:6px 10px;align-items:baseline;padding:10px 14px 4px}
+#wkcard .wkc-prh .pp-tag{text-transform:capitalize}
+#wkcard .wkc-prpick{display:flex;padding:2px 14px 6px}
+#wkcard .wkc-prpick b{font-family:var(--mono)}
+#wkcard .wkc-pr:not(.on){display:none}
+#wkcard .wkc-prh > a{font:650 .92em var(--mono);color:var(--pq);text-decoration:none}   /* as a pull request's id is in a Work row */
+#wkcard .wkc-prh > a:hover{text-decoration:underline}
 #wkcard .wkc-item > .wkrow{border-top:0;cursor:default;padding-left:0;padding-right:0}
 #wkcard .wkc-item > .wkrow[data-lc]::before,#wkcard .wkc-item > .wkrow[data-lc]::after{display:none}   /* the card's own edges carry the lane */
 #wkcard .wkc-cols{flex:1;min-height:0;display:flex;flex-direction:column;padding:0 12px 10px}   /* the details card above, folded or open, and the conversation filling the rest */
@@ -12486,6 +12628,7 @@ function wkCardBody(d, key) {
       `<span class="tsum">${[title && title !== key ? esc(title) : "", stage ? `<b>${esc(stage)}</b>` : ""].filter(Boolean).join(" · ")}</span><b class="maxbtn wkc-pin${wkPins().includes(key) ? " on" : ""}" data-wkcpin ` +
       `title="${wkPins().includes(key) ? "Unpin" : "Pin to the top of Work"}">${MENU_ICON.pin}</b>${maxButton(wkCardMax).replace('class="maxbtn"', 'class="maxbtn" data-wkcmax')}</div>` +
       (row ? `<div class="wkc-item">${row}</div>` : ""),
+    stages: wkCardStages(d, key, t),
     left: prs + wkHead("On it") +
       wkDetail(d, key, true).replace(/<div class="wkd"><b>(?:PRs|Merged)<\/b>[\s\S]*?<\/span><\/div>/g, ""),   // the PRs are listed above
     prs: tprs.length + merged.length, to: chips, thread: wkCardThreadHtml(key, to)};
@@ -12510,6 +12653,78 @@ async function wkCardShow(key, host = "") {
   if (!panes.length) await Promise.all([loadWorkQueue(true), loadDayLog(true)]);
   wkCardHost = over ? host : ""; wkCardPane = 0; wkCardOpen(key, !over && !panes.length);
 }
+// The card's tabs, opening on Summary (the details and the conversation under them): Ticket, the ticket's own text, and
+// Pull requests, shown only once it has one
+const WKC_TABS = [["summary", "Summary"], ["ticket", "Ticket"], ["prs", "Pull requests"]];
+const WKC_PR = /^https:\/\/(?:bitbucket\.org\/[\w.-]+\/[\w.-]+\/pull-requests|github\.com\/[\w.-]+\/[\w.-]+\/pull)\/\d+$/;
+// the ticket's pull requests on record, open ones first, then those merged
+const wkCardHrefs = (d, key) => { const t = d.tickets.find(x => (x.id || x.ref) === key);
+  return [...new Set([...wkTicketPrs(t).map(p => p.href), ...d.history.filter(h => h.key === key).map(h => h.href)].filter(h => WKC_PR.test(h || "")))]; };
+const wkCardTabs = key => WKC_TABS.filter(([v]) => v !== "prs" || wkCardHrefs(wkData(true), key).length);
+// The Ticket and Pull requests tabs, each read from the page's server when first shown on a card: the ticket's text and
+// comments from the tickets plug-in, and each of its pull requests' own, one at a time as it is picked
+let wkCardRead = {};   // on the open card: true for "ticket" and "prs" once asked for
+const wkcWhen = at => { const t = new Date(at); return isNaN(t) ? "" : t.toLocaleString("en-GB", {day: "numeric", month: "short", hour: "2-digit", minute: "2-digit"}); };
+const wkcComment = c => `<div class="wkc-cm${c.reply ? " reply" : ""}"><div class="wkc-cmh"><b>${esc(c.who || "Someone")}</b><span>${esc(wkcWhen(c.at))}</span>` +
+  `${c.file ? `<code>${esc(c.file)}</code>` : ""}</div>${md(c.text)}</div>`;
+const wkcCalm = words => `<div class="wkc-doc"><div class="calm">${esc(words)}</div></div>`;
+const wkcRef = h => { const m = h.match(/\/([\w.-]+)\/(?:pull-requests|pull)\/(\d+)/); return m ? `${m[1]} #${m[2]}` : h; };
+async function wkcGet(url) {
+  try { const r = await fetch(url, {cache: "no-store"}); if (r.ok) return await r.json(); } catch (e) {}
+  return null;
+}
+// the Ticket tab: its title, status, holder and why it waits, then its text and comments; a plug-in that gives no text
+// leaves the first part alone
+async function wkCardTicket(key) {
+  const tk = $("#wkcard .wkc-ticket");
+  if (!tk || wkCardRead.ticket) return;
+  wkCardRead.ticket = true; tk.innerHTML = wkcCalm("Reading…");
+  const j = await wkcGet(`/api/ticketdetail?key=${encodeURIComponent(key)}`);
+  if (wkCardKey !== key) return;
+  if (!j) { wkCardRead.ticket = false; tk.innerHTML = wkcCalm("The page's server could not be reached: open the tab again to retry."); return; }
+  if (j.error) { wkCardRead.ticket = false; tk.innerHTML = wkcCalm(j.error); return; }
+  const cs = j.comments || [], who = j.who ? `<span class="wkface">${ppFace(j.who)}</span>${esc(shown(j.who))}` : "";
+  tk.innerHTML = wkHead("Ticket") + `<div class="wkc-doc">${j.title ? `<p><b>${esc(j.title)}</b></p>` : ""}<div class="wkc-facts">` +
+      `${j.status ? `<span class="wkc-jst${j.closed ? " closed" : ""}">${esc(j.status)}</span>` : ""}${j.priority ? `<b>${esc(j.priority)}</b>` : ""}` +
+      `${who ? `<span>${j.active ? "On it now:" : "Held by"} ${who}</span>` : ""}${j.id && j.id !== key ? `<code>${esc(j.id)}</code>` : ""}${j.href ? wkLink(j.href, "Open it") : ""}</div>` +
+      `${j.note ? `<p class="calm">${esc(j.note)}</p>` : ""}</div>` +
+    wkHead("Description") + (j.text ? `<div class="wkc-doc">${md(j.text)}</div>`
+      : wkcCalm("text" in j ? "No description." : "The tickets plug-in gives no description of it, only its title, status and holder.")) +
+    ("comments" in j ? wkHead("Comments", cs.length) + (cs.length ? cs.map(wkcComment).join("") : wkcCalm("No comments.")) : "");
+}
+// the tab's row of pull requests, open ones first, then those merged; the first shown and read at once
+function wkCardPrs(key) {
+  const pr = $("#wkcard .wkc-prs");
+  if (!pr || wkCardRead.prs) return;
+  wkCardRead.prs = true;
+  const hrefs = wkCardHrefs(wkData(true), key);
+  pr.innerHTML = wkHead("Pull requests", hrefs.length) + (hrefs.length > 1 ? `<div class="wkc-prpick"><span class="seg">${hrefs.map((h, i) =>
+      `<b data-wkcpr="${i}" class="${i ? "" : "on"}">${esc(wkcRef(h))}</b>`).join("")}</span></div>` : "") +
+    hrefs.map((h, i) => `<div class="wkc-pr${i ? "" : " on"}" data-wkcpri="${i}" data-href="${esc(h)}"></div>`).join("");
+  wkCardPr(key, 0);
+}
+async function wkCardPr(key, i) {
+  const el = $(`#wkcard .wkc-pr[data-wkcpri="${i}"]`);
+  if (!el || el.dataset.read) return;
+  el.dataset.read = "1"; el.innerHTML = wkcCalm("Reading…");
+  const p = await wkcGet(`/api/prdetail?href=${encodeURIComponent(el.dataset.href)}`);
+  if (wkCardKey !== key || !el.isConnected) return;
+  if (!p || p.error) delete el.dataset.read;   // read again when it is next picked
+  if (!p) { el.innerHTML = wkcCalm("The page's server could not be reached: pick it again to retry."); return; }
+  el.innerHTML = `<div class="wkc-prh">${wkLink(p.href, p.ref)}` +
+    `${p.state ? `<span class="pp-tag ${p.state === "merged" ? "green" : p.state === "open" ? "blue" : "grey"}">${esc(p.state)}</span>` : ""}<b>${esc(p.title || "")}</b>${p.who ? `<span class="calm">by ${esc(p.who)}</span>` : ""}</div>` +
+    (p.error ? wkcCalm(`${p.ref} ${p.error}.`)
+      : `<div class="wkc-doc">${p.description ? md(p.description) : `<div class="calm">No description.</div>`}</div>` + (p.comments || []).map(wkcComment).join(""));
+}
+// the longer conversation of each agent on the open card, read at once where no pane has it (an agent's own feed holds
+// only its last lines, which a busy one passes in minutes); loadPaneConvs keeps it coming while the card is open
+async function wkCardConvs(names) {
+  const want = names.filter(n => ppAgent(n) && (!paneConv[n] || !LV.up));
+  if (!want.length) return;
+  await Promise.all(want.map(async n => { try { const d = await (await fetch("/api/agent/" + encodeURIComponent(n), {cache: "no-store"})).json();
+    if (!paneConv[n] || !LV.up) { paneConv[n] = d.feed; paneText[n] = JSON.stringify(d.feed); paneVer[n] = (paneVer[n] || 0) + 1; } } catch (e) {} }));
+  wkCardRefresh();
+}
 function wkCardOpen(key, float = false) {
   if (wkCardKey !== key) wkCardTo = [];
   wkCardFloat = float;
@@ -12517,13 +12732,17 @@ function wkCardOpen(key, float = false) {
   let box = $("#wkcard");
   if (!box) { document.body.insertAdjacentHTML("beforeend", `<div id="wkcard"></div>`); box = $("#wkcard"); }
   const c = wkCardBody(wkData(true), key);
-  box.innerHTML = `<div class="teamlog wk wkc"${tkLc(key)}>${c.head}<div class="wkc-cols"><div class="wkc-left${wkCardMore ? "" : " shut"}">` +
-    `${wkHead("Pull requests and who's on it", c.prs, "", `<b class="wkc-fold" data-wkcfold title="${wkCardMore ? "Hide" : "Show"} them">${foldIcon(!wkCardMore)}</b>`)}<div class="wkc-more">${c.left}</div></div><div class="divider drag wkc-split" title="Drag to share the room between the details and the conversation"></div><div class="wkc-chat">` +
+  wkCardConvs(wkCardPeopleTo);
+  box.innerHTML = `<div class="teamlog wk wkc"${tkLc(key)}>${c.head}${c.stages}<div class="wkc-tabrow"><span class="seg wkc-tabs">${wkCardTabs(key).map(([v, label]) =>
+    `<b data-wkctab="${v}" class="${v === "summary" ? "on" : ""}">${label}</b>`).join("")}</span></div><div class="wkc-cols wkc-on-summary"><div class="wkc-left${wkCardMore ? "" : " shut"}">` +
+    `${wkHead("Pull requests and who's on it", c.prs, "", `<b class="wkc-fold" data-wkcfold title="${wkCardMore ? "Hide" : "Show"} them">${foldIcon(!wkCardMore)}</b>`)}<div class="wkc-more">${c.left}</div></div><div class="divider drag wkc-split" title="Drag to share the room between the details and the conversation"></div>` +
+    `<div class="wkc-ticket"></div><div class="wkc-prs"></div><div class="wkc-chat">` +
     `${wkHead("Conversation")}<div class="wkc-thread">${c.thread}</div><button class="newest" title="Back to the newest line">↓ Newest</button><div class="wkc-tos">${c.to}</div>` +
     `<div class="att" data-name="${esc(CARD + key)}"></div><div class="sayrow">${addButton(CARD + key)}<textarea class="say" rows="1" data-name="${esc(CARD + key)}" ` +
     `placeholder="Message about ${esc(key)}: sent with it named, to whoever is picked" autocomplete="off"></textarea>${SEND}</div></div></div></div>`;
   box.classList.add("on");
   wkCardPlace(); wkCardTint();
+  wkCardRead = {};
   // the details' height, as the divider was last dragged to (kept in this browser), and the divider's drag
   const left = box.querySelector(".wkc-left"), split = box.querySelector(".wkc-split"), h = +wkGet("cardsplit", 0);
   if (h) left.style.height = h + "px";
@@ -12602,7 +12821,7 @@ document.addEventListener("click", e => {
 document.addEventListener("click", e => {
   const box = $("#wkcard");
   if (!box?.classList.contains("on") || !e.target.closest?.("#wkcard")) return;
-  if (e.target.closest("[data-wkcpick],[data-wkcclose],[data-wkcfold],[data-wkcpin],[data-wkcmax]")) e.stopPropagation();
+  if (e.target.closest("[data-wkcpick],[data-wkcclose],[data-wkcfold],[data-wkcpin],[data-wkcmax],[data-wkctab],[data-wkcpr]")) e.stopPropagation();
   const mx = e.target.closest("[data-wkcmax]");
   if (mx) { wkCardMax = !wkCardMax; mx.outerHTML = maxButton(wkCardMax).replace('class="maxbtn"', 'class="maxbtn" data-wkcmax'); wkCardPlace(); return; }
   const pin = e.target.closest("[data-wkcpin]");
@@ -12610,6 +12829,25 @@ document.addEventListener("click", e => {
   const fold = e.target.closest("[data-wkcfold]");
   if (fold) { wkCardMore = !wkCardMore; fold.closest(".wkc-left").classList.toggle("shut", !wkCardMore);
     fold.innerHTML = foldIcon(!wkCardMore); fold.title = `${wkCardMore ? "Hide" : "Show"} them`; return; }
+  const pp = e.target.closest("[data-wkcpr]");
+  if (pp) {   // the pull request shown in the Pull requests tab
+    box.querySelectorAll("[data-wkcpr]").forEach(x => x.classList.toggle("on", x === pp));
+    box.querySelectorAll("[data-wkcpri]").forEach(x => x.classList.toggle("on", x.dataset.wkcpri === pp.dataset.wkcpr));
+    box.querySelector(".wkc-prs").scrollTop = 0;
+    wkCardPr(wkCardKey, pp.dataset.wkcpr);
+    return;
+  }
+  const tb = e.target.closest("[data-wkctab]");
+  if (tb) {   // the tab chosen; Summary's conversation shown at its newest line
+    const v = tb.dataset.wkctab, cols = box.querySelector(".wkc-cols"), th = box.querySelector(".wkc-thread");
+    box.querySelectorAll("[data-wkctab]").forEach(x => x.classList.toggle("on", x === tb));
+    WKC_TABS.forEach(([t]) => cols.classList.toggle("wkc-on-" + t, t === v));
+    if (v === "summary") { th.scrollTop = th.scrollHeight; markEnd(th); th.onscroll?.(); }
+    if (v === "ticket") wkCardTicket(wkCardKey);
+    if (v === "prs") wkCardPrs(wkCardKey);
+    box.querySelectorAll(".wkc-thread, .wkc-more").forEach(edges);
+    return;
+  }
   if (e.target === box || e.target.closest("[data-wkcclose]")) return wkCardClose();
   const pk = e.target.closest("[data-wkcpick]");
   if (pk) return wkCardPick(pk);
@@ -13355,7 +13593,8 @@ async function loadPaneConvs() {
   const names = !custom || EMBED ? [] : [...new Set(leaves(layout().root).flatMap(([p, n]) =>
     n.show === "combined" ? combinedAgents(n).map(a => a.name) : !fullView(n) && p !== max ? [] : n.show === "agent" ? (n.name ? [n.name] : [])
       : ["grid", "tabs"].includes(n.show) ? paneAgents(n).map(a => a.name) : p === max && paneMate(n) ? [paneMate(n).name] : []))];
-  LV.names = names; lvWatch();
+  // and the open ticket card's agents, whose longer conversation it reads
+  LV.names = [...new Set([...names, ...(wkCardKey ? wkCardPeopleTo.filter(n => ppAgent(n)) : [])])]; lvWatch();
   if (!custom) return;
   if (EMBED) { await Promise.all([loadDayLog(), loadWorkQueue()]); return; }
   await Promise.all([leaves(layout().root).some(([, n]) => n.show === "combined") && loadEarlier(), loadTeam(), loadFiles(), loadPerf(), loadMeetings(), loadDayLog(), loadWorkQueue(), loadTokens(), ...Object.values(COMPONENT_PANES).map(p => p.load?.())]);
@@ -16949,6 +17188,35 @@ const ppBadge = (t, p) => { const st = p.stages || [], i = st.findIndex(s => s.k
     : t.back ? `<span class="pp-b back" title="Sent back to ${esc(name)}">↩</span>`
     : `<span class="pp-b st" title="Stage ${i + 1} of ${st.length}: ${esc(name)}">${i + 1}</span>`; };
 const ppIdLine = t => `<span class="id">${esc(t.ref || "")}${t.ref && t.id ? " <span>· " : t.id ? "<span>" : ""}${t.id ? esc(t.id) + "</span>" : ""}</span>`;
+// The pipeline's stages each as one small drawing, in the page's line style (the Lanes pane's strip and cards, the
+// ticket card's row of stages)
+const STAGE_ICON = Object.fromEntries(Object.entries({
+  progress: '<path d="M14 4.4a3.9 3.9 0 0 1-5 4.7l-4.6 4.6a1.7 1.7 0 0 1-2.4-2.4L6.6 6.7A3.9 3.9 0 0 1 11.3 1.7L8.9 4.1l.5 2.3 2.3.5z"/>',
+  pr: '<circle cx="4" cy="3.5" r="1.5"/><circle cx="4" cy="12.5" r="1.5"/><circle cx="12" cy="12.5" r="1.5"/><path d="M4 5v6M12 11V6.5a2 2 0 0 0-2-2H7.5M9 3l-1.5 1.5L9 6"/>',
+  reviewed: '<path d="M1.5 8S4 3.5 8 3.5 14.5 8 14.5 8 12 12.5 8 12.5 1.5 8 1.5 8z"/><circle cx="8" cy="8" r="2"/>',
+  tested: '<path d="M6 1.5h4M6.5 1.5v4.2L2.8 12.4a1.4 1.4 0 0 0 1.2 2.1h8a1.4 1.4 0 0 0 1.2-2.1L9.5 5.7V1.5M4.5 10h7"/>',
+  lead: '<circle cx="8" cy="5" r="2.8"/><path d="M2.5 14.5a5.5 5.5 0 0 1 11 0"/>',
+  owner: '<circle cx="4" cy="3.5" r="1.5"/><circle cx="4" cy="12.5" r="1.5"/><circle cx="12" cy="8" r="1.5"/><path d="M4 5v6M4 5c0 2.5 2 3 6.5 3"/>',
+}).map(([k, d]) => [k, `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`]));
+// the developer's colour is a pale one, so its stages are drawn a third of the way towards the text colour, in either theme
+const stageInk = (role, c) => role === "dev" ? `color-mix(in srgb,${c} 65%,var(--text))` : c;
+// whose work each stage is: the developer builds and merges, the code reviewer reviews, the tester and the test reviewer
+// test, the lead approves, then the owner ("" for the owner)
+const STAGE_ROLES = {progress: ["dev"], pr: ["review"], reviewed: ["tester", "testrev"], tested: ["lead"], lead: [""], owner: ["dev"]};
+const stageColour = k => { const r = (STAGE_ROLES[k] || ["dev"])[0];
+  return r ? stageInk(r, S?.agents?.find(a => a.role === r && a.colour)?.colour || "var(--pn)") : "var(--amber)"; };
+// A ticket's row of stages on its card: each stage's drawing, done, now or to come, with beside it whoever on the ticket
+// does that stage's work (the owner at their own Approve)
+function wkCardStages(d, key, t) {
+  const stages = d.p.stages || [], at = t ? stages.findIndex(s => s.key === t.stage) : -1;
+  if (!stages.length) return "";
+  const on = [...new Set([...wkCardPeople(d, key), S.lead].filter(Boolean))], owner = S.owner || "owner";
+  return `<div class="wkc-stages">${stages.map((s, n) => {
+    const roles = STAGE_ROLES[s.key] || [], who = roles.includes("") ? [owner] : on.filter(x => roles.includes(ppAgent(x)?.role));
+    const state = at < 0 || n > at ? "to come" : n < at ? "done" : "now";
+    return `<span class="wkc-st${n < at ? " on" : n === at ? " at" : ""}" style="--sc:${esc(stageColour(s.key))}" title="${esc(`${s.name}: ${state}${who.length ? ` · ${who.map(shown).join(", ")}` : ""}`)}">` +
+      `${STAGE_ICON[s.key] || ""}${who.map(x => `<span class="wkc-sf">${ppFace(x)}</span>`).join("")}</span>`; }).join("")}</div>`;
+}
 function ppCells(p) {
   const ts = p.tickets || [];
   return (p.stages || []).map(s => {
@@ -18682,6 +18950,8 @@ def self_test():
                     'if os.path.exists(T + "/plug-down"): sys.exit(1)\n'
                     'tk = lambda k: {"key": k, "id": "feat_x", "title": "X | y", "status": "parked", "who": "Ada", "priority": "P2" + "x" * 30, "note": "held", "active": 1, "href": "javascript:x"}\n'
                     'if q["want"] == "tickets": print(json.dumps({"tickets": {k: tk(k) for k in q["keys"] if k in ("#7071", "AB-1")}}))\n'
+                    'elif q["want"] == "ticket" and os.path.exists(T + "/plug-text"): print(json.dumps({"ticket": dict(tk(q["key"]), text="**Says** " + "x" * 30000, '
+                    'comments=[{"who": "Ada", "at": "2026-12-01T10:00:00Z", "text": "c1"}, {"who": "Bo"}, 5]) if q["key"] == "#7071" else None}))\n'
                     'else: print(json.dumps({"groups": [{"key": "s", "name": "Selected", "n": 3}, "odd"], "rows": [tk("#3"), {"key": "a b"}, 7] if q["group"] else [], "more": q["n"] < 3}))\n' % T)
         os.chmod(plug, 0o755)
         _ticket_cards.clear()
@@ -18702,11 +18972,23 @@ def self_test():
           (b2["groups"], [r["key"] for r in b2["rows"]], b2["more"]), ([{"key": "s", "name": "Selected", "n": 3}], ["#3"], True))
         t("  one that has answered keeps its Backlog", tickets_on(), True)
         t("  the words, the holder and the page are asked whole", asked()[-1], {"want": "backlog", "group": "s", "from": 50, "n": 2, "find": "a 'b", "who": "Ada"})
+        detail_cache.clear()
+        t("  the card's Ticket tab: one that does not answer for a ticket's text gives what it knows of it, or says it did not answer",
+          (ticket_text("#7071"), ticket_text("#9"), ("ticket", "#9") in detail_cache), (card, {"error": "The tickets plug-in did not answer for #9"}, False))
+        open(f"{T}/plug-text", "w").close()
+        detail_cache.clear()
+        t("  one that does: its text and comments, each bounded, a comment with no words left out; one it has not is said so",
+          (ticket_text("#7071"), ticket_text("#9")), ({**card, "text": ("**Says** " + "x" * 30000)[:TICKET_TEXT_MAX], "comments": [{"who": "Ada", "at": "2026-12-01T10:00:00Z", "text": "c1"}]},
+                                                      {"error": "The tickets plug-in knows no ticket #9"}))
+        ticket_text("#7071")
+        t("  a ticket's text is asked once inside DETAIL_TTL", sum(q == {"want": "ticket", "key": "#7071"} for q in asked()), 2)
+        os.remove(f"{T}/plug-text")
         # the harness's own plug-in, over a ledger
         own = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "tickets")
         with open(LEDGER, "w") as f:
             f.write('[ -f "%s/ledger-down" ] && exit 2\necho "$@" >> "%s/ledger-verbs"\n' % (T, T) + """case "$1" in
 ticket-cards) echo '{"ask":"7071","ref":7071,"id":"feat_x","title":"X","status":"archived","who":"Ada","priority":2,"parked":""}';;
+ticket-text) [ "$2" = "#7071" ] && echo '{"ref":7071,"id":"feat_x","title":"X","status":"in_progress","who":"Ada","priority":1,"parked":"","behaviour":"It shows *this*.\\n","notes":"","verification":["run it","see it"],"comments":[{"who":"Ada","at":"2026-12-01T10:00:00Z","text":"Done"}]}' || true;;
 backlog) echo '{"counts":{"selected":3}}'; case "$*" in *--status*) for i in 3 2 1; do echo '{"ref":'$i',"id":"f'$i'","title":"T","status":"in_progress","who":"","priority":null,"parked":"w"}'; done;; esac;; esac\n""")
         def ask_own(q):
             p = subprocess.run([own], input=json.dumps(q), capture_output=True, text=True, env={**os.environ, "AGENTS_DASH_LEDGER": LEDGER})
@@ -18717,9 +18999,14 @@ backlog) echo '{"counts":{"selected":3}}'; case "$*" in *--status*) for i in 3 2
         t("  its groups in order with how many, and one more row than the page says there are others",
           ([(g["key"], g["n"]) for g in ob["groups"]], [r["key"] for r in ob["rows"]], ob["rows"][0]["active"], ob["more"], ob["rows"][0]["priority"]),
           ([("in_progress", 0), ("selected", 3), ("not_started", 0), ("parked", 0)], ["#3", "#2"], True, True, ""))
+        t("  a ticket's text: its behaviour, then its notes and verification as there are any, and its comments",
+          ask_own({"want": "ticket", "key": "#7071"}), {"ticket": {"key": "#7071", "id": "feat_x", "title": "X", "status": "in progress", "closed": False, "active": True, "who": "Ada",
+                                                                   "priority": "P1", "note": "", "text": "It shows *this*.\n\n**Verification**\n\n- run it\n- see it",
+                                                                   "comments": [{"who": "Ada", "at": "2026-12-01T10:00:00Z", "text": "Done"}]}})
+        t("  one the ledger has not is null, and a key that is not one is exit 1", (ask_own({"want": "ticket", "key": "#8"}), ask_own({"want": "ticket", "key": "x y"})), ({"ticket": None}, "1"))
         open(f"{T}/ledger-down", "w").close()
         t("  a ledger that does not answer is exit 1 and nothing printed, and an unknown group too",
-          (ask_own({"want": "backlog"}), ask_own({"want": "tickets", "keys": ["#1"]}), ask_own({"want": "backlog", "group": "archived"})), ("1", "1", "1"))
+          (ask_own({"want": "backlog"}), ask_own({"want": "tickets", "keys": ["#1"]}), ask_own({"want": "backlog", "group": "archived"}), ask_own({"want": "ticket", "key": "#7071"})), ("1",) * 4)
         os.environ.pop("AGENT_TICKETS") if saved_plug is None else os.environ.update(AGENT_TICKETS=saved_plug)
         os.environ["AGENT_TICKETS"] = T + "/no-plug"   # from here on no plug-in is run
         _ticket_cards.clear()
@@ -18849,6 +19136,43 @@ backlog) echo '{"counts":{"selected":3}}'; case "$*" in *--status*) for i in 3 2
                 return e.code, b""
         status, page = code("/")
         t("the page is served", (status, page[:15]), (200, b"<!doctype html>"))
+        # the ticket card's Pull requests tab: a pull request read as it is picked, GitHub's with gh
+        os.makedirs(T + "/prgh")
+        with open(T + "/prgh/gh", "w") as f:
+            f.write(f'#!/bin/sh\necho "$@" >> {T}/prgh/asked\n[ -f {T}/prgh/pr.json ] || exit 1\ncat {T}/prgh/pr.json\n')
+        os.chmod(T + "/prgh/gh", 0o755)
+        with open(T + "/prgh/pr.json", "w") as f:
+            json.dump({"title": "Fix it", "state": "OPEN", "author": {"login": "ada"}, "body": "```\nIssue\n\nIt broke.\n```\n\n🤖 Generated with [x](y)\nmore",
+                       "comments": [{"author": {"login": "bo"}, "createdAt": "2026-12-02T10:00:00Z", "body": "Second"}],
+                       "reviews": [{"author": {"login": "cy"}, "submittedAt": "2026-12-01T10:00:00Z", "body": "First"}, {"author": {"login": "cy"}, "submittedAt": "2026-12-03T10:00:00Z", "body": ""}]}, f)
+        was_path, was_bb = os.environ["PATH"], {k: os.environ.pop(k, None) for k in ("AGENT_BITBUCKET_EMAIL", "AGENT_BITBUCKET_TOKEN")}
+        os.environ["PATH"] = T + "/prgh:" + was_path
+        detail_cache.clear()
+        gh_pr = "https://github.com/o/r/pull/12"
+        t("pull request detail: a link that is not a pull request's is None, and the page refuses it, as it does a ticket key that is not one",
+          (pr_detail("https://example.com/o/r/pull/12"), code("/api/prdetail?href=x")[0], code("/api/ticketdetail?key=" + urllib.parse.quote("a;b"))[0]), (None, 400, 400))
+        t("  GitHub's: its title, state and author, its text out of its code block and without the footer, its comments and reviews with words, oldest first",
+          json.loads(code("/api/prdetail?href=" + urllib.parse.quote(gh_pr))[1]),
+          {"href": gh_pr, "ref": "r #12", "title": "Fix it", "state": "open", "who": "ada", "description": "Issue\n\nIt broke.",
+           "comments": [{"who": "cy", "at": "2026-12-01T10:00:00Z", "text": "First", "file": "", "reply": False}, {"who": "bo", "at": "2026-12-02T10:00:00Z", "text": "Second", "file": "", "reply": False}]})
+        pr_detail(gh_pr)
+        t("  read with gh, once inside DETAIL_TTL", open(T + "/prgh/asked").read().splitlines(), ["pr view 12 -R o/r --json title,state,author,body,comments,reviews"])
+        os.remove(T + "/prgh/pr.json")
+        bb_pr = "https://bitbucket.org/ws/repo/pull-requests/7"
+        t("  one that cannot be read says so and is asked again next time; Bitbucket's needs the Pipelines pane's login",
+          (pr_detail("https://github.com/o/r/pull/13"), ("pr", "https://github.com/o/r/pull/13") in detail_cache, pr_detail(bb_pr)["error"]),
+          ({"href": "https://github.com/o/r/pull/13", "ref": "r #13", "error": "could not be read"}, False, "could not be read: AGENT_BITBUCKET_EMAIL and AGENT_BITBUCKET_TOKEN are not set"))
+        os.environ["PATH"] = was_path
+        os.environ.update({k: v for k, v in was_bb.items() if v is not None})
+        t("  the ticket's text through the page, saying when the tickets plug-in did not answer",
+          json.loads(code("/api/ticketdetail?key=%237071")[1]), {"error": "The tickets plug-in did not answer for #7071"})
+        t("  the card: a row of stages with whoever does each, its Summary, Ticket and Pull requests tabs (the last once it has one), each read when first shown",
+          ("stages: wkCardStages(d, key, t)," in PAGE, '${c.head}${c.stages}<div class="wkc-tabrow">' in PAGE,
+           'const WKC_TABS = [["summary", "Summary"], ["ticket", "Ticket"], ["prs", "Pull requests"]];' in PAGE,
+           'WKC_TABS.filter(([v]) => v !== "prs" || wkCardHrefs(wkData(true), key).length)' in PAGE,
+           'if (v === "ticket") wkCardTicket(wkCardKey);' in PAGE, "wkCardPr(wkCardKey, pp.dataset.wkcpr);" in PAGE), (True,) * 6)
+        t("  its agents' longer conversation read at once where no pane has it, and kept coming while it is open",
+          ("wkCardConvs(wkCardPeopleTo);" in PAGE, "...(wkCardKey ? wkCardPeopleTo.filter(n => ppAgent(n)) : [])" in PAGE), (True, True))
         # the day log: the page runs a program and keeps what it prints to the documented shape
         g["DAY_LOG_PROGRAM"] = T + "/bin/no-day-log"
         d = json.loads(code("/api/daylog")[1])
