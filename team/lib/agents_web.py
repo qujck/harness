@@ -12644,14 +12644,13 @@ async function wkCardShow(key, host = "") {
   wkCardHost = over ? host : ""; wkCardPane = 0; wkCardOpen(key, !over && !panes.length);
 }
 // The card's tabs: Summary (the ticket, its pull requests and who is on it), Conversation, Ticket (the ticket's own
-// text) and Pull requests, shown only once it has one. It opens on the one last chosen in this browser, else Summary.
+// text) and Pull requests, shown only once it has one
 const WKC_TABS = [["summary", "Summary"], ["chat", "Conversation"], ["ticket", "Ticket"], ["prs", "Pull requests"]];
 const WKC_PR = /^https:\/\/(?:bitbucket\.org\/[\w.-]+\/[\w.-]+\/pull-requests|github\.com\/[\w.-]+\/[\w.-]+\/pull)\/\d+$/;
 // the ticket's pull requests on record, open ones first, then those merged
 const wkCardHrefs = (d, key) => { const t = d.tickets.find(x => (x.id || x.ref) === key);
   return [...new Set([...wkTicketPrs(t).map(p => p.href), ...d.history.filter(h => h.key === key).map(h => h.href)].filter(h => WKC_PR.test(h || "")))]; };
 const wkCardTabs = key => WKC_TABS.filter(([v]) => v !== "prs" || wkCardHrefs(wkData(true), key).length);
-const wkCardTab = key => { const t = wkGet("cardtab", "summary"); return wkCardTabs(key).some(([v]) => v === t) ? t : "summary"; };
 // The Ticket and Pull requests tabs, each read from the page's server when first shown on a card: the ticket's text and
 // comments from the tickets plug-in, and each of its pull requests' own, one at a time as it is picked
 let wkCardRead = {};   // on the open card: true for "ticket" and "prs" once asked for
@@ -12724,7 +12723,8 @@ function wkCardOpen(key, float = false) {
   if (!box) { document.body.insertAdjacentHTML("beforeend", `<div id="wkcard"></div>`); box = $("#wkcard"); }
   const c = wkCardBody(wkData(true), key);
   wkCardConvs(wkCardPeopleTo);
-  const tab = wkCardTab(key);
+  // its tabs (wkCardTabs), opening on Summary: the ticket, its pull requests and who is on it
+  const tab = "summary";
   box.innerHTML = `<div class="teamlog wk wkc"${tkLc(key)}>${c.head}${c.stages}<div class="wkc-tabrow"><span class="seg wkc-tabs">${wkCardTabs(key).map(([v, label]) =>
     `<b data-wkctab="${v}" class="${v === tab ? "on" : ""}">${label}</b>`).join("")}</span></div><div class="wkc-cols wkc-on-${tab}"><div class="wkc-left">${c.item}` +
     `${wkHead("Pull requests and who's on it", c.prs)}<div class="wkc-more">${c.left}</div></div><div class="wkc-ticket"></div><div class="wkc-prs"></div><div class="wkc-chat">` +
@@ -12734,8 +12734,6 @@ function wkCardOpen(key, float = false) {
   box.classList.add("on");
   wkCardPlace(); wkCardTint();
   wkCardRead = {};
-  if (tab === "ticket") wkCardTicket(key);
-  if (tab === "prs") wkCardPrs(key);
   // the conversation as a pane's is: at its newest line unless scrolled up, kept there as it grows or shrinks, and with
   // ↓ Newest while it is not
   const th = box.querySelector(".wkc-thread"), btn = box.querySelector(".wkc-chat > .newest"), chat = box.querySelector(".wkc-chat");
@@ -12817,9 +12815,8 @@ document.addEventListener("click", e => {
     return;
   }
   const tb = e.target.closest("[data-wkctab]");
-  if (tb) {   // the tab chosen, kept for the next card; the conversation shown at its newest line
+  if (tb) {   // the tab chosen; the conversation shown at its newest line
     const v = tb.dataset.wkctab, cols = box.querySelector(".wkc-cols"), th = box.querySelector(".wkc-thread");
-    wkSet("cardtab", v);
     box.querySelectorAll("[data-wkctab]").forEach(x => x.classList.toggle("on", x === tb));
     WKC_TABS.forEach(([t]) => cols.classList.toggle("wkc-on-" + t, t === v));
     if (v === "chat") { th.scrollTop = th.scrollHeight; markEnd(th); th.onscroll?.(); box.querySelector("textarea.say")?.focus(); }
@@ -19151,9 +19148,9 @@ backlog) echo '{"counts":{"selected":3}}'; case "$*" in *--status*) for i in 3 2
            'const WKC_TABS = [["summary", "Summary"], ["chat", "Conversation"], ["ticket", "Ticket"], ["prs", "Pull requests"]];' in PAGE,
            'WKC_TABS.filter(([v]) => v !== "prs" || wkCardHrefs(wkData(true), key).length)' in PAGE,
            'if (v === "ticket") wkCardTicket(wkCardKey);' in PAGE, "wkCardPr(wkCardKey, pp.dataset.wkcpr);" in PAGE), (True,) * 6)
-        t("  it opens on the tab last chosen in this browser while the card has it, else Summary, and has no fold or divider",
-          ('wkSet("cardtab", v);' in PAGE, 'return wkCardTabs(key).some(([v]) => v === t) ? t : "summary";' in PAGE, '<div class="wkc-cols wkc-on-${tab}">' in PAGE,
-           "data-wkcfold" in PAGE, "wkc-split" in PAGE, "cardsplit" in PAGE), (True, True, True, False, False, False))
+        t("  every card opens on Summary, no tab is kept in the browser, and it has no fold or divider",
+          ('const tab = "summary";' in PAGE, '<div class="wkc-cols wkc-on-${tab}">' in PAGE, "cardtab" in PAGE,
+           "data-wkcfold" in PAGE, "wkc-split" in PAGE, "cardsplit" in PAGE), (True, True, False, False, False, False))
         t("  its agents' longer conversation read at once where no pane has it, and kept coming while it is open",
           ("wkCardConvs(wkCardPeopleTo);" in PAGE, "...(wkCardKey ? wkCardPeopleTo.filter(n => ppAgent(n)) : [])" in PAGE), (True, True))
         # the day log: the page runs a program and keeps what it prints to the documented shape
