@@ -31,13 +31,14 @@ function k8New(id) {
       <button class="chip k8system" title="The cluster's own namespaces too: ${K8_SYSTEM.join(", ")}">System</button>
       <input class="k8find" type="search" placeholder="Filter by name, namespace or version" spellcheck="false" aria-label="Filter the list"><span class="k8sum"></span></div>
     <div class="k8said" role="status" hidden></div><div class="k8err" hidden></div><div class="k8rows" tabindex="0"></div>
+    <div class="k8split" role="separator" aria-orientation="horizontal" aria-label="The list's height" tabindex="0" title="Drag to share the panel between the list and what is open under it; double-click to put it back"></div>
     <section class="k8box k8log" hidden><div class="k8hd"><b class="k8what"></b><span class="k8which"></span><span class="k8logonly"><button class="k8pick k8container" title="The container"></button>
       <span class="seg k8lines" title="How many of its last lines">${[200, 1000, 5000].map(n => `<b data-n="${n}">${n.toLocaleString("en-GB")}</b>`).join("")}</span><button class="chip k8prev" title="The log of the run before its last restart">Before restart</button>
       <button class="chip k8live" title="Read it again every ${K8_LOG_EVERY / 1000} seconds">Live</button></span><input class="k8logfind" type="search" placeholder="Lines with…" spellcheck="false" aria-label="Show only lines with">
       <button class="k8icon k8again" title="Read it again" aria-label="Read it again">${MENU_ICON.refresh}</button><button class="k8icon k8x" title="Close" aria-label="Close">${MENU_ICON.close}</button></div><pre class="k8text" tabindex="0"></pre></section>`;
   let kept = {}; try { kept = JSON.parse(localStorage.getItem("k8s:" + id)) || {}; } catch (e) {}
   const p = k8Panes[id] = {el, kind: "pods", cluster: "", find: "", system: false, shut: [], sort: null, dir: 1, ...kept, open: null, lines: 200, previous: false, live: false, text: "", top: 0}, $1 = s => el.querySelector(s);
-  const save = () => { try { localStorage.setItem("k8s:" + id, JSON.stringify({kind: p.kind, cluster: p.cluster, system: p.system, shut: p.shut})); } catch (e) {} };
+  const save = () => { try { localStorage.setItem("k8s:" + id, JSON.stringify({kind: p.kind, cluster: p.cluster, system: p.system, shut: p.shut, high: p.high})); } catch (e) {} };
   p.show = (kind, find) => { Object.assign(p, {kind, find, sort: null, top: 0}); $1(".k8find").value = find; save(); k8Table(p); };
   $1(".k8kind").onclick = e => { const b = e.target.closest("[data-kind]"); if (b && b.dataset.kind !== p.kind) p.show(b.dataset.kind, p.find); };
   $1(".k8cluster").onclick = e => { const b = e.target.closest("[data-cluster]"); if (b) { p.cluster = b.dataset.cluster; save(); k8Table(p); } };
@@ -63,6 +64,20 @@ function k8New(id) {
   $1(".k8live").onclick = () => { p.live = !p.live; k8Read(p, true); };
   $1(".k8logfind").oninput = () => k8Text(p);
   $1(".k8again").onclick = () => k8Read(p, true);
+  // the line between the list and the log or events open under it, dragged or moved with the arrow keys: the list's
+  // height is the owner's from then on, kept with the pane's other choices
+  const rows = $1(".k8rows"), split = $1(".k8split"), high = n => {
+    const room = el.clientHeight - (rows.offsetTop - el.offsetTop) - 140;
+    p.high = n == null ? 0 : Math.round(Math.max(90, Math.min(n, room))); el.style.setProperty("--k8h", p.high ? p.high + "px" : ""); };
+  split.onpointerdown = e => {
+    if (e.button) return; e.preventDefault(); split.setPointerCapture(e.pointerId); split.classList.add("on");
+    const from = e.clientY, was = rows.offsetHeight;
+    split.onpointermove = m => high(was + m.clientY - from);
+    split.onpointerup = split.onpointercancel = () => { split.onpointermove = split.onpointerup = split.onpointercancel = null; split.classList.remove("on"); save(); };
+  };
+  split.ondblclick = () => { high(null); save(); };
+  split.onkeydown = e => { const by = {ArrowUp: -20, ArrowDown: 20}[e.key]; if (by) { e.preventDefault(); e.stopPropagation(); high(rows.offsetHeight + by); save(); } };
+  if (p.high) el.style.setProperty("--k8h", p.high + "px");
   $1(".k8x").onclick = () => { p.open = null; p.live = false; $1(".k8log").hidden = true; k8Table(p); };
   return p;
 }
@@ -161,7 +176,10 @@ function k8Table(p) {
   const on = (g?.clusters || []).filter(c => !p.cluster || c.id === p.cluster), put = (el, html) => { if (el.dataset.html !== html) { el.innerHTML = html; el.dataset.html = html; } };
   put($1(".k8cluster"), [{id: "", name: "All"}, ...g?.clusters || []].map(c => `<b data-cluster="${esc(c.id)}"${c.id === p.cluster ? ` class="on"` : ""}>${esc(c.name)}</b>`).join(""));
   $1(".k8kind").querySelectorAll("b").forEach(b => b.classList.toggle("on", b.dataset.kind === p.kind)); $1(".k8system").classList.toggle("on", p.system);
-  const why = [k8Err, ...on.map(c => g.of[c.id]?.error && `${c.name}: ${g.of[c.id].error}${g.of[c.id].from ? ` (shown as it was at ${k8Clock(g.of[c.id].from)})` : ""}`)].filter(Boolean).join("\n");
+  // one reason for every cluster (the cluster tool not answering, say) is said once, not once per cluster
+  const errs = on.map(c => g?.of[c.id]?.error && [c, g.of[c.id]]).filter(Boolean), same = errs.length > 1 && errs.length === on.length && errs.every(([, x]) => x.error === errs[0][1].error);
+  const when = x => x.from ? ` (shown as it was at ${k8Clock(x.from)})` : "";
+  const why = [k8Err, ...same ? [errs[0][1].error + when(errs[0][1])] : errs.map(([c, x]) => `${c.name}: ${x.error}${when(x)}`)].filter(Boolean).join("\n");
   err.hidden = !why; err.textContent = why;
   if (!g) { box.innerHTML = why ? "" : `<div class="blank">Reading the clusters…</div>`; return; }
   // "namespace/deployment" is that deployment and its pods alone, as their menus ask for; anything else is looked for in what is shown
@@ -210,7 +228,7 @@ setInterval(() => {
   const on = k8Shown(); if (on.length) k8Load();
   on.forEach(p => { if (p.open?.what === "log" && p.live && Date.now() - (p.readAt || 0) > K8_LOG_EVERY) { p.readAt = Date.now(); k8Read(p, true); } });
 }, 1000);
-document.addEventListener("keydown", e => { if (e.target.closest?.(".k8host") && e.key !== "Escape") e.stopPropagation(); }, true);
+document.addEventListener("keydown", e => { if (e.target.closest?.(".k8host") && e.key !== "Escape" && !(e.target.matches(".k8split") && e.key.startsWith("Arrow"))) e.stopPropagation(); }, true);
 COMPONENT_PANES.k8s = {
   html: (big, n) => { const id = n.kid || "main"; return `<div class="teamlog k8pane" data-name="~k8s:${esc(id)}"><div class="thead"><span>K8s</span>${maxButton(big)}</div><div class="k8host" data-kept data-key="k8s:${esc(id)}" data-k8s="${esc(id)}"></div></div>`; },
   picked: n => { if (n.show === "k8s") n.kid ||= Math.random().toString(36).slice(2, 10); },
