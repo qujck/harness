@@ -2658,6 +2658,22 @@ case "${1:-}" in
                       from ledger.v_ticket_detail d where d.ref in (${_tc_nums:-null}) or d.id in (${_tc_ids:-null}) order by d.id")" ||
               { echo "ledger-db: ticket-cards could not read the ledger (rc $?) — cannot tell." >&2; exit 2; }
             printf '%s' "${_tc_out:+$_tc_out$'\n'}" ;;
+  # ── ONE TICKET'S TEXT, FOR THE TEAM PAGE'S TICKET CARD: `ticket-text <id|N|#N>` prints one JSON object, as
+  # ticket-cards has it, with "behaviour" (its user-visible behaviour), "notes", "verification" (an array) and
+  # "comments" ([{"who", "at" (UTC, ISO), "text"}], oldest first); nothing for no such ticket. Read-only. A failed
+  # read is rc 2 and nothing on stdout, as ticket-refs has it.
+  ticket-text) shift
+            _tt_id="${1-}"
+            [[ -n "$_tt_id" ]] || { echo "usage: ledger-db.sh ticket-text <id|N|#N>" >&2; exit 64; }
+            if [[ "$_tt_id" =~ ^#?([1-9][0-9]{0,8})$ ]]; then _tt_where="d.ref = ${BASH_REMATCH[1]}"; else _tt_where="d.id = $(_sql_lit "$_tt_id")"; fi
+            _tt_out="$(_as_me "select json_build_object('ref', d.ref, 'id', d.id, 'title', d.title, 'status', d.status, 'who', coalesce(d.claimed_by,''), 'priority', d.priority,
+                           'parked', case when d.status = 'parked' then left(coalesce(nullif(d.park_summary,''), d.parked_reason, ''), 300) else '' end,
+                           'behaviour', d.user_visible_behavior, 'notes', d.notes, 'verification', coalesce(to_json(d.verification), '[]'::json),
+                           'comments', coalesce((select json_agg(json_build_object('who', c.author, 'at', to_char(c.at at time zone 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"'), 'text', c.body) order by c.at, c.seq)
+                                                   from ledger.v_comment c where c.ticket_id = d.id), '[]'::json))::text
+                      from ledger.v_ticket_detail d where $_tt_where limit 1")" ||
+              { echo "ledger-db: ticket-text could not read the ledger (rc $?) — cannot tell." >&2; exit 2; }
+            printf '%s' "${_tt_out:+$_tt_out$'\n'}" ;;
   # ── THE OPEN TICKETS, FOR THE TEAM PAGE'S BACKLOG: `backlog [--status S] [--offset N] [--limit N] [--find "words"]
   # [--who NAME]` prints first {"counts": {status: n}} over the open statuses (in_progress, selected, not_started,
   # parked), then, with --status, one JSON object a line, as ticket-cards has it, for that status's
