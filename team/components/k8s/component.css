@@ -74,3 +74,9 @@
 .k8warn button{min-height:28px;padding:2px 12px;border:1px solid var(--line2);border-radius:var(--r-s);background:var(--soft);color:var(--text);font:inherit;cursor:pointer}
 .k8warn .k8yes{border-color:var(--red);background:var(--red);color:#fff;font-weight:650}
 .k8warn .k8yes:disabled{border-color:var(--line2);background:var(--track);color:var(--mute);cursor:default}
+/* the line between the list and what is open under it, shown while something is */
+.k8pane .k8split{display:none;flex:none;height:8px;margin:-8px 0;align-items:center;justify-content:center;cursor:row-resize;touch-action:none;outline:0;position:relative;z-index:1}
+.k8pane .k8in:has(> .k8log:not([hidden])) > .k8split{display:flex}
+.k8pane .k8split::before{content:"";width:44px;height:3px;border-radius:2px;background:var(--line2);transition:width .12s,background .12s}
+.k8pane .k8split:is(:hover,:focus-visible,.on)::before{width:100%;background:var(--blue,var(--mute))}
+.k8pane .k8in[style*="--k8h"]:has(> .k8log:not([hidden])) > .k8rows{flex:0 0 var(--k8h)}   /* the list's height as dragged, while something is open under it */
