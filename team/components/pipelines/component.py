@@ -4,7 +4,7 @@
                                  null until first read
   POST /api/pipelines            {"every": seconds between reads, LEAST or more, or 0 for none}, kept in
                                  pipelines.json in the state directory; or {"now": true}, one read at once; or
-                                 {"looking": true}, a pane is on somebody's screen
+                                 {"looking": true}, a pane is on an open page
 
 AGENT_PIPELINES names what is watched, as "provider:place" words ("github:acme/shop bitbucket:acme", a workspace); blank, it is
 AGENTS_PR_REPO on GitHub. Name the component in AGENT_WEB_COMPONENTS (`pipelines`) to have the pane.
@@ -24,7 +24,7 @@ first, raising with a short reason when it cannot read them. A run that did noth
 A provider with an EVERY is given the seconds between reads, and one with a FRESH is told when the owner has asked for a
 read now, so what it keeps between reads is not shown for new.
 
-The runs are read in the background, so no page waits on a provider, and only while a pane showing them is on a screen (it
+The runs are read in the background, so no page waits on a provider, and only while a pane showing them is on an open page (it
 says so every few seconds): with none there, nothing is asked of any provider."""
 import importlib.util
 import json
@@ -46,7 +46,7 @@ _got = {}                # watched word -> its runs, as last read
 _data = {"runs": [], "errors": [], "at": None}
 _last = 0.0              # when a read last began
 _now = False             # the owner has asked for one
-LOOKING = 40             # seconds one word that a pane is on a screen lasts
+LOOKING = 40             # seconds one word that a pane is on an open page lasts
 _looked = 0.0
 _reading = False
 

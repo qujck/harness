@@ -46,7 +46,7 @@ function plBody() {
   const d = S?.pipelines || {}, on = plActive(), past = plAll().filter(r => plMark[r.state]).sort((a, b) => b.ended - a.ended).slice(0, 8);
   const bad = (d.errors || []).map(e => `<div class="plerr">${esc(e.place)} could not be read: ${esc(e.text)}</div>`).join("");
   if (!d.at) return `<div class="blank">${d.every === 0 && !d.reading ? "Not being read: press the refresh button, or pick how often" : "Reading the pipelines…"}</div>`;
-  return bad + (on.length ? on.map(plRow).join("") : `<div class="blank">No pipeline is running</div>`) +
+  return bad + (on.length ? on.map(plRow).join("") : `<div class="plrow plnone">No pipeline is running</div>`) +
     (past.length ? `<h4 class="plh">Just finished</h4>${past.map(plRow).join("")}` : "");
 }
 // The phone Dashboard's Pipelines tile: how many runs are active and the longest wait; full width, a line for each, or
@@ -107,10 +107,13 @@ function plEveryMenu(anchor) {
   const f = menu.querySelector(".plown"); f.onclick = e => e.stopPropagation();
   f.onsubmit = e => { e.preventDefault(); const n = Math.round(+f.querySelector("input").value); if (n >= 1 && n <= 1440) { menuOff(true); plAsk({every: n * 60}); } };
 }
-// the builds are read only while they are on a screen: this says they are
+// the builds are read while a Pipelines pane is anywhere on an open page,
+// drawn or not: behind another tab, under a maximised pane, scrolled away, in a browser tab not in front.
+// With none on any open page, they are not read. This says one is.
+const plInUse = () => !!document.querySelector('.pipelines, #phone .dtile[data-k="pipelines"]') || leaves(layout().root).some(([, n]) => [n, ...n.tabs || []].some(t => t?.show === "pipelines"));
 let plLooked = 0;
 setInterval(() => {
-  if (document.visibilityState !== "visible" || Date.now() - plLooked < 15000 || !S?.pipelines || ![...document.querySelectorAll('.pipelines, #phone .dtile[data-k="pipelines"]')].some(el => el.getClientRects().length)) return;
+  if (Date.now() - plLooked < 15000 || !S?.pipelines || !plInUse()) return;
   plLooked = Date.now();
   fetch("/api/pipelines", {method: "POST", headers: {"Content-Type": "application/json", "X-Team-Say": "1"}, body: '{"looking":true}'}).catch(() => {});
 }, 1000);
