@@ -34,7 +34,8 @@ const K8_PINO = n => n >= 50 ? 3 : n >= 40 ? 2 : n >= 30 ? 1 : 0;
 // span, trace or parent id in any of its spellings (trace_id, "spanId": …, parent.id=…)
 const K8_NET_IDS = /\s=>\s(?:(?:Span|Trace|Parent)Id:[0-9a-f]+(?:,\s|(?=\s|$)))+/g;
 const K8_IDS = /"?\b(?:span|trace|parent)[_.]?id"?\s*[:=]\s*"?[0-9a-f-]{8,}"?,?[ \t]*/gi;
-const k8NoIds = text => text.replace(K8_NET_IDS, "").replace(K8_IDS, "");
+// a JSON line whose last field was an id is left without the comma before it
+const k8NoIds = text => text.split("\n").map(l => { const o = l.replace(K8_NET_IDS, "").replace(K8_IDS, ""); return o === l ? l : o.replace(/,(\s*[}\]])/g, "$1"); }).join("\n");
 function k8LineLevel(line) {
   const f = line.match(/\b(?:level|lvl|severity|loglevel)["']?\s*[:=]\s*["']?([A-Za-z]+|\d{2})\b/i);
   if (f) return /^\d/.test(f[1]) ? K8_PINO(+f[1]) : K8_RANK[f[1].toLowerCase()] ?? -1;
