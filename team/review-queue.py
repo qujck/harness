@@ -51,6 +51,9 @@ A change is made under a lock and written whole, and a closed request is kept DO
 counts of it is then kept in GRADES_LOG, beside the queue. Who runs a command is
 AGENT_NAME, else the name of the Claude session it runs in; the roles come from agents/roster.json ($ROSTER_FILE).
 
+With AGENT_ASSESSOR=1, each `add code` also starts team/assess-change.py in the background: a shadow assessment of
+how much checking the change needs, written to its own log and nowhere else.
+
 On a verification day (dev-day.json beside the queue says so) the head of testing runs the day: it has all the delivery
 lead's say above and gets its notices, and the delivery lead can still act."""
 import fcntl
@@ -380,6 +383,19 @@ def brief(i):
     return "\n".join(lines)
 
 
+def shadow_assess(item, who):
+    """Starts assess-change.py on a code request, detached: it logs a suggestion and nothing else, and its failing never
+    touches the request. It is started only while AGENT_ASSESSOR is 1."""
+    if (os.environ.get("AGENT_ASSESSOR") or env_file_value(ROOT, "AGENT_ASSESSOR") or "").strip() != "1":
+        return
+    try:
+        subprocess.Popen([sys.executable, os.path.join(os.path.dirname(os.path.realpath(__file__)), "assess-change.py"),
+                          item["key"], item["pr"], item["head"], who], stdin=subprocess.DEVNULL,
+                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+    except OSError:
+        pass
+
+
 def where(i):
     """The request's pull request and head, as a notice names them."""
     return f"{i['pr']} at {i['head']}" if i.get("pr") else f"at {i['head']}"
@@ -474,6 +490,8 @@ def main(argv):
             notify(q, holder(KINDS[args[0]]), f"A request is waiting for you ({ahead} ahead of it): {item['key']} from {who}. "
                                               f"Run `team/review-queue.py take {args[0]}` when you are free.")
             out = f"#{item['id']} added for the {said(KINDS[args[0]])}, {ahead} ahead of it"
+            if args[0] == "code":
+                shadow_assess(item, who)
         elif cmd == "take":
             if len(args) != 1 or args[0] not in KINDS:
                 die("take needs code or test")
