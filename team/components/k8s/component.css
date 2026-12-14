@@ -19,13 +19,8 @@
 .k8pane .k8box{border:1px solid var(--line2);border-radius:var(--r-m);background:linear-gradient(180deg,var(--card1),var(--card2));overflow:hidden}
 .k8pane .k8box + .k8box{margin-top:8px}
 .k8pane .k8hd{flex:none;display:flex;align-items:center;gap:8px;min-height:32px;padding:4px 6px 4px 10px;color:var(--mute);font-size:calc(var(--t-s)*var(--fs,1))}
-.k8pane .k8hd[data-fold]{cursor:pointer}
 .k8pane .k8hd > b{font-weight:650;letter-spacing:.06em;text-transform:uppercase}
 .k8pane .k8hd > em{font-style:normal;margin-left:-2px}
-.k8pane .k8fold{display:grid;place-items:center;width:22px;height:20px;margin-left:auto;border-radius:var(--r-s);transform:rotate(180deg)}
-.k8pane .k8fold.shut{transform:none}
-.k8pane .k8fold svg{width:12px;height:12px}
-.k8pane .k8hd:hover .k8fold{background:var(--on);color:var(--text)}
 .k8pane .k8none{padding:2px 10px 8px;color:var(--mute)}
 .k8pane .k8table{overflow-x:auto}
 .k8pane .k8box table{width:100%;border-collapse:collapse}
@@ -52,7 +47,7 @@
 .k8pane .k8icon{flex:none;display:grid;place-items:center;width:var(--ctl);height:var(--ctl);padding:0;border:0;border-radius:var(--r-s);background:none;color:var(--mute);cursor:pointer}
 .k8pane .k8icon:hover{background:var(--on);color:var(--text)}
 .k8pane .k8icon svg{width:13px;height:13px}
-.k8pane .k8text{flex:1;min-height:0;margin:0;overflow:auto;padding:8px 10px;border-top:1px solid var(--line);color:var(--text);font:calc(var(--t-s)*var(--fs,1))/1.55 var(--mono);white-space:pre-wrap;overflow-wrap:anywhere}
+.k8pane .k8text{flex:1;min-height:0;margin:0;overflow:auto;padding:8px 10px;border-top:1px solid var(--line);color:var(--text);font:calc(var(--t-s)*var(--fs,1))/1.55 var(--mono);white-space:pre}
 .k8pane .k8text.bad{color:var(--red)}
 .k8pane .k8logonly{display:contents}
 .k8pane .k8said{flex:none;padding:8px 10px;border:1px solid var(--line2);border-radius:var(--r-m);background:var(--card1);color:var(--text);white-space:pre-wrap;overflow-wrap:anywhere}
@@ -80,3 +75,5 @@
 .k8pane .k8split::before{content:"";width:44px;height:3px;border-radius:2px;background:var(--line2);transition:width .12s,background .12s}
 .k8pane .k8split:is(:hover,:focus-visible,.on)::before{width:100%;background:var(--blue,var(--mute))}
 .k8pane .k8in[style*="--k8h"]:has(> .k8log:not([hidden])) > .k8rows{flex:0 0 var(--k8h)}   /* the list's height as dragged, while something is open under it */
+.k8pane .k8text.wrap{white-space:pre-wrap;overflow-wrap:anywhere}   /* long lines wrapped, when asked */
+.k8pane .k8set{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--mute)}   /* the settings away from their plain state */
