@@ -16251,13 +16251,20 @@ function linkMenu(a, rested) {
   const doc = a.getAttribute("href").startsWith("/doc?"), text = doc ? new URLSearchParams(a.getAttribute("href").slice(5)).get("p") : a.href;
   menuAt(a, "link:" + text, `<div class="hd"><div>${esc(text.length > 60 ? text.slice(0, 57) + "…" : text)}</div></div>` +
     `<div class="mi" data-la="open">${MENU_ICON.open}Open</div><div class="mi" data-la="copy">${LINK_COPY}${doc ? "Copy path" : "Copy link"}</div>`, true);
+  // by the pointer, not beside the link's box: a link that wraps has a box as wide as its widest line
+  if (linkPt) {
+    const [x, y] = linkPt, w = menu.offsetWidth, h = menu.offsetHeight;
+    menu.style.left = Math.max(6, x + 8 + w <= innerWidth ? x + 8 : x - 8 - w) + "px";
+    menu.style.top = Math.max(6, Math.min(y + 8, innerHeight - h - 6)) + "px";
+  }
   if (rested) menu.dataset.rested = "1";
   menu.querySelectorAll("[data-la]").forEach(mi => mi.onclick = async ev => { ev.stopPropagation(); menuOff(true);
     if (mi.dataset.la === "open") return doc ? a.click() : window.open(a.href, "_blank", "noopener");
     try { await navigator.clipboard.writeText(text); } catch (err) {} });
 }
 document.addEventListener("contextmenu", e => { const a = linkAt(e.target); if (a) { e.preventDefault(); e.stopImmediatePropagation(); linkMenu(a, false); } }, true);
-let linkRest = null;
+let linkRest = null, linkPt = null;   // the link the pointer rests on, and where the pointer is
+document.addEventListener("mousemove", e => { linkPt = [e.clientX, e.clientY]; }, { passive: true });
 document.addEventListener("mouseover", e => {
   const a = linkAt(e.target);
   if (a === linkRest) return;
