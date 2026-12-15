@@ -60,6 +60,10 @@ owner goes through the lead on shift.
   tests in a second file beside it, named for the behaviour they cover. Splitting an existing large file is its
   own ticket.
 - **Learn the coverage verdict before the PR is ready,** where your project has a check for it.
+- **A run that can hang.** Give every suite or pipeline run a time limit: the runner's own hang limit where it has
+  one, which also names the test that hung (`dotnet test --blame-hang-timeout 10m`), and `timeout 30m` before
+  anything else. Watch it within your turn, with a `Monitor` until-loop that ends on a pass, a failure or the limit,
+  rather than ending your turn to wait for it: a turn that ends with a run still going is a stall nobody sees.
 
 ### The handover a tester can rely on
 

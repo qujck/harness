@@ -83,6 +83,10 @@ The lead on shift: the delivery lead on a development day, the head of testing o
 ### Running
 
 - **Pick the tests that sit next to the code your attack reaches,** and name each by path.
+- **A run that can hang.** Give every test run a time limit: the runner's own hang limit where it has one, which
+  also names the test that hung (`dotnet test --blame-hang-timeout 10m`), and `timeout 30m` before anything else.
+  Watch it within your turn, with a `Monitor` until-loop that ends on a pass, a failure or the limit, rather than
+  ending your turn to wait for it: a turn that ends with a run still going is a stall nobody sees.
 - **A screen change:** repeat the developer's search for the old label, selector or ordering against the diff. A
   test it finds that the handover does not name goes in your selection, and you tell the lead on shift.
 - **A screen merge:** check each item on the developer's list of what the old screen did. An item neither on the
