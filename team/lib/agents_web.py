@@ -7631,17 +7631,32 @@ section.tab h2{min-height:41px;display:flex;justify-content:space-between;align-
 #repos .fbtn{gap:4px;height:var(--ctl);border-radius:999px;color:var(--text)}
 #repos .fbtn.going{color:var(--bg);padding:0 4px}
 #repos .rpn{font:600 calc(var(--t-s)*var(--fs,1)) var(--mono);color:var(--amber)}
-#teamctl{gap:6px}
+#teamctl{gap:2px}
 #teamctl .fbtn{gap:6px}
-#teamctl .fbtn svg{flex:none;width:16px;height:16px;stroke-width:1.7}
-/* the team's play, pause and stop: off an outline in the text colour, on filled in its colour, fading in and out
-   while the page waits for the change it was asked for */
+#teamctl .fbtn svg{flex:none;width:15px;height:15px;stroke-width:1.7}
+/* the team's play, pause and stop: bare icons, as the repositories' icon beside them; off in the text colour, on in its
+   own colour with the shape tinted, fading in and out while the page waits for the change it was asked for */
 #pagelanes .fbtn,#pagemode .fbtn,#help,#settings{height:var(--ctl);padding:0 12px;border:1px solid var(--line2);border-radius:999px;background:var(--soft);font-size:calc(var(--t-m)*var(--fs,1))}
-#teamctl .fbtn{height:var(--ctl);padding:0 9px;white-space:nowrap;border:1.5px solid var(--text);border-radius:999px;background:none;color:var(--text);font-size:calc(var(--t-m)*var(--fs,1))}
+#teamctl .fbtn{height:var(--ctl);padding:0 5px;white-space:nowrap;border:0;border-radius:999px;background:none;color:var(--text);font-size:calc(var(--t-m)*var(--fs,1))}
 #teamctl .fbtn:hover{background:var(--on)}
-:is(#teamctl,#repos) .fbtn:is(.lit,.going){background:var(--c);border-color:var(--c);color:var(--bg)}
+#repos .fbtn:is(.lit,.going){background:var(--c);border-color:var(--c);color:var(--bg)}
+#teamctl .fbtn:is(.lit,.going){color:var(--c)}
+#teamctl .fbtn:is(.lit,.going) svg{fill:var(--c);fill-opacity:.25}
+/* the other two styles, picked with the filter button beside them while the layout is unlocked: outlined pills, the one
+   on filled in its colour; or one thin pill split in three, the one on filled */
+#teamctlsel{display:flex;align-items:center}
+#teamctlsel:empty{display:none}
+#teamctl[data-style=pills]{gap:6px}
+#teamctl[data-style=pills] .fbtn{padding:0 9px;border:1.5px solid var(--text)}
+#teamctl[data-style=pills] .fbtn svg{width:16px;height:16px}
+#teamctl[data-style=segmented]{gap:0;height:var(--ctl);box-sizing:border-box;border:1px solid var(--line2);border-radius:999px;overflow:hidden}
+#teamctl[data-style=segmented] .fbtn{height:100%;padding:0 8px;border-radius:0}
+#teamctl[data-style=segmented] .fbtn + .fbtn{border-left:1px solid var(--line2)}
+#teamctl[data-style=segmented] .fbtn svg{width:13px;height:13px;stroke-width:1.6}
+#teamctl:is([data-style=pills],[data-style=segmented]) .fbtn:is(.lit,.going){background:var(--c);border-color:var(--c);color:var(--bg)}
+#teamctl:is([data-style=pills],[data-style=segmented]) .fbtn:is(.lit,.going) svg{fill:none}
 :is(#teamctl,#repos) .fbtn.going{animation:switching 1.4s ease-in-out infinite}
-#teamctl .fbtn.warn{color:var(--red);border-color:var(--red);padding:0 12px}
+#teamctl .fbtn.warn{color:var(--red);border:1px solid var(--red);padding:0 12px}
 #teamctl .fbtn.idle{cursor:default}
 #pagemode .fbtn{color:var(--text)}
 #viewbar{display:flex;gap:4px}
@@ -9214,7 +9229,7 @@ html.phoneoff #phoneback{display:block}
   <div class="bi" data-item="bench"><div class="bench" id="bench"></div><i class="bx" title="Take this out of the bar">✕</i></div>
   <div class="bi" data-item="favs"><div class="bench favs" id="favs"></div><i class="bx" title="Take this out of the bar">✕</i></div>
   <div class="bi" data-item="active"><div class="bench favs" id="active"></div><i class="bx" title="Take this out of the bar">✕</i></div>
-  <div class="bi tight" data-item="controls"><span id="teamctl"></span><i class="bx" title="Take this out of the bar">✕</i></div>
+  <div class="bi tight" data-item="controls"><span id="teamctlsel"></span><span id="teamctl"></span><i class="bx" title="Take this out of the bar">✕</i></div>
   <div class="bi tight" data-item="repos"><span id="repos"></span><i class="bx" title="Take this out of the bar">✕</i></div>
   <div class="bi tight" data-item="lanes"><span id="pagelanes"></span><i class="bx" title="Take this out of the bar">✕</i></div>
   <div class="bi tight" data-item="view"><span id="pagemode"></span><i class="bx" title="Take this out of the bar">✕</i></div>
@@ -10812,6 +10827,11 @@ function draw() {
   for (const k of ["favs", "active"]) agentRow($("#" + k), k, style);
   if (onBench.length && benchSel) filterButton($("#bench .benchsel"), BENCH_STYLES, () => [benchStyle()], v => `The bench by ${BENCH_STYLES.find(([k]) => k === v)?.[1].toLowerCase() || "name"}`,
     v => { menuOff(true); localStorage.setItem("bench", v); draw(); }, "Bench");
+  // the team's buttons' style, from a filter button beside them shown as the bench's is, only while unlocked
+  $("#teamctl").dataset.style = ctlStyle();
+  $("#teamctlsel").innerHTML = benchSel ? filterBtn("ctlsel", "teamctl", [ctlStyle()], CTL_STYLES.map(([v]) => v), CTL_STYLES, "", "Style") : "";
+  if (benchSel) filterButton($("#teamctlsel .ctlsel"), CTL_STYLES, () => [ctlStyle()], v => `The team's buttons as ${CTL_STYLES.find(([k]) => k === v)?.[1].toLowerCase()}`,
+    v => { menuOff(true); localStorage.setItem("teamctl", v); draw(); }, "Buttons");
 
 
   const ceil = Math.max(1, ...S.agents.flatMap(a => a.series));
@@ -10938,6 +10958,9 @@ function draw() {
   if (tileGuess) { tileGuess = false; draw(); }   // a Characters pane drawn for the first time is sized again, now it can be measured
 }
 const BENCH_STYLES = [["name", "Name"], ["icon", "Icon"], ["chip", "Chip"]];
+// The team's play, pause and stop buttons: bare icons, outlined pills, or one pill split in three.
+const CTL_STYLES = [["icons", "Icons"], ["pills", "Pills"], ["segmented", "Segmented"]];
+const ctlStyle = () => CTL_STYLES.some(([k]) => k === localStorage.getItem("teamctl")) ? localStorage.getItem("teamctl") : "icons";
 // A chip (owner, 2026-12-12): the small round face a thread's row shows, its portrait in a ring of its role's colour,
 // greyed while it is not running.
 const benchChip = (a, tip) => `<span class="bchip" ${tip}>${phPor({...a, live: undefined}, a.live ? " pp" : " pp bench", false)}</span>`;
