@@ -1,0 +1,49 @@
+ ▐▛███▛█   Claude Code v2.1.346
+▝▜██████▀  Opus 5.5 · Claude Ultra
+ ▝▝   ▝▝   ~/dev
+
+
+❯ /login
+
+───────────────────────────────────────────────────────────────────────────────────────────────────────
+  Login
+
+  Browser didn't open? Use the URL below to sign in (c to copy)
+
+https://claude.ai/oauth/authorize?code=true&state=example
+
+  Paste code here if prompted
+  >
+
+  esc to cancel
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
