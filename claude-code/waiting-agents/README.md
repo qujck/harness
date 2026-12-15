@@ -41,6 +41,15 @@ are nudged (`NUDGE_ROLES` in `hooks/nudge.ts`): the head of testing defines what
 ticket, and assistants are not on the team. Every verdict, holds included, is appended to
 `lead-nudge.log` beside the context directory.
 
+**Stalled agents.** The same look reports stalled team agents in the same message. An agent idle thirty minutes or
+more while a shell its Bash tool started is still running (a direct child of its session's claude process that sources
+a shell snapshot, found with one `ps`) is stalled on that shell, ticket or not: `Dev (idle 47m with a background shell
+running 1h32m)`. An agent with a live session, on an in-progress ticket, whose context row's `cwd` is a linked worktree
+(its own, by AGENTS.md rule 0) whose HEAD has not moved for an hour (`git reflog`: no commit, no checkout) is stalled,
+busy or not: `Tam (no commit for 1h05m)`. An agent in a main checkout, or whose tickets the store cannot show, is not
+reported as quiet. Each stall is told once, on the same terms as an idle spell: one shell while it runs, one ticket until
+its HEAD moves. The log gives each one's role and ticket (`stalled: Dev, developer (t-1) idle 47m with ...`).
+
 **Who it nudges.** One word in the file `nudge-target` beside the log (`~/.local/state/<HARNESS_PROJECT>/nudge-target`
 by default) says: `lead` nudges the delivery lead, as above; `testing` nudges the head of testing instead, in
 their own session, whose status bar then says `nudging for testing`; `off` nudges nobody. No file, or an empty
@@ -104,7 +113,7 @@ a poll that cannot find them logs the error once per poll in the delivery lead's
 nothing.
 
 - `hooks/watch.ts` reads the roster and the session files and decides who is due a report; `hooks/nudge.ts`
-  decides who is idle and whether a nudge may go; `hooks/review.ts` decides which review-queue notices are due and
+  decides who is idle or stalled and whether a nudge may go; `hooks/review.ts` decides which review-queue notices are due and
   whether a reviewer is due a reminder; `hooks/register.ts` polls and sends; `hooks/waiting.test.ts`,
   `hooks/nudge.test.ts` and `hooks/review.test.ts` hold the tests.
 - `claude plugin validate claude-code/waiting-agents` and `claude plugin test claude-code/waiting-agents` check it.

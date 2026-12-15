@@ -8,6 +8,10 @@
 // ensure the team remain active".
 
 export const DEFAULT_THRESHOLD_S = 900
+// A team agent idle this long while a shell its Bash tool started still runs is stalled on that shell.
+export const SHELL_IDLE_S = 1800
+// A team agent on an in-progress ticket whose worktree's HEAD has not moved for this long is stalled.
+export const NO_PROGRESS_S = 3600
 // A context row older than this says nothing about what the agent is doing now.
 export const STALE_S = 120
 // At most this many nudges for one stretch of the lead's own idleness (selfNudgeText).
@@ -35,7 +39,7 @@ export function parseTarget(text: string | undefined): NudgeTarget | { bad: stri
 export const TARGET_ROLE: Record<'lead' | 'testing', string> = { lead: 'delivery lead', testing: 'head of testing' }
 
 // One row of the context directory (docs/context-publisher.md), published by each session's status line.
-export type ContextRow = { agent?: string; ts?: string; activity?: string; idle_s?: number | null }
+export type ContextRow = { agent?: string; ts?: string; activity?: string; idle_s?: number | null; cwd?: string | null }
 
 export type Idle = { name: string; role: string; ticket: string; idleS: number }
 
@@ -154,18 +158,145 @@ export function describe(idle: readonly Idle[]): string {
 // One nudge per idle spell: the agents idle now that no nudge has named in this spell. `told` keeps only the spells
 // still going, so an agent that works and idles again is nudged afresh.
 export function decide(idle: readonly Idle[], prev: NudgeState | undefined, target: 'lead' | 'testing'): { fresh: Idle[]; told: string[] } {
-  const was = new Set(Array.isArray(prev?.told) ? prev.told : [])
-  return { fresh: idle.filter(i => !was.has(spellOf(i, target))), told: idle.map(i => spellOf(i, target)).filter(k => was.has(k)) }
+  return decideBy(idle, prev, i => spellOf(i, target))
 }
 
-// The prompt itself names the idle agents and nothing more: each role and idle time stays in the log
-// (`describe`), since every word here is spent again by the nudged session (owner, 2026-10-31: "It's a
-// waste of tokens to nudge everyone when you're keeping them busy"). With nothing to do, the lead ends the turn
+// One nudge per spell of any kind, each keyed by `key`: the items no nudge has named, and the told keys still going.
+// Idle and stalled spells share one NudgeState, their keys kept apart by spellOf and stallOf.
+export function decideBy<T>(items: readonly T[], prev: NudgeState | undefined, key: (t: T) => string): { fresh: T[]; told: string[] } {
+  const was = new Set(Array.isArray(prev?.told) ? prev.told : [])
+  return { fresh: items.filter(i => !was.has(key(i))), told: items.map(key).filter(k => was.has(k)) }
+}
+
+// A stalled team agent: idle with a shell its Bash tool started still running (`shell`), or on an in-progress ticket
+// with its worktree's HEAD unmoved, no commit and no checkout, for NO_PROGRESS_S (`quiet`).
+export type Stall =
+  | { kind: 'shell'; name: string; role: string; ticket: string; idleS: number; shellPid: number; shellS: number }
+  | { kind: 'quiet'; name: string; role: string; ticket: string; quietS: number }
+
+// A stalled spell, for the target told: a shell stall lasts while that one shell runs and the agent stays idle; a
+// quiet stall lasts while the agent holds the same ticket without progress.
+export const stallOf = (s: Stall, target: 'lead' | 'testing'): string =>
+  `${target}|${s.name}|${s.kind === 'shell' ? `shell|${s.shellPid}` : `quiet|${s.ticket}`}`
+
+// One process from `ps -eww -o pid=,ppid=,etime=,args=`.
+export type Proc = { pid: number; ppid: number; elapsedS: number; args: string }
+
+// ps's `etime`, `[[dd-]hh:]mm:ss`, in seconds; NaN for anything else.
+export function elapsedOf(etime: string): number {
+  const m = /^(?:(?:(\d+)-)?(\d+):)?(\d+):(\d+)$/.exec(etime.trim())
+  if (!m) return NaN
+  const [, d = '0', h = '0', min = '0', sec = '0'] = m
+  return ((Number(d) * 24 + Number(h)) * 60 + Number(min)) * 60 + Number(sec)
+}
+
+export function parsePs(stdout: string): Proc[] {
+  const procs: Proc[] = []
+  for (const line of stdout.split('\n')) {
+    const m = /^\s*(\d+)\s+(\d+)\s+(\S+)\s+(.*)$/.exec(line)
+    if (!m) continue
+    const elapsedS = elapsedOf(m[3]!)
+    if (!Number.isNaN(elapsedS)) procs.push({ pid: Number(m[1]), ppid: Number(m[2]), elapsedS, args: m[4]! })
+  }
+  return procs
+}
+
+// Claude Code's Bash tool runs each command as a direct child of the session's claude process: a shell that first
+// sources the session's shell snapshot, `/bin/bash -c source <config dir>/shell-snapshots/snapshot-bash-...`.
+export const isToolShell = (args: string): boolean => /^\S*\/(?:ba|z)?sh -c source \S*\/shell-snapshots\/snapshot-\w+-/.test(args)
+
+// The longest-running tool shell under each parent pid.
+export function toolShells(procs: readonly Proc[]): Map<number, { pid: number; elapsedS: number }> {
+  const oldest = new Map<number, { pid: number; elapsedS: number }>()
+  for (const p of procs) {
+    if (!isToolShell(p.args)) continue
+    const held = oldest.get(p.ppid)
+    if (!held || p.elapsedS > held.elapsedS) oldest.set(p.ppid, { pid: p.pid, elapsedS: p.elapsedS })
+  }
+  return oldest
+}
+
+// The team agents, in roster order, idle `idleS` or more while a tool shell of their session (`pids`, name to the
+// claude process's pid) still runs: a turn that ended waiting on a background command that never finished. No
+// ticket is needed: the shell is the stall. `tickets` only labels it, as in idleAgents.
+export function shellStalls(
+  team: ReadonlyMap<string, string>,
+  rows: ReadonlyMap<string, ContextRow>,
+  pids: ReadonlyMap<string, number>,
+  shells: ReadonlyMap<number, { pid: number; elapsedS: number }>,
+  tickets?: ReadonlyMap<string, string | null>,
+  idleS: number = SHELL_IDLE_S,
+): Stall[] {
+  const stalls: Stall[] = []
+  for (const [name, role] of team) {
+    const row = rows.get(name)
+    const pid = pids.get(name)
+    if (row?.activity !== 'idle' || (row.idle_s ?? 0) < idleS || pid === undefined) continue
+    const shell = shells.get(pid)
+    if (!shell) continue
+    const ticket = tickets ? tickets.get(name) ?? 'no ticket' : '?'
+    stalls.push({ kind: 'shell', name, role, ticket, idleS: Math.floor(row.idle_s ?? 0), shellPid: shell.pid, shellS: shell.elapsedS })
+  }
+  return stalls
+}
+
+// The team agents, in roster order, on an in-progress ticket (ticketsOf) whose last sign of progress is `quietS` or
+// more before `nowMs`. `progressMs` holds, for each agent with a live session in a worktree of its own, when that
+// worktree's HEAD last moved; an agent absent from it is not reported, since nothing says it has stalled. Being busy
+// is not progress: an agent mid-turn for an hour with nothing committed is reported, as a hung command would be.
+export function quietStalls(
+  team: ReadonlyMap<string, string>,
+  tickets: ReadonlyMap<string, string | null>,
+  progressMs: ReadonlyMap<string, number>,
+  nowMs: number,
+  quietS: number = NO_PROGRESS_S,
+): Stall[] {
+  const stalls: Stall[] = []
+  for (const [name, role] of team) {
+    const ticket = tickets.get(name)
+    const at = progressMs.get(name)
+    if (!ticket || at === undefined) continue
+    const s = Math.floor((nowMs - at) / 1000)
+    if (s >= quietS) stalls.push({ kind: 'quiet', name, role, ticket, quietS: s })
+  }
+  return stalls
+}
+
+// When a worktree's HEAD last moved (a commit, a checkout, a reset), from `git reflog -1 --date=unix --format=%gd`
+// (`HEAD@{1797335670}`), in ms; undefined for anything else.
+export function headMovedMs(stdout: string): number | undefined {
+  const m = /@\{(\d+)\}/.exec(stdout)
+  return m ? Number(m[1]) * 1000 : undefined
+}
+
+// Minutes under an hour as `47m`, longer as `1h32m`.
+export function span(seconds: number): string {
+  const m = Math.floor(seconds / 60)
+  return m < 60 ? `${m}m` : `${Math.floor(m / 60)}h${String(m % 60).padStart(2, '0')}m`
+}
+
+// Why each stall is one, as the prompt says it.
+const stallWhy = (s: Stall): string =>
+  s.kind === 'shell' ? `idle ${span(s.idleS)} with a background shell running ${span(s.shellS)}` : `no commit for ${span(s.quietS)}`
+
+export function describeStalls(stalls: readonly Stall[]): string {
+  return stalls.map(s => `${s.name}, ${roleWords(s.role)} (${s.ticket}) ${stallWhy(s)}`).join('; ')
+}
+
+// The idle agents and the stalls, as the log names them.
+export function listed(idle: readonly Idle[], stalls: readonly Stall[]): string {
+  return [idle.length ? `idle: ${describe(idle)}` : '', stalls.length ? `stalled: ${describeStalls(stalls)}` : ''].filter(Boolean).join('; ')
+}
+
+// The prompt itself names the idle agents, and each stalled one with why it is stalled, and nothing more: each role,
+// ticket and idle time stays in the log (`describe`, `describeStalls`), since every word here is spent again by the
+// nudged session (owner, 2026-10-31: "It's a waste of tokens to nudge everyone when you're keeping them busy"). With nothing to do, the lead ends the turn
 // silently: Vera answered both nudges on 2026-11-01 with a paragraph saying nothing had changed (owner: "Only write
 // something if it's useful").
-export function nudgeText(idle: readonly Idle[], thresholdS: number, target: 'lead' | 'testing' = 'lead'): string {
+export function nudgeText(idle: readonly Idle[], thresholdS: number, target: 'lead' | 'testing' = 'lead', stalls: readonly Stall[] = []): string {
   return '[Automated nudge from the waiting-agents mod, not from the owner; it assigns nothing.] '
-    + `Team agents idle for ${Math.floor(thresholdS / 60)} minutes or more, not waiting on anyone: ${idle.map(i => i.name).join(', ')}. `
+    + (idle.length ? `Team agents idle for ${Math.floor(thresholdS / 60)} minutes or more, not waiting on anyone: ${idle.map(i => i.name).join(', ')}. ` : '')
+    + (stalls.length ? `Team agents stalled: ${stalls.map(s => `${s.name} (${stallWhy(s)})`).join(', ')}. ` : '')
     + `As ${TARGET_ROLE[target]}, check each one and keep the team active. If nothing needs doing, end your turn without writing anything.`
 }
 
