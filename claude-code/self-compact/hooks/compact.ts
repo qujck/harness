@@ -177,6 +177,12 @@ export function nudgeText(w: Window, script: string): string {
   ].join('\n')
 }
 
+// A session that answers once and ends, never nudged or compacted: a headless run, which Claude Code's
+// session file marks with the `sdk-cli` entrypoint.
+export function headless(file: { entrypoint?: string | null } | undefined): boolean {
+  return file?.entrypoint === 'sdk-cli'
+}
+
 // The prompt queued in the session once a compaction it asked for has happened, marked as the mod's
 // and not the owner's. A compaction is not a turn, so nothing would start one otherwise and the
 // session would sit at a prompt; this is what carries the agent on from its record. A request marked
