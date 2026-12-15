@@ -6,7 +6,8 @@ watches its own context; when it gets low it reaches a natural stopping point, s
 then asks to be compacted. Auto-compact at the window stays as the backstop.
 
 It loads in every session on the machine and acts only on the session it runs in. After every main-loop
-turn (a subagent's or fork's turns are passed through) it does one of two things:
+turn (a subagent's or fork's turns are passed through, and a headless `claude -p` run, whose session file has
+the `sdk-cli` entrypoint, is left alone: it answers once and ends) it does one of two things:
 
 - **A request is waiting.** `<state>/self-compact/<this session's id>.json` exists and is newer than the last
   one acted on (`<state>` is `$XDG_STATE_HOME`, else `$HOME/.local/state`). Its content is `{}` or

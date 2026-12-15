@@ -1,11 +1,12 @@
 import type { On } from 'claude-code'
 import { expect, mock, test } from 'claude-code/testing'
-import { COMPACTED_TEXT, compactedText, compactWindowOf, configPath, effectiveWindow, guard, hardAtOf, nudgeDue, parseCompactAfter, parseRequest, peopleFileOf, pronounsLine, remainingFraction, requestPath, rosterPathOf, softPoint } from './compact.ts'
+import { COMPACTED_TEXT, compactedText, compactWindowOf, configPath, effectiveWindow, guard, hardAtOf, headless, nudgeDue, parseCompactAfter, parseRequest, peopleFileOf, pronounsLine, remainingFraction, requestPath, rosterPathOf, softPoint } from './compact.ts'
 
 const v = (value: unknown) => ({ value }) as never
 const SID = 'sid-1'
 const HOME_PATH = `/home/me/.local/state/self-compact/${SID}.json`
 const CONFIG_PATH = '/home/me/.config/self-compact/compact-after.json'
+const SESSIONS = '/home/me/.claude/sessions'
 
 type World = {
   tokens: number
@@ -20,6 +21,8 @@ type World = {
   /** A roster file the session can read: its path and text. */
   roster?: { path: string; text: string }
   store: Record<string, unknown>
+  /** Claude Code's session files, by file name under SESSIONS. */
+  sessions?: Record<string, object>
   /** The session whose turn it is; SID unless a test says otherwise. */
   sid?: string
 }
@@ -52,6 +55,10 @@ function stage(on: On, w: World, seen: Seen, opts: Stage = {}) {
   })
   on('settings.read', () => v(w.settings ?? { autoCompactWindow: 250_000 }))
   on('fs.exists', ($, e) => v((e.path === path() && w.request !== undefined) || (e.path === CONFIG_PATH && w.config !== undefined) || (w.roster !== undefined && e.path === w.roster.path)))
+  on('fs.list', ($, e) => {
+    if (e.path !== SESSIONS) throw new Error(`ENOENT: ${e.path}`)
+    return v(Object.keys(w.sessions ?? {}).map(name => ({ name, kind: 'file', size: 1, mtimeMs: 0, isLink: false })))
+  })
   on('fs.stat', ($, e) => {
     if (e.path !== path() || !w.request) throw new Error(`ENOENT: ${e.path}`)
     return v({ kind: 'file', size: w.request.text.length, mtimeMs: w.request.mtimeMs, isLink: false })
@@ -59,6 +66,11 @@ function stage(on: On, w: World, seen: Seen, opts: Stage = {}) {
   on('fs.read', ($, e) => {
     if (e.path === CONFIG_PATH && w.config !== undefined) return v(w.config)
     if (w.roster && e.path === w.roster.path) return v(w.roster.text)
+    if (e.path.startsWith(`${SESSIONS}/`)) {
+      const file = w.sessions?.[e.path.slice(SESSIONS.length + 1)]
+      if (file === undefined) throw new Error(`ENOENT: ${e.path}`)
+      return v(JSON.stringify(file))
+    }
     if (e.path !== path() || !w.request) throw new Error(`ENOENT: ${e.path}`)
     return v(w.request.text)
   })
@@ -309,6 +321,21 @@ test("a subagent's turn is passed through untouched", async ($, on) => {
   stage(on, w, s)
   await turn($ as never, { agentId: 'a-1' })
   expect(s.sent).toEqual([]); expect(s.compacted).toEqual([])
+})
+
+test('a headless run is never nudged or compacted, even past the hard point with a request waiting', async ($, on) => {
+  const s = seen(); const w: World = { tokens: 240_000, store: {}, request: { text: '{}', mtimeMs: 5 }, sessions: { '4.json': { sessionId: SID, updatedAt: 1, entrypoint: 'sdk-cli' } } }
+  stage(on, w, s)
+  await turn($ as never)
+  expect(s.sent).toEqual([]); expect(s.compacted).toEqual([]); expect(s.status).toEqual([])
+})
+
+test('an interactive session past the soft point is still nudged (NEGATIVE CONTROL for the headless skip)', async ($, on) => {
+  const s = seen(); const w: World = { tokens: 240_000, store: {}, sessions: { '4.json': { sessionId: SID, updatedAt: 1, entrypoint: 'cli' }, '5.json': { sessionId: 'other', updatedAt: 9, entrypoint: 'sdk-cli' } } }
+  stage(on, w, s)
+  await turn($ as never)
+  expect(s.sent.length).toBe(1)
+  expect(headless(undefined)).toBe(false)
 })
 
 test('the request path is under $XDG_STATE_HOME when set, and is only ever this session\'s', async ($, on) => {

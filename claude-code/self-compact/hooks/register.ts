@@ -1,5 +1,5 @@
 import type { EngineInterface, Register } from 'claude-code'
-import { compactedText, compactWindowOf, configPath, guard, hardAtOf, nudgeDue, nudgeText, parseCompactAfter, parseRequest, peopleFileOf, pronounsLine, requestPath, rosterPathOf, softPoint, statusText, type Window } from './compact.ts'
+import { compactedText, compactWindowOf, headless, configPath, guard, hardAtOf, nudgeDue, nudgeText, parseCompactAfter, parseRequest, peopleFileOf, pronounsLine, requestPath, rosterPathOf, softPoint, statusText, type Window } from './compact.ts'
 
 // Store keys. One store serves every session on the machine, so each is kept under this session's id (`own`): the
 // token count at the last nudge (dropped once the count is under the soft point), the mtime of the last request file
@@ -24,6 +24,36 @@ async function envOf($: EngineInterface) {
 // compact the session that reads it.
 async function ownRequestPath($: EngineInterface): Promise<string> {
   return requestPath(await $.session.id(), await envOf($))
+}
+
+// Where Claude Code writes `<pid>.json` for every live session: under its config directory, which is
+// `$CLAUDE_CONFIG_DIR` when set and `~/.claude` otherwise.
+async function sessionsDir($: EngineInterface): Promise<string | undefined> {
+  const config = await $.env.get('CLAUDE_CONFIG_DIR')
+  if (config) return `${config}/sessions`
+  const home = await $.env.get('HOME')
+  return home ? `${home}/.claude/sessions` : undefined
+}
+
+type SessionFile = { sessionId?: string; entrypoint?: string | null; updatedAt?: number | null }
+
+// This session's own file: the newest session file carrying this session's id (an earlier process of the
+// same conversation leaves its file behind). Undefined when none carries it.
+async function ownFileOf($: EngineInterface): Promise<SessionFile | undefined> {
+  const dir = await sessionsDir($)
+  if (!dir) return undefined
+  const id = await $.session.id()
+  let best: SessionFile | undefined
+  for (const entry of await $.fs.list(dir).catch(() => [])) {
+    if (!/^\d+\.json$/.test(entry.name)) continue
+    const text = await $.fs.read(`${dir}/${entry.name}`).catch(() => undefined)
+    if (typeof text !== 'string') continue
+    let file: SessionFile
+    try { file = JSON.parse(text) } catch { continue }
+    if (file.sessionId !== id) continue
+    if (!best || (file.updatedAt ?? 0) > (best.updatedAt ?? 0)) best = file
+  }
+  return best
 }
 
 // COMPACT_AFTER for this agent: the config file is read every turn end (no restart to change it),
@@ -126,13 +156,15 @@ async function reportAndNudge($: EngineInterface): Promise<void> {
 }
 
 // After every main-loop turn (a subagent's or fork's turns are passed through untouched): act on a
-// request if one is waiting, else report and nudge if the window says so. Errors are logged, never
-// thrown into the turn.
+// request if one is waiting, else report and nudge if the window says so. A headless run (`claude -p`)
+// answers once and ends, so it is left alone: a nudge would arrive as its next prompt and be answered in
+// place of its task. Errors are logged, never thrown into the turn.
 export const register: Register = on => {
   on('turn.complete', async ($, e, next) => {
     const result = await next(e)
     if ((e as { agentId?: string }).agentId !== undefined) return result
     try {
+      if (headless(await ownFileOf($))) return result
       const path = await ownRequestPath($)
       if (!(await actOnRequest($, path))) await reportAndNudge($)
     } catch (err) {
