@@ -2034,10 +2034,12 @@ def type_into(name, text, images=()):
 
 # ── starting and stopping ─────────────────────────────────────────────────────
 TEAM_STOP = ("Wind down the team for shutdown: mark the team paused (as team/team-paused.sh reads it), and ask "
-             "everyone to stop at a clean point, bring their durable record up to date and then run "
-             "team/agent-stopped.sh, which closes their pane once that turn ends. Once every other agent has stopped, "
-             "tell me, then run team/agent-stopped.sh yourself, last.")
+             "every team agent to stop at a clean point, bring their durable record up to date and then run "
+             "team/agent-stopped.sh, which closes their pane once that turn ends. The page asks the assistant itself, "
+             "and tells you when every other agent has gone: then tell me, and run team/agent-stopped.sh yourself, last.")
 TEAM_START = "The team is back up: start the day."
+TEAM_STOPPED = ("[team page, not the owner] Every other agent has stopped and its pane has closed. Tell the owner the "
+                "team is down, then run team/agent-stopped.sh yourself.")
 AGENT_STOP = ("Finish what you're on at a clean point, bring your durable record up to date, and stop: "
               "the owner is stopping you from the team page, and your pane closes once you are idle.")
 _starting, _halting = set(), set()   # "team" or agent names being started; "team" or agent names being stopped
@@ -2317,13 +2319,17 @@ def stopped_at():
 def stop_pass():
     """One look at the stop file: closes the pane of each agent that has run team/agent-stopped.sh since its session
     began, once its turn has ended, however the stop was asked for. The agent leading the team is closed only once no
-    other team agent is running, so it stops last. Those off the team (team_roster) are never closed here."""
-    stopped, live, people = stopped_at(), live_sessions(), [r["name"] for r in team_roster()]
+    other team agent is running, so it stops last; an assistant (off the team, team_roster) is closed like any other
+    agent but holds no one up. During a team stop, once every other team agent has gone, the lead is told so in its
+    pane, once per stop, since nothing else wakes it."""
+    stopped, live = stopped_at(), live_sessions()
+    everyone, people = {r["name"] for r in roster()}, [r["name"] for r in team_roster()]
     team = [n for n in live if n in people]
     lead = lead_name(set(live))
-    for n in list(team):
-        rec = live[n]
-        if n not in stopped or stopped[n] * 1000 < (rec.get("startedAt") or 0) or rec.get("status") != "idle":
+    def has_stopped(n):
+        return n in stopped and stopped[n] * 1000 >= (live[n].get("startedAt") or 0)
+    for n in [n for n in live if n in everyone]:
+        if not has_stopped(n) or live[n].get("status") != "idle":
             continue
         if n == lead and any(o != n for o in team):
             continue
@@ -2331,10 +2337,15 @@ def stop_pass():
         if where:
             subprocess.run(["tmux", "kill-pane", "-t", where["pane"]])
             compact_later([n])
-        team.remove(n)
+        if n in team:
+            team.remove(n)
         _halting.discard(n)
         with _lock:
             _state["at"] = 0
+    if ("team" in _halting and lead in live and not [o for o in team if o != lead] and not has_stopped(lead)
+            and _team_stop.get("told") != _team_stop["at"]):
+        _team_stop["told"] = _team_stop["at"]
+        type_into(lead, TEAM_STOPPED)
     if "team" in _halting and (not team or time.time() - _team_stop["at"] > 1800):
         _halting.difference_update(["team", *people])
 
@@ -3428,7 +3439,7 @@ SUBMIT_ROW = re.compile(r"^\s*(?:❯\s*)?Submit$")   # the unnumbered row that e
 PREVIEW = re.compile(r"\s{2,}[┌│└].*$")   # a question with previews draws the cursor's option's preview to the right of the options
 CHAT_ROW = re.compile(r"^\s*(?:❯\s*)?Chat about this$")   # a preview question's unnumbered last choice, below a rule of its own
 CHECKBOX = re.compile(r"^\[[ ✔]\]\s?")   # a multi-select option's tick box
-CONTINUE = "Press Enter to continue"   # a screen that only waits for Enter, such as the one /login ends on
+CONTINUE = "press enter to continue"   # a screen that only waits for Enter, such as the one /login ends on, in either case
 WAIT_RULE = re.compile(r"^\s*[▔─━]{10,}\s*$")   # the rule drawn above such a screen
 DIM = re.compile(r"\x1b\[2m.*?\x1b\[(?:0|22)?m")   # a dim run: an empty field's placeholder
 ESCAPES = re.compile(r"\x1b\[[0-9;:?]*[A-Za-z]")
@@ -3489,7 +3500,7 @@ def screen_ask(pane):
     lines = [l.rstrip() for l in run("tmux", "capture-pane", "-p", "-t", pane).splitlines()]
     foot = foot_of(lines)
     last = next((i for i in range(len(lines) - 1, -1, -1) if lines[i].strip()), None)
-    if foot is None and last is not None and CONTINUE in lines[last]:
+    if foot is None and last is not None and CONTINUE in lines[last].lower():
         # it has no Esc footer and no options of its own, so a numbered list above it is the conversation's
         top = next((i + 1 for i in range(last - 1, max(-1, last - 40), -1) if WAIT_RULE.match(lines[i])), max(0, last - 8))
         text = "\n".join(l.strip() for l in lines[top:last + 1]).strip()
@@ -3517,7 +3528,7 @@ def screen_ask(pane):
     above = range(first - 1, max(-1, first - 400), -1)
     start = next((i + 1 for i in above if TOP_RULE.match(lines[i])),
                  next((i + 1 for i in above if SEPARATOR.match(lines[i])), max(0, first - 12)))
-    end = len(lines) if foot is None else foot + 1 + (foot + 1 < len(lines) and "Esc to cancel" not in lines[foot])
+    end = len(lines) if foot is None else foot + 1 + (foot + 1 < len(lines) and ESC_FOOT not in lines[foot].lower())
     if foot is not None and end < len(lines) and len(unwrapped(lines[end - 1:end + 1], width)) == 1:
         end += 1   # the footer's own last words, wrapped
     block = ["" if SEPARATOR.match(l) else l for l in unwrapped(lines[start:end], width) if l.strip() and not MORE_LINES.match(l)]
@@ -3528,7 +3539,7 @@ def screen_ask(pane):
     if not text:
         return None
     # a field under the cursor shows what is written in it, not its placeholder, and the footer then offers an editor
-    editing = "ctrl+g to edit" in " ".join(l.strip() for l in lines[(foot if foot is not None else end - 1):end])
+    editing = "ctrl+g to edit" in " ".join(l.strip().lower() for l in lines[(foot if foot is not None else end - 1):end])
     options, rows = [], [boxed.sub("", l) for l in lines[first:end]]
     preview = any(PREVIEW.search(l) for l in rows)
     for i, l in enumerate(rows):
@@ -3549,14 +3560,15 @@ def screen_ask(pane):
 
 def foot_of(lines):
     """The row of the open prompt's footer ("Enter to select · … · Esc to cancel"), the last on screen; None when there
-    is none. A narrow pane wraps it, "Esc to" ending one row and "cancel" starting the next, and that footer hid the
+    is none. Claude Code has written it in either case ("Esc to cancel", "esc to cancel"). A narrow pane wraps it, "Esc to" ending one row and "cancel" starting the next, and that footer hid the
     question on the owner's phone (Blair's 9-row, 42-column pane, 2026-11-19); the row it starts on is the footer."""
     for i in range(len(lines) - 1, -1, -1):
-        if "Esc to cancel" in lines[i] or (i + 1 < len(lines) and "Esc to cancel" in lines[i].rstrip() + " " + lines[i + 1].strip()):
+        if ESC_FOOT in lines[i].lower() or (i + 1 < len(lines) and ESC_FOOT in (lines[i].rstrip() + " " + lines[i + 1].strip()).lower()):
             return i
     return None
 
 
+ESC_FOOT = "esc to cancel"   # the open prompt's footer, matched in lower case
 MORE_LINES = re.compile(r"^\s*↑ \d+ more lines?$")   # a prompt taller than the pane: its top is above the screen
 UNWRAP_OPENS = re.compile(r"^\s*(❯|\d+\.\s|│|⚠|↑|↓|[─━╌┄-]{3})")   # a row that starts its own line
 UNWRAP_ROW = re.compile(r"^\s*(❯|\d+\.\s|│|[─━╌┄-]{3})")   # a row nothing joins on to
@@ -6637,7 +6649,8 @@ class Handler(BaseHTTPRequestHandler):
     def team(self, what):
         """Starts the team (team/team-start.sh for those in the stop file, else the whole team, then the lead is told
         to start the day once it is up), or asks the lead to wind it down, as the owner asks before a shutdown: the lead
-        marks the team paused and stops everyone, each agent running team/agent-stopped.sh, which stop_pass acts on.
+        marks the team paused and stops everyone, each agent running team/agent-stopped.sh, which stop_pass acts on. A
+        running assistant, which the lead does not stop, is asked by the page itself.
         The stop file starts empty, so it ends up holding exactly who stopped; who was running is kept beside it, and
         the next start brings back both. A stop pressed again before that start adds to both instead."""
         # the stop asks whoever leads now; the start brings the delivery lead up and tells them to start the day
@@ -6658,6 +6671,9 @@ class Handler(BaseHTTPRequestHandler):
                     f.write("".join(n + "\n" for n in [*running, *sorted((was or set()) - set(running))]))
                 _halting.update(["team", *running])
                 _team_stop["at"] = time.time()
+                for r in roster():
+                    if role_of(r["role"])[0] == "pa" and r["name"] != lead and r["name"] in live_sessions():
+                        type_into(r["name"], AGENT_STOP)
             return self.send(200 if ok else 500, json.dumps({"asked": lead}).encode(), "application/json")
         if not os.path.isfile(TEAM_START_SH):
             return self.send(500, f"{TEAM_START_SH} is not there\n".encode(), "text/plain")
@@ -19656,9 +19672,13 @@ backlog) echo '{"counts":{"selected":3}}'; case "$*" in *--status*) for i in 3 2
         t("  and waits on the team coming up, not on an assistant", ["Ada" in ran, "Max" in ran], [True, False])
         with open(TEAM_UP, "w") as f:
             f.write("Old\t1\n")
-        g.update(live_sessions=lambda: {"Lea": {"status": "idle"}, "Max": {"status": "idle"}})
+        typed = []
+        g.update(live_sessions=lambda: {"Lea": {"status": "idle"}, "Max": {"status": "idle"}},
+                 type_into=lambda name, text, images=(): typed.append((name, text)) or True)
         code("/api/team/stop", "POST", {"X-Team-Say": "1"}, b"")
-        t("a team stop empties the stop file", (os.path.exists(TEAM_UP), stopped_at()), (True, {}))
+        t("a team stop asks the lead to wind down, and the running assistant itself to stop", typed,
+          [("Lea", TEAM_STOP), ("Max", AGENT_STOP)])
+        t("  and empties the stop file", (os.path.exists(TEAM_UP), stopped_at()), (True, {}))
         t("  and keeps who was running, so a start after a reboot brings back those that had not yet stopped",
           (names_in(TEAM_WAS_UP), team_up()), ({"Lea"}, ["Lea"]))
         t("  and shows the team and its running agents stopping, and no assistant", [n in _halting for n in ("team", "Lea", "Max")], [True, True, False])
@@ -19669,26 +19689,48 @@ backlog) echo '{"counts":{"selected":3}}'; case "$*" in *--status*) for i in 3 2
         subprocess.run = lambda cmd, **k: gone.append(cmd[-1])
         try:
             with open(TEAM_UP, "w") as f:
-                f.write("Lea\t2000\nMax\t2000\nAda\t500\n")
+                f.write("Lea\t2000\nAda\t500\n")
             stop_pass()
-            t("an agent stopped before its session began is not closed, nor the lead before it, nor an assistant", gone, [])
+            t("an agent stopped before its session began is not closed, nor the lead before it, nor a running assistant", gone, [])
             with open(TEAM_UP, "a") as f:
-                f.write("Ada\t2000\n")
+                f.write("Ada\t2000\nMax\t2000\n")
             live["Ada"]["status"] = "busy"
             stop_pass()
-            t("  nor one whose turn has not ended", gone, [])
+            t("  nor one whose turn has not ended, but an assistant that has stopped closes, holding no one up", gone, ["%Max"])
             live["Ada"]["status"] = "idle"
             stop_pass()
-            t("  but once it has, its pane closes", gone, ["%Ada"])
+            t("  and once the turn has ended, its pane closes", gone, ["%Max", "%Ada"])
+            t("  and a lead that has stopped already is not told the others have gone", typed[2:], [])
             stop_pass()
-            t("  then the lead's, last", gone, ["%Ada", "%Lea"])
+            t("  then the lead's, last", gone, ["%Max", "%Ada", "%Lea"])
             t("  and the team is no longer stopping", [n in _halting for n in ("team", "Lea")], [False, False])
-            t("  and the closed agents compact on their next start", sorted(os.listdir(COMPACT_ON_START)), ["Ada", "Lea"])
+            t("  and the closed agents compact on their next start", sorted(os.listdir(COMPACT_ON_START)), ["Ada", "Lea", "Max"])
             t("the next start brings back those who stopped, and the lead", team_up(), ["Lea", "Ada"])
+            # the lead told, in its pane, once every other team agent has gone
+            open(TEAM_UP, "w").close()
+            gone[:], typed[:] = [], []
+            live = {"Lea": {"status": "idle", "startedAt": 0}, "Ada": {"status": "busy", "startedAt": 0},
+                    "Max": {"status": "busy", "startedAt": 0}}
+            _halting.update(["team"]); _team_stop.update(at=time.time(), told=None)
+            stop_pass()
+            t("during a team stop the lead is not told while a team agent is still up", typed, [])
+            with open(TEAM_UP, "w") as f:
+                f.write("Ada\t5\n")
+            live["Ada"]["status"] = "idle"
+            stop_pass()
+            t("  but once the last has gone it is, in its pane, while an assistant runs on", (gone, typed), (["%Ada"], [("Lea", TEAM_STOPPED)]))
+            stop_pass()
+            t("  once only", len(typed), 1)
+            _team_stop["at"] = time.time() + 1
+            stop_pass()
+            t("  and again for a new Stop", len(typed), 2)
+            _halting.clear(); _team_stop["at"] = time.time() + 2
+            stop_pass()
+            t("  never outside a team stop", len(typed), 2)
         finally:
             subprocess.run = run
-        os.remove(TEAM_UP); os.remove(TEAM_WAS_UP); [os.remove(os.path.join(COMPACT_ON_START, n)) for n in ("Ada", "Lea")]
-        _team_stop["at"] = 0
+        os.remove(TEAM_UP); os.remove(TEAM_WAS_UP); [os.remove(os.path.join(COMPACT_ON_START, n)) for n in ("Ada", "Lea", "Max")]
+        _team_stop.update(at=0, told=None)
         g.update(keep)
         t("a developer is not started from the page", code("/api/agent/Ada/start", "POST", {"X-Team-Say": "1"}, b"")[0], 409)
         os.remove(T + "/started")
