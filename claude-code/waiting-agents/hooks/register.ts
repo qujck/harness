@@ -1,5 +1,5 @@
 import type { EngineInterface, Register } from 'claude-code'
-import { type ContextRow, DEFAULT_THRESHOLD_S, type DayTrip, dayTripText, dayVerdict, MAX_NUDGES, NUDGE_ROLES, TARGET_ROLE, decide, describe, envFileValue, freshRows, idleAgents, type NudgeState, nudgeText, parseTarget, selfNudgeText, spellOf, statePaths, ticketsOf } from './nudge.ts'
+import { type ContextRow, DEFAULT_THRESHOLD_S, type DayTrip, dayTripText, dayVerdict, MAX_NUDGES, NO_PROGRESS_S, NUDGE_ROLES, TARGET_ROLE, decide, decideBy, envFileValue, freshRows, headMovedMs, idleAgents, listed, mainCheckoutOf, type NudgeState, nudgeText, parsePs, parseTarget, quietStalls, selfNudgeText, shellStalls, spellOf, stallOf, statePaths, ticketsOf, toolShells } from './nudge.ts'
 import { dueNotices, kindOf, parseQueue, reminder } from './review.ts'
 import { authorEmailOf, current, dueWaiting, forget, leadWaitingLine, parseLeadWaiting, parseRoster, peopleFileOf, procStartOf, type Roster, type SessionFile } from './watch.ts'
 
@@ -177,7 +177,7 @@ async function poll($: EngineInterface, told: Set<string>, nudger: Nudger): Prom
   const now = await $.clock.now()
   if (now < nudger.nextAt) return
   nudger.nextAt = now + NUDGE_EVERY_MS
-  nudger.problem = await nudge($, roster, isFree, now, where, isLead ? 'lead' : 'testing', nudger)
+  nudger.problem = await nudge($, roster, isFree, now, where, isLead ? 'lead' : 'testing', nudger, agents)
   if (nudger.sentAt !== now && !nudger.problem && nudger.teamActive === false) await selfNudge($, mine, now, where, isLead ? 'lead' : 'testing', nudger)
 }
 
@@ -311,8 +311,8 @@ async function logVerdict($: EngineInterface, path: string, nowMs: number, text:
 }
 
 // The nudger: tells the delivery lead (or the head of testing, per the switch), as a queued prompt of its own, which team agents have been idle
-// for the threshold or more. A queued prompt never touches the prompt box, so nothing the owner is
-// typing in this session is disturbed. Idleness comes from the rows the context publisher writes
+// for the threshold or more and which have stalled (shellStalls, quietStalls), in one message per look. A queued
+// prompt never touches the prompt box, so nothing the owner is typing in this session is disturbed. Idleness comes from the rows the context publisher writes
 // (docs/context-publisher.md); where they live, and the threshold, come from the environment or
 // harness.env as the harness scripts read them (`paths`, resolved once per poll).
 //
@@ -322,7 +322,7 @@ async function thresholdOf($: EngineInterface, paths: Where): Promise<number> {
   return Number((await $.env.get('LEAD_NUDGE_THRESHOLD_S')) || envFileValue(paths.envFile, 'LEAD_NUDGE_THRESHOLD_S')) || DEFAULT_THRESHOLD_S
 }
 
-async function nudge($: EngineInterface, roster: Roster, isFree: boolean, now: number, paths: Where, target: 'lead' | 'testing', nudger: Nudger): Promise<string | undefined> {
+async function nudge($: EngineInterface, roster: Roster, isFree: boolean, now: number, paths: Where, target: 'lead' | 'testing', nudger: Nudger, agents: ReadonlyMap<string, SessionFile>): Promise<string | undefined> {
   const thresholdS = await thresholdOf($, paths)
   const entries = await $.fs.list(paths.contextDir).catch(() => undefined)
   if (entries === undefined) {
@@ -339,33 +339,68 @@ async function nudge($: EngineInterface, roster: Roster, isFree: boolean, now: n
   // Only the roles the nudger reports: the head of testing and the assistants are never nudged.
   const team = new Map([...roster.roleOf].filter(([, role]) => NUDGE_ROLES.includes(role)))
   const fresh = freshRows(rows, now)
-  // The ticket store is asked only when someone has been idle long enough.
+  const pids = new Map([...agents].map(([name, f]) => [name, f.pid]))
+  const shellMap = await shellsOf($)
+  const shells = shellStalls(team, fresh, pids, shellMap)
+  const progress = await progressOf($, team, agents, fresh)
+  const quiet = [...progress.values()].some(at => now - at >= NO_PROGRESS_S * 1000)
+  // The ticket store is asked only when someone has been idle long enough, or may have stalled.
   const anyIdle = idleAgents(team, fresh, thresholdS)
-  const tickets = anyIdle.length ? await heldTickets($, paths) : new Map<string, string | null>()
+  const asked = anyIdle.length || shells.length || quiet
+  const tickets = asked ? await heldTickets($, paths) : new Map<string, string | null>()
   const idle = tickets ? idleAgents(team, fresh, thresholdS, tickets) : anyIdle
+  // A quiet stall needs a ticket that waits on the agent, so an unread store reports none.
+  const stalls = tickets ? [...shellStalls(team, fresh, pids, shellMap, tickets), ...quietStalls(team, tickets, progress, now)] : shells
   // A team agent at work will message the lead, so the lead's own idleness counts only while none is.
   nudger.teamActive = [...team.keys()].some(name => { const a = fresh.get(name)?.activity; return !!a && a !== 'idle' })
   if (nudger.teamActive) nudger.self = undefined
   const unread = tickets ? '' : ' (ticket store unread: every idle agent counts)'
-  if (idle.length === 0) {
+  if (idle.length === 0 && stalls.length === 0) {
     if ((await $.store.get(NUDGE_STATE)) !== undefined) await $.store.delete(NUDGE_STATE)
     await logVerdict($, paths.log, now, `hold: no team agent idle for ${thresholdS}s or more and not waiting on anyone`)
     return
   }
-  if (!isFree) { await logVerdict($, paths.log, now, `hold: ${TARGET_ROLE[target]} is mid-turn; idle: ${describe(idle)}${unread}`); return }
+  if (!isFree) { await logVerdict($, paths.log, now, `hold: ${TARGET_ROLE[target]} is mid-turn; ${listed(idle, stalls)}${unread}`); return }
   const prev = (await $.store.get(NUDGE_STATE)) as NudgeState | undefined
-  const { fresh: news, told } = decide(idle, prev, target)
-  if (news.length === 0) {
-    await $.store.set(NUDGE_STATE, { told } satisfies NudgeState)
-    await logVerdict($, paths.log, now, `hold: already nudged about each; idle: ${describe(idle)}${unread}`)
+  const idleSpells = decide(idle, prev, target)
+  const stallSpells = decideBy(stalls, prev, s => stallOf(s, target))
+  if (idleSpells.fresh.length === 0 && stallSpells.fresh.length === 0) {
+    await $.store.set(NUDGE_STATE, { told: [...idleSpells.told, ...stallSpells.told] } satisfies NudgeState)
+    await logVerdict($, paths.log, now, `hold: already nudged about each; ${listed(idle, stalls)}${unread}`)
     return
   }
-  await $.prompt.submit({ text: nudgeText(news, thresholdS, target) })
+  await $.prompt.submit({ text: nudgeText(idleSpells.fresh, thresholdS, target, stallSpells.fresh) })
   nudger.sentAt = now
-  await $.store.set(NUDGE_STATE, { told: idle.map(i => spellOf(i, target)) } satisfies NudgeState)
+  await $.store.set(NUDGE_STATE, { told: [...idle.map(i => spellOf(i, target)), ...stalls.map(s => stallOf(s, target))] } satisfies NudgeState)
   const to = target === 'lead' ? '' : ` to the ${TARGET_ROLE[target]}`
-  await logVerdict($, paths.log, now, `sent nudge${to}; idle: ${describe(news)}${unread}`)
+  await logVerdict($, paths.log, now, `sent nudge${to}; ${listed(idleSpells.fresh, stallSpells.fresh)}${unread}`)
   return
+}
+
+// The tool shells still running under each live session's claude process (toolShells), from one `ps`; none when it
+// cannot run.
+async function shellsOf($: EngineInterface): Promise<Map<number, { pid: number; elapsedS: number }>> {
+  const r = await $.process.run(['ps', '-eww', '-o', 'pid=,ppid=,etime=,args=']).catch(() => undefined)
+  return toolShells(r?.exitCode === 0 ? parsePs(r.stdout) : [])
+}
+
+// When each team agent with a live session last made progress: when the HEAD of the worktree its context row names
+// last moved (headMovedMs), only for a linked worktree, which AGENTS.md rule 0 makes the agent's own; a main
+// checkout's HEAD is moved by whoever works there. An agent with no such worktree, or no readable reflog, is left out.
+async function progressOf(
+  $: EngineInterface, team: ReadonlyMap<string, string>, agents: ReadonlyMap<string, SessionFile>, rows: ReadonlyMap<string, ContextRow>,
+): Promise<Map<string, number>> {
+  const progress = new Map<string, number>()
+  for (const name of team.keys()) {
+    const cwd = rows.get(name)?.cwd
+    if (!agents.has(name) || !cwd) continue
+    const gitFile = await $.fs.read(`${cwd}/.git`).catch(() => undefined)
+    if (typeof gitFile !== 'string' || !mainCheckoutOf(gitFile)) continue
+    const r = await $.process.run(['git', '-C', cwd, 'reflog', '-1', '--date=unix', '--format=%gd']).catch(() => undefined)
+    const at = r?.exitCode === 0 ? headMovedMs(r.stdout) : undefined
+    if (at !== undefined) progress.set(name, at)
+  }
+  return progress
 }
 
 // What each agent holds (ticketsOf), read from the ticket store (`ledger-db.sh agent-tickets`, two levels above this
@@ -381,8 +416,8 @@ async function heldTickets($: EngineInterface, paths: Where): Promise<Map<string
 
 // Loaded into every session, it acts only in the one the roster names as the
 // delivery lead (and in the head of testing's while the switch says `testing`),
-// polling ~/.claude/sessions every ten seconds and looking for idle team
-// agents every five minutes.
+// polling ~/.claude/sessions every ten seconds and looking for idle and
+// stalled team agents every five minutes.
 export const register: Register = on => {
   const told = new Set<string>()
   const nudger: Nudger = { nextAt: 0, reviewAt: 0, remindedAt: 0 }

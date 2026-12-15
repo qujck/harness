@@ -1,6 +1,6 @@
 import type { On } from 'claude-code'
 import { expect, mock, test } from 'claude-code/testing'
-import { decide, envFileValue, freshRows, idleAgents, mainCheckoutOf, nudgeText, parseTarget, roleWords, spellOf, statePaths, ticketsOf } from './nudge.ts'
+import { decide, decideBy, describeStalls, elapsedOf, envFileValue, freshRows, headMovedMs, idleAgents, isToolShell, mainCheckoutOf, nudgeText, parsePs, parseTarget, quietStalls, roleWords, shellStalls, span, spellOf, stallOf, statePaths, ticketsOf, toolShells } from './nudge.ts'
 import { parseRoster, peopleFileOf } from './watch.ts'
 
 const ROSTER = JSON.stringify({
@@ -23,8 +23,9 @@ const T0 = Date.parse('2026-10-16T12:00:00Z')
 const v = (value: unknown) => ({ value }) as never
 const stat = (start: string) => `1 (claude) S ${'0 '.repeat(18)}${start} 0 0`
 
-// Each agent's activity and how long it has been idle at T0; its row is always freshly published.
-type Agent = { activity: string; idleAtT0: number }
+// Each agent's activity and how long it has been idle at T0; its row is always freshly published. `pid` gives it a live
+// session of its own; `headAt` puts its row's cwd in a linked worktree whose HEAD last moved then.
+type Agent = { activity: string; idleAtT0: number; pid?: number; headAt?: number }
 type World = {
   leadSid: string
   leadStatus: string
@@ -58,6 +59,8 @@ type World = {
   wrote?: string[]
   /** What `ledger-db.sh agent-tickets` prints; null is a ledger that cannot be read. Dev and Tam hold one each unless said. */
   tickets?: string | null
+  /** What `ps` prints; nothing unless said. */
+  ps?: string
 }
 
 function stage(on: On, w: World, clock: { now: () => number }, sent: string[], log: string[]) {
@@ -71,7 +74,10 @@ function stage(on: On, w: World, clock: { now: () => number }, sent: string[], l
   on('ui.log', () => v(undefined))
   on('ui.status', ($, e) => { w.status?.push(e.text ?? ''); return v(undefined) })
   on('fs.list', ($, e) => {
-    if (e.path === '/home/me/.claude/sessions') return v([{ name: '1.json', kind: 'file', size: 1, mtimeMs: 0, isLink: false }])
+    if (e.path === '/home/me/.claude/sessions') {
+      const pids = [1, ...Object.values(w.agents).flatMap(a => a.pid === undefined ? [] : [a.pid])]
+      return v(pids.map(pid => ({ name: `${pid}.json`, kind: 'file', size: 1, mtimeMs: 0, isLink: false })))
+    }
     if (e.path === context && !w.contextMissing) return v(Object.keys(w.agents).map(a => ({ name: `${a}.json`, kind: 'file', size: 1, mtimeMs: 0, isLink: false })))
     throw new Error(`ENOENT: ${e.path}`)
   })
@@ -85,11 +91,18 @@ function stage(on: On, w: World, clock: { now: () => number }, sent: string[], l
       return v(JSON.stringify({ pid: 1, procStart: '100', sessionId: 'lead-sid', name: w.me ?? 'Lead', status: w.leadStatus, updatedAt: 5,
         statusUpdatedAt: w.leadStatusAt, waitingFor: w.leadWaitingFor, tmux: 'acme-lead:@1.%1' }))
     }
+    const other = Object.entries(w.agents).find(([, a]) => a.pid !== undefined && (e.path === `/proc/${a.pid}/stat` || e.path === `/home/me/.claude/sessions/${a.pid}.json`))
+    if (other) {
+      const [name, a] = other
+      return v(e.path.startsWith('/proc/') ? stat('100') : JSON.stringify({ pid: a.pid, procStart: '100', sessionId: `${name}-sid`, name, status: a.activity, updatedAt: 5 }))
+    }
+    const owner = Object.keys(w.agents).find(n => e.path === `/home/me/dev/acme-${n}/.git`)
+    if (owner && w.agents[owner]!.headAt !== undefined) return v(`gitdir: /home/me/dev/acme/.git/worktrees/acme-${owner}\n`)
     if (e.path.startsWith(`${context}/`)) {
       const agent = e.path.slice(context.length + 1, -5)
       const a = w.agents[agent]!
       const idle = a.activity === 'idle' ? a.idleAtT0 + (clock.now() - T0) / 1000 : null
-      return v(JSON.stringify({ agent, ts: new Date(clock.now() - 5_000).toISOString(), activity: a.activity, idle_s: idle }))
+      return v(JSON.stringify({ agent, ts: new Date(clock.now() - 5_000).toISOString(), activity: a.activity, idle_s: idle, cwd: `/home/me/dev/acme-${agent}` }))
     }
     if (e.path === logPath) return v(log.join(''))
     if (e.path === TARGET && w.target !== undefined) return v(w.target)
@@ -100,6 +113,11 @@ function stage(on: On, w: World, clock: { now: () => number }, sent: string[], l
     if (e.argv.at(-1) === 'agent-tickets') {
       if (w.tickets === null) return v({ exitCode: 3, stdout: '', stderr: 'ledger-db: cannot tell who you are' })
       return v({ exitCode: 0, stdout: w.tickets ?? 'Dev|t-1|in_progress|\nTam|t-2|in_progress|\n', stderr: '' })
+    }
+    if (e.argv[0] === 'ps') return v({ exitCode: 0, stdout: w.ps ?? '', stderr: '' })
+    if (e.argv[0] === 'git') {
+      const at = Object.entries(w.agents).find(([n]) => e.argv[2] === `/home/me/dev/acme-${n}`)?.[1].headAt
+      return v(at === undefined ? { exitCode: 128, stdout: '', stderr: 'fatal' } : { exitCode: 0, stdout: `HEAD@{${Math.floor(at / 1000)}}\n`, stderr: '' })
     }
     w.ran?.push([...e.argv])
     return v({ exitCode: w.day ? 0 : 3, stdout: `${w.day?.status ?? 'day  none: no day open'}\n`, stderr: '' })
@@ -354,6 +372,119 @@ test('roster roles, settings, row freshness and the bound, unit by unit', async 
   const idleRows = new Map([...team.keys()].map(n => [n, { activity: 'idle', idle_s: 999 }]))
   expect(idleAgents(team, idleRows, 900, held).map(i => `${i.name} ${i.ticket}`)).toEqual(['Dev t-1', 'Ash t-5', 'Wren no ticket'])
   expect(idleAgents(team, idleRows, 900).map(i => i.ticket)).toEqual(['?', '?', '?', '?'])
+})
+
+const TOOL_SHELL = "/bin/bash -c source /home/me/.claude/shell-snapshots/snapshot-bash-1797-abc.sh 2>/dev/null || true && eval 'sleep 9999'"
+
+test('an agent idle 30 minutes with a tool shell still running is reported as stalled, once per shell', async ($, on) => {
+  const clock = mock.clock(on, { now: T0 })
+  mock.store(on)
+  const sent: string[] = []
+  const log: string[] = []
+  const w = world()
+  w.agents.Dev = { activity: 'idle', idleAtT0: 2100, pid: 42 }
+  w.ps = `  500    42 01:32:00 ${TOOL_SHELL}\n  501    42    00:05 /usr/bin/node server.js\n`
+  stage(on, w, clock, sent, log)
+  await $.session.start(START)
+
+  await clock.advance(10_000)
+  expect(sent).toEqual(['[Automated nudge from the waiting-agents mod, not from the owner; it assigns nothing.] '
+    + 'Team agents idle for 15 minutes or more, not waiting on anyone: Dev. Team agents stalled: Dev (idle 35m with a background shell running 1h32m). '
+    + 'As delivery lead, check each one and keep the team active. If nothing needs doing, end your turn without writing anything.'])
+  expect(verdicts(log)).toEqual(['sent nudge; idle: Dev, developer (t-1) idle 35m; stalled: Dev, developer (t-1) idle 35m with a background shell running 1h32m'])
+
+  await clock.advance(300_000)
+  expect(sent.length).toBe(1)
+  expect(verdicts(log).at(-1)).toContain('hold: already nudged about each; idle: Dev')
+
+  // Another shell is another stall.
+  w.ps = `  600    42 00:40:00 ${TOOL_SHELL}\n`
+  await clock.advance(300_000)
+  expect(sent.length).toBe(2)
+  expect(sent[1]).toContain('Team agents stalled: Dev (idle 45m with a background shell running 40m).')
+  expect(sent[1]).not.toContain('not waiting on anyone')
+})
+
+test('an agent on an in-progress ticket whose worktree HEAD has not moved for an hour is reported, busy or not', async ($, on) => {
+  const clock = mock.clock(on, { now: T0 })
+  mock.store(on)
+  const sent: string[] = []
+  const log: string[] = []
+  const w = world()
+  w.agents.Dev = { activity: 'working', idleAtT0: 0, pid: 42, headAt: T0 - 600_000 }
+  w.agents.Tam = { activity: 'working', idleAtT0: 0, pid: 43, headAt: T0 - 7_200_000 }
+  stage(on, w, clock, sent, log)
+  await $.session.start(START)
+
+  await clock.advance(10_000)
+  expect(sent.length).toBe(1)
+  expect(sent[0]).toContain('Team agents stalled: Tam (no commit for 2h00m). ')
+  expect(verdicts(log)).toEqual(['sent nudge; stalled: Tam, tester (t-2) no commit for 2h00m'])
+
+  // A commit is progress: the stall ends, and nothing is said of it.
+  w.agents.Tam.headAt = T0 + 200_000
+  await clock.advance(300_000)
+  expect(sent.length).toBe(1)
+  expect(verdicts(log).at(-1)).toBe('hold: no team agent idle for 900s or more and not waiting on anyone')
+})
+
+test('no quiet stall without a worktree of its own, a live session, or an in-progress ticket the store can show', async ($, on) => {
+  const clock = mock.clock(on, { now: T0 })
+  mock.store(on)
+  const sent: string[] = []
+  const log: string[] = []
+  const w = world()
+  w.agents.Dev = { activity: 'working', idleAtT0: 0, pid: 42 }
+  w.agents.Tam = { activity: 'working', idleAtT0: 0, headAt: T0 - 7_200_000 }
+  stage(on, w, clock, sent, log)
+  await $.session.start(START)
+  await clock.advance(10_000)
+  expect(sent).toEqual([])
+
+  w.agents.Tam = { activity: 'working', idleAtT0: 0, pid: 43, headAt: T0 - 7_200_000 }
+  w.tickets = 'Tam|t-2|parked|blocked_on_owner\n'
+  await clock.advance(300_000)
+  w.tickets = null
+  await clock.advance(300_000)
+  expect(sent).toEqual([])
+})
+
+test('the stall alarm, unit by unit', () => {
+  expect(elapsedOf('05:07')).toBe(307)
+  expect(elapsedOf('1:02:03')).toBe(3723)
+  expect(elapsedOf('2-01:00:00')).toBe(2 * 86400 + 3600)
+  expect(Number.isNaN(elapsedOf('ELAPSED'))).toBe(true)
+
+  expect(isToolShell(TOOL_SHELL)).toBe(true)
+  expect(isToolShell('/bin/zsh -c source /Users/me/.claude/shell-snapshots/snapshot-zsh-1-x.sh && make')).toBe(true)
+  expect(isToolShell('/bin/bash ./run-tests.sh')).toBe(false)
+  const procs = parsePs(`  PID  PPID ELAPSED ARGS\n  500    42 01:32:00 ${TOOL_SHELL}\n  501    42    10:00 ${TOOL_SHELL}\n  502    43    00:05 /usr/bin/node x\n`)
+  expect(procs.map(p => p.pid)).toEqual([500, 501, 502])
+  expect([...toolShells(procs)]).toEqual([[42, { pid: 500, elapsedS: 5520 }]])
+
+  const team = new Map([['Dev', 'developer'], ['Tam', 'tester'], ['Ash', 'developer']])
+  const rows = new Map([['Dev', { activity: 'idle', idle_s: 1800 }], ['Tam', { activity: 'idle', idle_s: 1799 }], ['Ash', { activity: 'working' }]])
+  const pids = new Map([['Dev', 42], ['Tam', 43], ['Ash', 44]])
+  const shells = new Map([[42, { pid: 500, elapsedS: 5520 }], [43, { pid: 501, elapsedS: 60 }], [44, { pid: 502, elapsedS: 60 }]])
+  expect(shellStalls(team, rows, pids, shells).map(x => `${x.name} ${x.ticket}`)).toEqual(['Dev ?'])
+  expect(shellStalls(team, rows, pids, shells, new Map()).map(x => x.ticket)).toEqual(['no ticket'])
+
+  const held = new Map<string, string | null>([['Dev', 't-1'], ['Tam', null], ['Ash', 't-5']])
+  const progress = new Map([['Dev', T0 - 3_600_000], ['Tam', T0 - 9_000_000], ['Ash', T0 - 3_599_000]])
+  const quiet = quietStalls(team, held, progress, T0)
+  expect(quiet.map(x => x.name)).toEqual(['Dev'])
+  expect(describeStalls(quiet)).toBe('Dev, developer (t-1) no commit for 1h00m')
+  expect(span(47 * 60 + 59)).toBe('47m')
+  expect(span(92 * 60)).toBe('1h32m')
+  expect(headMovedMs('HEAD@{1797335670}\n')).toBe(1797335670_000)
+  expect(headMovedMs('')).toBe(undefined)
+
+  // Idle and stalled spells share the store, kept apart; a stall told to testing is told again to the lead.
+  const [stall] = quiet
+  const idle = { name: 'Dev', role: 'developer', ticket: 't-1', idleS: 960 }
+  expect(stallOf(stall!, 'lead')).not.toBe(spellOf(idle, 'lead'))
+  expect(stallOf(stall!, 'lead')).not.toBe(stallOf(stall!, 'testing'))
+  expect(decideBy(quiet, { told: [stallOf(stall!, 'lead')] }, x => stallOf(x, 'lead'))).toEqual({ fresh: [], told: [stallOf(stall!, 'lead')] })
 })
 
 test('once the team has been active, the same agents idling again are nudged afresh', async ($, on) => {
