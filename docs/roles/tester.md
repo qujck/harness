@@ -83,6 +83,9 @@ The lead on shift: the delivery lead on a development day, the head of testing o
 ### Running
 
 - **Pick the tests that sit next to the code your attack reaches,** and name each by path.
+- **A retest after a fix.** When a new head answers findings, test the fix and what it touches: each finding's
+  reproduction, now passing, and the tests next to the lines the new commits change. Do not repeat the rest of the
+  plan. Repeat the whole plan only when the new commits rewrite the approach, and say so in the verdict.
 - **A run that can hang.** Give every test run a time limit: the runner's own hang limit where it has one, which
   also names the test that hung (`dotnet test --blame-hang-timeout 10m`), and `timeout 30m` before anything else.
   Watch it within your turn, with a `Monitor` until-loop that ends on a pass, a failure or the limit, rather than
