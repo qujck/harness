@@ -43,10 +43,12 @@ so nobody hands it out. Only the lane command and the team page's Lanes pane (te
                                                        with no lane, or lanes off: nothing, exit 0. agent-spawn.sh asks
                                                        it before a developer's ticket starts)
   team/work-queue.py lane new NAME [--icon ICON] [--priority high|medium|low] [--min N] [--max N] [--model M] [--effort E]
+                       [--advisor A]
   team/work-queue.py lane edit NAME [--name NEW] [--icon ICON] [--priority P] [--min N] [--max N] [--model M] [--effort E]
-                       [--lead ROLE|NAME] [--colour C] [--line L]   (an empty --min, --max, --model, --effort or --lead
-                                                       clears it; --colour none, or empty, clears its colour; --line is
-                                                       solid, dashed, dotted or double, how its colour is drawn)
+                       [--advisor A] [--lead ROLE|NAME] [--colour C] [--line L]   (an empty --min, --max, --model,
+                                                       --effort, --advisor or --lead clears it; --colour none, or empty,
+                                                       clears its colour; --line is solid, dashed, dotted or double, how
+                                                       its colour is drawn)
   team/work-queue.py lane drop NAME                    (its open tickets go to the end of Next; Ops, Next and Later stay)
   team/work-queue.py lane assign NAME DEV | unassign NAME DEV   (a developer, by name, on or off the lane)
   team/work-queue.py lane add NAME ID ["title"] [--at N] [--note N]  (into the lane's order, at the end unless --at says; 1 is first)
@@ -71,7 +73,7 @@ so nobody hands it out. Only the lane command and the team page's Lanes pane (te
 A lane is {"name", "icon" (a name from the team page's icon set), "colour" (one of amber, teal, violet, rose, blue,
 green, orange or slate, or "none" once cleared: a lane without one is given one at the next change, amber for a high
 lane and otherwise the first of the rest no lane has), "line" (dashed, dotted or double; absent is solid), "priority":
-"high" | "medium" | "low", "agents": [names], "min", "max", "model", "effort" (each null unless set), "lead",
+"high" | "medium" | "low", "agents": [names], "min", "max", "model", "effort", "advisor" (each null unless set), "lead",
 "fallback": "next" | "later" | null, "items": [{"id" as "key", "title", and only when set: "note", "hold", "after",
 "wait", "delivered", "released"}]}, in the file's "lanes". A ticket is in one lane at most, and stays in it while it
 is worked and once it is delivered ("delivered" is when it went to Done), so a lane's progress is counted from its own
@@ -437,7 +439,7 @@ def lane_lead(l):
 
 def new_lane(name, **kw):
     return {"name": name, "icon": kw.get("icon"), "priority": kw.get("priority") or "medium", "agents": [], "min": None,
-            "max": None, "model": None, "effort": None, "fallback": kw.get("fallback"), "items": []}
+            "max": None, "model": None, "effort": None, "advisor": None, "fallback": kw.get("fallback"), "items": []}
 
 
 def with_ops(lanes):
@@ -647,7 +649,7 @@ def lane_set(l, o):
             l[n] = parse_n(o[n], n)
     if l.get("min") is not None and l.get("max") is not None and l["min"] > l["max"]:
         die(f"--min {l['min']} is more than --max {l['max']}; give a minimum no larger than the maximum")
-    for n in ("model", "effort"):
+    for n in ("model", "effort", "advisor"):
         if n in o:
             l[n] = o[n] or None
 
@@ -765,21 +767,21 @@ def lane_change(q, sub, args):
         if len(args) < n or any(a.startswith("--") for a in args[:n]):
             die(f"{sub} needs: work-queue.py lane {usage}")
     if sub == "new":
-        need(1, "new NAME [--icon ICON] [--priority P] [--min N] [--max N] [--model M] [--effort E]")
+        need(1, "new NAME [--icon ICON] [--priority P] [--min N] [--max N] [--model M] [--effort E] [--advisor A]")
         name = args[0].strip()
         if not name or any(l["name"].lower() == name.lower() for l in q["lanes"]):
             die(f"there is already a lane {name!r}; give another name or use work-queue.py lane edit {name!r}")
         if name.lower() in RESERVED:
             die(f"{name} is kept for the queue's own lane; give another name")
-        o = options([a for a in args[1:] if a != "--list"], ("icon", "priority", "min", "max", "model", "effort"))
+        o = options([a for a in args[1:] if a != "--list"], ("icon", "priority", "min", "max", "model", "effort", "advisor"))
         l = new_lane(name)
         lane_set(l, o)
         q["lanes"].append(l)
         return f"lane {name} made ({l['priority']})"
     if sub == "edit":
-        need(1, "edit NAME [--name NEW] [--icon ICON] [--priority P] [--min N] [--max N] [--model M] [--effort E] [--lead ROLE|NAME] [--colour C] [--line L]")
+        need(1, "edit NAME [--name NEW] [--icon ICON] [--priority P] [--min N] [--max N] [--model M] [--effort E] [--advisor A] [--lead ROLE|NAME] [--colour C] [--line L]")
         l = lane_named(q, args[0])
-        o = options(args[1:], ("name", "icon", "priority", "min", "max", "model", "effort", "lead", "colour", "line"))
+        o = options(args[1:], ("name", "icon", "priority", "min", "max", "model", "effort", "advisor", "lead", "colour", "line"))
         if "lead" in o:
             if o["lead"] and not (LEAD_ROLE.match(o["lead"]) or LEAD_NAME.match(o["lead"])):
                 die(f"--lead takes a role as its document is named, such as delivery-lead, or an agent's name; not {o['lead']!r}")

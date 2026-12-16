@@ -10,8 +10,8 @@ with lanes of its own takes from them; one with none takes from a lane below its
 (`team/work-queue.py lane pick`, whose --help gives the order):
 
   - The ticket is `lane pick NAME`'s. The developer starts again under the same name with team/agent-spawn.sh
-    (developer --name NAME --ticket ID), on its lane's model and effort when the lane sets them, else the spawn's own
-    defaults (AGENT_MODEL_DEV), and the lead is not told.
+    (developer --name NAME --ticket ID), on its lane's model, effort and advisor when the lane sets them, else the spawn's
+    own defaults (AGENT_MODEL_DEV, AGENT_ADVISOR_DEV), and the lead is not told.
   - Nothing to start: it stays benched and the lead is told why, once for the same reason: its lane's lead when it has
     one lane of its own, else the delivery lead.
   - A ticket waiting on the owner that the pick passed: that lane's lead is told to chase the owner, on every start that
@@ -176,7 +176,7 @@ def main(argv):
                 save_state(state)
             return 0
         lane = next(l for l in q["lanes"] + WQ.fallback_lanes(q) if l["name"] == p["lane"])
-        how = [*(["--model", lane["model"]] if lane.get("model") else []), *(["--effort", lane["effort"]] if lane.get("effort") else [])]
+        how = [a for n in ("model", "effort", "advisor") if lane.get(n) for a in (f"--{n}", lane[n])]
         if dry:
             print(f"would start {name} on {p['key']} ({p['title']}) from {p['lane']}, {p['why']}"
                   + (f"; {' '.join(how)}" if how else ""))

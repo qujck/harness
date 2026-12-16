@@ -75,6 +75,15 @@ effort_of() { # effort_of <claude-name> -> " --effort <level>", or nothing
   e=$(awk -F'\t' -v n="$1" '$2 == n { e = $11 } END { print e }' "$SPAWN_LOG" 2>/dev/null)
   case "$e" in low|medium|high|xhigh|max) printf ' --effort %s' "$e" ;; esac
 }
+# The advisor model an agent was last spawned with: column 13 of the same record, "-" for none. A value that is not a
+# model name (as agent-spawn.sh judges --model) is reported, and the agent resumes without an advisor.
+advisor_of() { # advisor_of <claude-name> -> " --advisor <model>", or nothing
+  local a
+  a=$(awk -F'\t' -v n="$1" '$2 == n { a = $13 } END { print a }' "$SPAWN_LOG" 2>/dev/null)
+  [ -n "$a" ] && [ "$a" != - ] || return 0
+  if [[ $a =~ ^[A-Za-z0-9][A-Za-z0-9._-]*(\[[A-Za-z0-9]+\])?$ ]]; then printf ' --advisor %q' "$a"
+  else echo "WARNING $1's advisor '$a' is not a model name: resuming it without one" >&2; fi
+}
 
 # The named login an agent resumes on: its roster row's "login", the login the name always starts on (a standing
 # agent, a reviewer, has no spawn record: qujck/streak#65), else column 12 of the same record, the one it was last
@@ -96,10 +105,10 @@ claude_of() { # claude_of <claude-name> -> "bash <claude-as.sh> <label>", or "cl
   echo claude
 }
 
-resume() { # resume <claude-name> -> the command that resumes it as itself, on the login and at the effort it was spawned on
-  local f c; f=$(transcript "$1"); c=$(claude_of "$1")
-  if [ -n "$f" ]; then echo "$(ident "$1")$c$(effort_of "$1") --resume $(basename "$f" .jsonl)"
-  else echo "$(ident "$1")$c$(effort_of "$1") --resume $1"; fi
+resume() { # resume <claude-name> -> the command that resumes it as itself, on the login, at the effort and with the advisor it was spawned with
+  local f c; f=$(transcript "$1"); c=$(claude_of "$1")$(effort_of "$1")$(advisor_of "$1")
+  if [ -n "$f" ]; then echo "$(ident "$1")$c --resume $(basename "$f" .jsonl)"
+  else echo "$(ident "$1")$c --resume $1"; fi
 }
 
 # Resume in the conversation's PROJECT directory, the one its transcript is filed

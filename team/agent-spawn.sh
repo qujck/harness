@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # team/agent-spawn.sh — start an onboarded developer or tester for ONE ticket: off the bench.
 #
-#   HARNESS_PROJECT=<project> bash team/agent-spawn.sh [spawn] developer|tester|delivery-lead|head-of-testing [--name <Name>] [--ticket <id> | --job "<job>"] [--model <model>] [--effort <level>] [--login <label>] --why "<reason>" [--owner-ok "<words>"] [--verification-support] [--dry-run]
+#   HARNESS_PROJECT=<project> bash team/agent-spawn.sh [spawn] developer|tester|delivery-lead|head-of-testing [--name <Name>] [--ticket <id> | --job "<job>"] [--model <model>] [--effort <level>] [--advisor <model>] [--login <label>] --why "<reason>" [--owner-ok "<words>"] [--verification-support] [--dry-run]
 #   HARNESS_PROJECT=<project> bash team/agent-spawn.sh bench <Name> [--dry-run] [--by-hand]   (team/agent-bench.sh)
 #   bash team/agent-spawn.sh --self-test
 #
@@ -19,7 +19,7 @@
 #
 # What it starts, in a detached tmux session `<project>-<name>` (watch it with `tmux attach -t =<that>`):
 #
-#   env <roster_launch_env> claude --worktree <project>-<name> --name <Name> [--model M] [--effort E] --remote-control <project>-<name> "<first prompt>"
+#   env <roster_launch_env> claude --worktree <project>-<name> --name <Name> [--model M] [--effort E] [--advisor A] --remote-control <project>-<name> "<first prompt>"
 #
 #   identity     roster_launch_env: the same four GIT_* variables as the launch line agent-onboard.sh prints
 #   model        --model, else AGENT_MODEL_DEV / AGENT_MODEL_TESTER (harness.env), else the account default
@@ -27,6 +27,9 @@
 #                a clause of its own in --why ("routine fix, effort low"; a level elsewhere in the words, as in
 #                "low effort high-risk change", is not one), else none: the session default. Any other level is a
 #                usage error (exit 2). The record keeps it, so box/restore-claude.sh resumes the agent at it.
+#   advisor      --advisor, else AGENT_ADVISOR_DEV / AGENT_ADVISOR_TESTER (harness.env), else none: the model
+#                Claude Code consults as the session's advisor (claude --advisor). It must be a model name, as
+#                --model must (else a usage error, exit 2), and the record keeps it for box/restore-claude.sh.
 #   first prompt Claude Code's positional prompt: read the role document and AGENTS.md, run
 #                `bash scripts/init.sh`, then a developer CLAIMS THE TICKET ITSELF (feature-ticket.sh claim):
 #                a claim is stamped with the session's identity, so nobody can claim on its behalf. A tester
@@ -68,7 +71,7 @@
 # verification day the reverse. A lead (delivery-lead or head-of-testing) is spawned with no ticket (--ticket is a
 # usage error), is not budget-gated and is not counted against the cap: the record's verdict reads `lead`. Its first
 # prompt names the other lead and says to read their latest session entry, the handover, before anything else. Its
-# model is --model, else the account default.
+# model is --model, else the account default, and its advisor --advisor, else none.
 #
 # EVERY REAL SPAWN SAYS WHY THIS MODEL (owner, 2026-10-26, for developers and testers: "both please"). --why
 # "<reason>" is the lead's reason for the model the agent starts on, whether named with --model or left to the
@@ -87,7 +90,7 @@
 # EVERY REAL SPAWN IS RECORDED, one TSV line in ~/.local/state/<project>/agent-spawns.tsv (AGENT_SPAWN_LOG):
 # time · name · role · ticket (job:<words> for a --job) · model · budget verdict · the owner's words (or -) · the budget
 # line · why that model · who ran it (AGENT_SPAWNER, else the roster name of the session's GIT_AUTHOR_EMAIL, else -) ·
-# the effort (or -) · the login (or -). That is where an off-budget start shows who said yes, and every start why it runs on its model; the
+# the effort (or -) · the login (or -) · the advisor (or -). That is where an off-budget start shows who said yes, and every start why it runs on its model; the
 # start line prints the same. A real spawn needs HARNESS_PROJECT in the environment, or AGENT_SPAWN_LOG naming the
 # file: the name lib/harness-env.sh derives from the repo directory does not count (from the harness checkout it
 # says "harness", a log the project's own tools never read), so without either it is a usage error, exit 2, and
@@ -168,7 +171,7 @@ export ROSTER_FILE="${ROSTER_FILE:-$HARNESS_ROOT/agents/roster.json}"
 # shellcheck source=lib/agent-session.sh
 . "$_here/lib/agent-session.sh"
 
-USAGE="usage: agent-spawn.sh [spawn] developer|tester|delivery-lead|head-of-testing [--name <Name>] [--ticket <id> | --job \"<job>\"] [--model <model>] [--effort <level>] [--login <label>] --why \"<why that model>\" [--owner-ok \"<the owner's words>\"] [--verification-support] [--dry-run]"
+USAGE="usage: agent-spawn.sh [spawn] developer|tester|delivery-lead|head-of-testing [--name <Name>] [--ticket <id> | --job \"<job>\"] [--model <model>] [--effort <level>] [--advisor <model>] [--login <label>] --why \"<why that model>\" [--owner-ok \"<the owner's words>\"] [--verification-support] [--dry-run]"
 SPAWN_LOG="${AGENT_SPAWN_LOG:-$HOME/.local/state/${HARNESS_PROJECT:-harness}/agent-spawns.tsv}"
 BUDGET_SH="${AGENT_SPAWN_BUDGET:-$_here/agents-budget.sh}"
 DAY_BUDGET_SH="${AGENT_SPAWN_DAY_BUDGET:-$_here/agents-day-budget.sh}"
@@ -484,7 +487,7 @@ EOF
   chmod +x "$T/bin/tmux" "$T/bin/claude" "$T/bin/budget" "$T/bin/day" "$T/bin/ledger"
   : > "$T/tmux.log"; printf 'Ben\n' > "$T/tmux.sessions"   # Ben is already running, in agent-spawn's own tmux session
   local sum0; sum0="$(cksum < "$T/repo/agents/roster.json")"
-  run() { env -u AGENT_MODEL_DEV -u AGENT_MODEL_TESTER HARNESS_ROOT="${ROOT:-$T/repo}" HARNESS_PROJECT="${PROJ-proj}" ROSTER_DOMAIN=proj.local \
+  run() { env -u AGENT_MODEL_DEV -u AGENT_MODEL_TESTER -u AGENT_ADVISOR_DEV -u AGENT_ADVISOR_TESTER HARNESS_ROOT="${ROOT:-$T/repo}" HARNESS_PROJECT="${PROJ-proj}" ROSTER_DOMAIN=proj.local \
             ROSTER_FILE="${RF:-$T/repo/agents/roster.json}" CLAUDE_CONFIG_DIR="$T/claude" CONTEXT_DIR="$T/ctx" PATH="$T/bin:$PATH" \
             AGENT_SPAWN_BUDGET="$T/bin/budget" AGENT_SPAWN_DAY_BUDGET="$T/bin/day" AGENT_SPAWN_LOG="${LOGF-$T/spawns.tsv}" \
             AGENT_SPAWN_LEDGER="bash $T/bin/ledger" AGENT_SPAWN_CLAIM_WAIT_S="${CW:-2}" AGENT_SPAWN_CLAIM_POLL_S=1 \
@@ -893,7 +896,7 @@ EOF
   _t "--effort: the spawn starts" "$rc" 0
   _has "  claude at that effort, after the model" "$(grep '^new-session' "$T/tmux.log")" "--model opus --effort low --remote-control"
   _has "  and the start line says it" "$out" "on opus at effort low (routine test)"
-  _t "  the record's eleventh column is the effort, and the last the login" "$(awk -F'\t' 'END{print NF"|"$11"|"$12}' "$T/spawns.tsv")" '12|low|-'
+  _t "  the record's eleventh column is the effort, the twelfth the login, and the last the advisor" "$(awk -F'\t' 'END{print NF"|"$11"|"$12"|"$13}' "$T/spawns.tsv")" '13|low|-|-'
   fresh; out="$(WHYARGS=(); run tester --name Tess --ticket HAR-12 --why "deep retest, effort xhigh")"; rc=$?
   _has "\"effort <level>\" in --why sets it" "$(grep '^new-session' "$T/tmux.log")" "--effort xhigh"
   fresh; out="$(WHYARGS=(); run tester --name Tess --ticket HAR-12 --why "low effort high-risk change")"; rc=$?
@@ -907,6 +910,31 @@ EOF
   _t "an unknown effort is a usage error" "$rc" 2
   _has "  naming the levels" "$out" "huge is not an effort: low, medium, high, xhigh or max"
   _t "  starting and recording nothing" "$(_starts)/$(wc -l < "$T/spawns.tsv")" "0/$before"
+
+  # --advisor, else the role's AGENT_ADVISOR_DEV / AGENT_ADVISOR_TESTER: claude starts with it, and the record keeps it
+  fresh; rm -f "$T/spawns.tsv"; out="$(run tester --name Tess --ticket HAR-12 --model sonnet --effort high --advisor opus)"; rc=$?
+  _t "--advisor: the spawn starts" "$rc" 0
+  _has "  claude with that advisor, after the model and effort" "$(grep '^new-session' "$T/tmux.log")" "--model sonnet --effort high --advisor opus --remote-control"
+  _has "  and the start line says it" "$out" "on sonnet at effort high with advisor opus (routine test)"
+  _t "  the record's thirteenth column is the advisor" "$(awk -F'\t' 'END{print $13}' "$T/spawns.tsv")" opus
+  printf 'AGENT_ADVISOR_TESTER=opus[1m]\nAGENT_ADVISOR_DEV=fable\n' > "$T/repo/harness.env"
+  fresh; out="$(run tester --name Tess --ticket HAR-12)"; rc=$?
+  _has "a tester with no --advisor starts with AGENT_ADVISOR_TESTER" "$(grep '^new-session' "$T/tmux.log")" "--advisor opus[1m]"
+  _not "  and not the developer's" "$(grep '^new-session' "$T/tmux.log")" "--advisor fable"
+  fresh; out="$(run tester --name Tess --ticket HAR-12 --advisor sonnet --dry-run)"
+  _has "  --advisor overrides the role's, and a dry run's start line carries it" "$out" "--name Tess --ticket HAR-12 --advisor sonnet --why"
+  : > "$T/repo/harness.env"
+  fresh; before=$(wc -l < "$T/spawns.tsv"); out="$(run tester --name Tess --ticket HAR-12)"
+  _not "with no advisor set, no --advisor is passed" "$(grep '^new-session' "$T/tmux.log")" "--advisor"
+  _t "  and the record keeps -" "$(awk -F'\t' 'END{print $13}' "$T/spawns.tsv")" -
+  fresh; before=$(wc -l < "$T/spawns.tsv"); out="$(run tester --name Tess --ticket HAR-12 --advisor 'opus;rm')"; rc=$?
+  _t "an advisor that is not a model name is a usage error" "$rc" 2
+  _has "  saying so" "$out" "is not a model name"
+  _t "  starting and recording nothing" "$(_starts)/$(wc -l < "$T/spawns.tsv")" "0/$before"
+  printf "AGENT_ADVISOR_TESTER='opus;rm'\n" > "$T/repo/harness.env"
+  fresh; out="$(run tester --name Tess --ticket HAR-12)"; rc=$?
+  _t "  as is a role's advisor in harness.env" "$rc/$(_starts)" "2/0"
+  : > "$T/repo/harness.env"
 
   # A LOGIN FOLLOWS THE NAME: a row's "login" is the login it always starts on, through claude-as.sh, without Remote
   # Control, and the record keeps the label. The token is on no command line. The logins are $T/logins, never the box's.
@@ -1098,7 +1126,7 @@ case "${1:-}" in
   bench) shift; exec bash "$_here/agent-bench.sh" "$@" ;;
 esac
 
-ROLE="" WANT="" TICKET="" JOB="" MODEL="" EFFORT="" LOGIN="" WHY="" OWNER_OK="" VSUPPORT=0 DRY=0
+ROLE="" WANT="" TICKET="" JOB="" MODEL="" EFFORT="" ADVISOR="" LOGIN="" WHY="" OWNER_OK="" VSUPPORT=0 DRY=0
 while (( $# )); do
   case "$1" in
     developer|tester|delivery-lead|head-of-testing) [[ -z "$ROLE" ]] || { echo "$USAGE" >&2; exit 2; }; ROLE=$1 ;;
@@ -1114,6 +1142,7 @@ while (( $# )); do
                 || { printf 'agent-spawn: --job needs the ticketless job on one line, and got %q\n' "$JOB" >&2; echo "$USAGE" >&2; exit 2; } ;;
     --model)  [[ $# -ge 2 ]] || { echo "$USAGE" >&2; exit 2; }; MODEL=$2; shift ;;
     --effort) [[ $# -ge 2 ]] || { echo "agent-spawn: --effort needs a level" >&2; echo "$USAGE" >&2; exit 2; }; EFFORT=$2; shift ;;
+    --advisor) [[ $# -ge 2 ]] || { echo "agent-spawn: --advisor needs a model" >&2; echo "$USAGE" >&2; exit 2; }; ADVISOR=$2; shift ;;
     --login)  [[ $# -ge 2 ]] || { echo "agent-spawn: --login needs a login's label" >&2; echo "$USAGE" >&2; exit 2; }; LOGIN=$2; shift ;;
     --why)    [[ $# -ge 2 ]] || { echo "agent-spawn: --why needs the reason for the model" >&2; echo "$USAGE" >&2; exit 2; }
               WHY=$2; shift
@@ -1153,6 +1182,10 @@ if [[ -z "$MODEL" ]]; then
   case "$ROLE" in developer) MODEL="${AGENT_MODEL_DEV:-}" ;; tester) MODEL="${AGENT_MODEL_TESTER:-}" ;; esac
 fi
 [[ -z "$MODEL" ]] || spawn_model_ok "$MODEL" || { printf 'agent-spawn: %q is not a model name\n' "$MODEL" >&2; exit 2; }
+if [[ -z "$ADVISOR" ]]; then
+  case "$ROLE" in developer) ADVISOR="${AGENT_ADVISOR_DEV:-}" ;; tester) ADVISOR="${AGENT_ADVISOR_TESTER:-}" ;; esac
+fi
+[[ -z "$ADVISOR" ]] || spawn_model_ok "$ADVISOR" || { printf 'agent-spawn: advisor %q is not a model name\n' "$ADVISOR" >&2; exit 2; }
 [[ -n "$EFFORT" ]] || EFFORT="$(spawn_effort_in_why "$WHY")"
 EFFORT="${EFFORT,,}"
 [[ -z "$EFFORT" ]] || spawn_effort_ok "$EFFORT" \
@@ -1312,6 +1345,7 @@ CMD=(env "${IDENT[@]}" ${XENV[@]+"${XENV[@]}"} "${MARKS[@]}" "${CLAUDE[@]}")
 CMD+=(--name "$NAME")
 [[ -n "$MODEL" ]] && CMD+=(--model "$MODEL")
 [[ -n "$EFFORT" ]] && CMD+=(--effort "$EFFORT")
+[[ -n "$ADVISOR" ]] && CMD+=(--advisor "$ADVISOR")
 [[ -n "$LOGIN" ]] || CMD+=(--remote-control "$SESSION")
 CMD+=("$PROMPT")
 START_DIR="$HARNESS_ROOT"; [[ "$TREE_MODE" == sibling ]] && START_DIR="$TREE"
@@ -1362,9 +1396,9 @@ fi
 [[ "$CAP_RULE" == full || "$CAP_RULE" == unknown ]] && RULE=ask
 
 if (( DRY )); then
-  printf 'would start %s in tmux session %s, on %s%s, %s%s\n' "$WHAT" "$TSESSION" "${MODEL:-the account default model}" "${EFFORT:+ at effort $EFFORT}" "$REACH" "${HOW:+: $HOW}"
+  printf 'would start %s in tmux session %s, on %s%s, %s%s\n' "$WHAT" "$TSESSION" "${MODEL:-the account default model}" "${EFFORT:+ at effort $EFFORT}${ADVISOR:+ with advisor $ADVISOR}" "$REACH" "${HOW:+: $HOW}"
   printf '  start exactly this one with: %s %s --name %s%s%s%s%s\n' \
-    "$RUN_AS" "$ROLE" "$NAME" "${TICKET:+ --ticket $TICKET}" "${MODEL:+ --model $MODEL}${EFFORT:+ --effort $EFFORT}${LOGIN:+ --login $LOGIN}" "${WHY_ARG:- --why \"<why that model>\"}" \
+    "$RUN_AS" "$ROLE" "$NAME" "${TICKET:+ --ticket $TICKET}" "${MODEL:+ --model $MODEL}${EFFORT:+ --effort $EFFORT}${ADVISOR:+ --advisor $ADVISOR}${LOGIN:+ --login $LOGIN}" "${WHY_ARG:- --why \"<why that model>\"}" \
     "$([[ "$RULE" == ask ]] && printf ' --owner-ok "<the owner'"'"'s words>"')"
   [[ -n "$WHY" ]] || printf '  the real spawn needs --why: the reason for the model it starts on.\n'
   printf '  first prompt: %s\n' "$PROMPT"
@@ -1387,13 +1421,13 @@ fi
 if [[ "$CAP_RULE" == full || "$CAP_RULE" == unknown ]] && [[ -z "$OWNER_OK" ]]; then
   printf 'agent-spawn: %s: at the cap\n' "$CAP_LINE" >&2
   printf '  a spawn at the cap needs the owner'"'"'s OK whatever the role: ask in one line (ticket, name, the line above), then start it with\n' >&2
-  printf '  their words on the line: %s %s --name %s%s%s%s --owner-ok "<their words>"\n' "$RUN_AS" "$ROLE" "$NAME" "${TICKET:+ --ticket $TICKET}" "${MODEL:+ --model $MODEL}${EFFORT:+ --effort $EFFORT}${LOGIN:+ --login $LOGIN}" "$WHY_ARG" >&2
+  printf '  their words on the line: %s %s --name %s%s%s%s --owner-ok "<their words>"\n' "$RUN_AS" "$ROLE" "$NAME" "${TICKET:+ --ticket $TICKET}" "${MODEL:+ --model $MODEL}${EFFORT:+ --effort $EFFORT}${ADVISOR:+ --advisor $ADVISOR}${LOGIN:+ --login $LOGIN}" "$WHY_ARG" >&2
   exit 1
 fi
 if [[ "$RULE" == ask && -z "$OWNER_OK" ]]; then
   printf 'agent-spawn: %s\n' "$BUDGET_LINE" >&2
   printf '  a developer spawn off budget needs the owner'"'"'s OK: ask in one line (ticket, name, budget line), then start it with\n' >&2
-  printf '  their words on the line: %s developer --name %s%s%s%s --owner-ok "<their words>"\n' "$RUN_AS" "$NAME" "${TICKET:+ --ticket $TICKET}" "${MODEL:+ --model $MODEL}${EFFORT:+ --effort $EFFORT}${LOGIN:+ --login $LOGIN}" "$WHY_ARG" >&2
+  printf '  their words on the line: %s developer --name %s%s%s%s --owner-ok "<their words>"\n' "$RUN_AS" "$NAME" "${TICKET:+ --ticket $TICKET}" "${MODEL:+ --model $MODEL}${EFFORT:+ --effort $EFFORT}${ADVISOR:+ --advisor $ADVISOR}${LOGIN:+ --login $LOGIN}" "$WHY_ARG" >&2
   printf '  (a tester is not budget-gated and starts regardless; a developer fixing what verification found starts with --verification-support)\n' >&2
   exit 1
 fi
@@ -1431,9 +1465,9 @@ done
 # The record: who was started, against which budget line, on whose word.
 mkdir -p "$(dirname -- "$SPAWN_LOG")" 2>/dev/null
 LOGGED_TICKET="${TICKET:-${JOB:+job:$JOB}}"
-printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$NAME" "$ROLE" "${LOGGED_TICKET:--}" "${MODEL:--}" "$VERDICT" "${OWNER_OK:--}" "$BUDGET_LINE" "$WHY" "${SPAWNER:--}" "${EFFORT:--}" "${LOGIN:--}" >> "$SPAWN_LOG" \
+printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$NAME" "$ROLE" "${LOGGED_TICKET:--}" "${MODEL:--}" "$VERDICT" "${OWNER_OK:--}" "$BUDGET_LINE" "$WHY" "${SPAWNER:--}" "${EFFORT:--}" "${LOGIN:--}" "${ADVISOR:--}" >> "$SPAWN_LOG" \
   || echo "agent-spawn: could not record the spawn in $SPAWN_LOG (the agent is running)" >&2
-printf 'started %s in tmux session %s, on %s%s (%s), %s%s\n' "$WHAT" "$TSESSION" "${MODEL:-the account default model}" "${EFFORT:+ at effort $EFFORT}" "$WHY" "$REACH" "${OWNER_OK:+; owner OK: \"$OWNER_OK\"}$( (( VSUPPORT )) && printf '; verification support')${HOW:+; $HOW}"
+printf 'started %s in tmux session %s, on %s%s (%s), %s%s\n' "$WHAT" "$TSESSION" "${MODEL:-the account default model}" "${EFFORT:+ at effort $EFFORT}${ADVISOR:+ with advisor $ADVISOR}" "$WHY" "$REACH" "${OWNER_OK:+; owner OK: \"$OWNER_OK\"}$( (( VSUPPORT )) && printf '; verification support')${HOW:+; $HOW}"
 [[ -z "$STACKS_LINE" ]] || printf '  %s\n' "$STACKS_LINE"
 printf '  %s\n' "$BUDGET_LINE"
 printf '  %s\n' "$CAP_LINE"

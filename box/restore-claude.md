@@ -25,7 +25,8 @@ spawned agent, so the spawn and the bench find a restored agent the same way. Tw
 
 The script resumes each agent by conversation ID, in the directory its conversation is filed under, with its
 git identity from the strength roster, at the reasoning effort it was last spawned at (the eleventh column of
-`~/.local/state/strength/agent-spawns.tsv`, `team/agent-spawn.sh --effort`; none recorded, the session default), and on
+`~/.local/state/strength/agent-spawns.tsv`, `team/agent-spawn.sh --effort`; none recorded, the session default), with the
+advisor model it was last spawned with (the thirteenth column, `team/agent-spawn.sh --advisor`; none recorded, no advisor), and on
 its roster row's `login`, else the named login it was last spawned on (the record's twelfth column), through
 `team/claude-as.sh`; a login whose token
 file is gone from `~/.claude/logins` is reported and the agent resumes on the box's own. Each spawned developer and tester gets its role's colour from

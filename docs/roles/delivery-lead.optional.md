@@ -39,7 +39,7 @@ turns lanes on for every script and the page. Replaces: keeping Next, Later and 
 - **The hand-out.** When a developer's ticket ends, it is benched and started again under the same name on its lanes'
   next ticket, with nobody asked (`team/agent-bench.sh <Name> --lane`, which `agent-bench-due.sh` passes, and
   `team/lane-next.py`). It takes from its own lane, then a lane below its minimum, then Next, then Later; a high lane's
-  ticket comes before any medium. Its model and effort are its lane's when set, else the spawn's defaults. A
+  ticket comes before any medium. Its model, effort and advisor are its lane's when set, else the spawn's defaults. A
   developer's ticket in no lane is not started (`agent-spawn.sh` refuses it): put it in one first. You (or, for a
   lane's own messages, that lane's lead) are woken only when it cannot start: nothing ready (fill a lane, then
   `team/lane-next.py <Name>`, or leave it benched), several of its own lanes tied (choose), the budget needs the
