@@ -103,11 +103,12 @@ expect("a priority that is not high, medium or low is refused", err(wq("lane", "
 expect("a minimum over the maximum is refused", wq("lane", "new", "Y", "--min", "3", "--max", "2").returncode, 1)
 expect("the Ops lane cannot be dropped or renamed",
        (wq("lane", "drop", "Ops").returncode, wq("lane", "edit", "Ops", "--name", "X").returncode), (1, 1))
-wq("lane", "edit", "Mail", "--icon", "mail", "--model", "opus", "--line", "dashed", "--colour", "rose")
-wq("lane", "edit", "Mail", "--model", "")
+wq("lane", "edit", "Mail", "--icon", "mail", "--model", "opus", "--advisor", "opus", "--line", "dashed", "--colour", "rose")
+expect("edit sets the advisor", lanes()["Mail"]["advisor"], "opus")
+wq("lane", "edit", "Mail", "--model", "", "--advisor", "")
 L = lanes()
-expect("edit sets the icon, line and colour, and an empty value clears", (L["Mail"]["icon"], L["Mail"]["line"], L["Mail"]["colour"], L["Mail"]["model"]),
-       ("mail", "dashed", "rose", None))
+expect("edit sets the icon, line and colour, and an empty value clears", (L["Mail"]["icon"], L["Mail"]["line"], L["Mail"]["colour"], L["Mail"]["model"], L["Mail"]["advisor"]),
+       ("mail", "dashed", "rose", None, None))
 expect("assign puts a developer on the lane", (wq("lane", "assign", "Mail", "Tim").returncode, lanes()["Mail"]["agents"]), (0, ["Tim"]))
 expect("  and past its maximum is refused", wq("lane", "assign", "Mail", "Dick").returncode, 1)
 expect("unassign of someone not on it is refused", wq("lane", "unassign", "Mail", "Dick").returncode, 1)
@@ -322,18 +323,18 @@ def notices():
 
 
 fresh()
-wq("lane", "new", "Mail", "--model", "opus", "--effort", "high")
+wq("lane", "new", "Mail", "--model", "opus", "--effort", "high", "--advisor", "fable")
 wq("lane", "add", "Mail", "ml-1", "the first")
 wq("lane", "assign", "Mail", "Tim")
 expect("off, lane-next does nothing", (ln("Tim", lanes="0").returncode, os.path.exists(os.path.join(T, "spawn.log"))), (0, False))
 expect("  and says so, with the reason (qujck/streak#111)", ln("Tim", lanes="0").stdout.strip(), "Tim stays benched: lanes are off: AGENT_LANES=0 in the environment")
 expect("a tester is not started from a lane", "developers only" in ln("Tess").stdout, True)
 r = ln("Tim", "--dry-run")
-expect("a dry run says what it would start, on the lane's model and effort, and starts nothing",
-       (r.stdout.startswith("would start Tim on ml-1 (the first) from Mail"), "--model opus --effort high" in r.stdout, os.path.exists(os.path.join(T, "spawn.log"))), (True, True, False))
+expect("a dry run says what it would start, on the lane's model, effort and advisor, and starts nothing",
+       (r.stdout.startswith("would start Tim on ml-1 (the first) from Mail"), "--model opus --effort high --advisor fable" in r.stdout, os.path.exists(os.path.join(T, "spawn.log"))), (True, True, False))
 r = ln("Tim")
 expect("it starts the developer on that ticket with agent-spawn.sh",
-       (r.returncode, open(os.path.join(T, "spawn.log")).read().split(" --why")[0]), (0, "developer --name Tim --ticket ml-1 --model opus --effort high"))
+       (r.returncode, open(os.path.join(T, "spawn.log")).read().split(" --why")[0]), (0, "developer --name Tim --ticket ml-1 --model opus --effort high --advisor fable"))
 wq("start", "ml-1", "--who", "Tim")
 r = ln("Tim")
 expect("nothing ready: it stays benched and the lead is told once", ("stays benched" in r.stdout, [t for t, _ in notices()]), (True, ["Lea"]))

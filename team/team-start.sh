@@ -22,7 +22,8 @@
 # A standing agent's model is its role's AGENTS_MODEL_<ROLE> in ~/.claude/agents.env (TEAM_START_MODELS), the role
 # upper-cased with - as _ (process-improvement -> AGENTS_MODEL_PROCESS_IMPROVEMENT); with none set there, no --model,
 # so Claude Code's own default ("model" in settings.json) applies. A /model in a running session lasts only until
-# it is restarted: put it here for the agent to keep it.
+# it is restarted: put it here for the agent to keep it. Its advisor (claude --advisor) is AGENTS_ADVISOR_<ROLE> in the
+# same file, named the same way; with none set, no --advisor.
 #
 #   TEAM_START_DRY=1          print each command instead of starting it
 #   TEAM_START_PROJECT=<dir>  the project's checkout (default: the one ROSTER_FILE is in)
@@ -66,18 +67,21 @@ running_in() {
   running_in() { [[ " $TEAM_START_RUNNING " == *" $1 "* ]]; }
 }
 
-# role_model <role>: " --model <m>" from AGENTS_MODEL_<ROLE> in the models file, or nothing. The file is read, never
-# sourced, and a value that is not a plain model name is refused, since it goes into a shell command line.
+# role_model_flag <MODEL|ADVISOR> <flag> <role>: " <flag> <m>" from AGENTS_<MODEL|ADVISOR>_<ROLE> in the models file,
+# or nothing. The file is read, never sourced, and a value that is not a plain model name is refused, since it goes
+# into a shell command line.
 models="${TEAM_START_MODELS:-$HOME/.claude/agents.env}"
-role_model() {
+role_model_flag() {
   local key m
-  key="AGENTS_MODEL_$(tr 'a-z-' 'A-Z_' <<<"$1")"
+  key="AGENTS_$1_$(tr 'a-z-' 'A-Z_' <<<"$3")"
   m="$(sed -n "s/^[[:space:]]*\(export[[:space:]]\+\)\?$key=//p" "$models" 2>/dev/null | tail -1)"
   m="${m%"${m##*[![:space:]]}"}"; m="${m#[\"\']}"; m="${m%[\"\']}"
   [ -n "$m" ] || return 0
-  [[ $m =~ ^[A-Za-z0-9._:-]+(\[[A-Za-z0-9]+\])?$ ]] || { echo "team-start: $key='$m' in $models is not a model name; starting on the default" >&2; return 0; }
-  printf ' --model %s' "$m"
+  [[ $m =~ ^[A-Za-z0-9._:-]+(\[[A-Za-z0-9]+\])?$ ]] || { echo "team-start: $key='$m' in $models is not a model name; starting $( [ "$1" = MODEL ] && echo on the default || echo without an advisor )" >&2; return 0; }
+  printf ' %s %s' "$2" "$m"
 }
+# role_model <role>: its model and advisor flags, or nothing
+role_model() { role_model_flag MODEL --model "$1"; role_model_flag ADVISOR --advisor "$1"; }
 
 # resume_flag <tree>: --continue when this folder has a conversation to resume
 resume_flag() {
@@ -197,6 +201,12 @@ J
   printf 'AGENTS_MODEL_DELIVERY_LEAD=opus;touch %s/pwned\n' "$T" > "$T/agents.env"
   out=$(env "${env[@]}" TEAM_START_MODELS="$T/agents.env" bash "$_here/team-start.sh" --only Lea 2>&1); rc=$?
   check "  a value that is not a model name is refused, and the agent starts on the default" "$rc:$(grep -c 'not a model name' <<<"$out"):$(grep -c -- '--model' <<<"$out")" "0:1:0"
+  check "with no advisor set, no --advisor" "$(grep -c -- '--advisor' <<<"$out")" 0
+  printf 'AGENTS_MODEL_DELIVERY_LEAD=sonnet\nexport AGENTS_ADVISOR_DELIVERY_LEAD="opus[1m]"\nAGENTS_ADVISOR_HEAD_OF_TESTING=opus;rm\n' > "$T/agents.env"
+  out=$(env "${env[@]}" TEAM_START_MODELS="$T/agents.env" bash "$_here/team-start.sh" --only Lea 2>&1)
+  check "a role with an advisor set starts with it, after its model" "$(grep -cF -- 'claude --model sonnet --advisor opus[1m] --name Lea --continue --remote-control proj-lea' <<<"$out")" 1
+  out=$(env "${env[@]}" TEAM_START_MODELS="$T/agents.env" bash "$_here/team-start.sh" --only Vi 2>&1); rc=$?
+  check "  an advisor that is not a model name is refused, and the agent starts without one" "$rc:$(grep -c 'AGENTS_ADVISOR_HEAD_OF_TESTING=.*not a model name' <<<"$out"):$(grep -c -- '--advisor' <<<"$out"):$(grep -c 'would start Vi' <<<"$out")" "0:1:0:1"
   # qujck/streak#65: a row with a login starts on it, as agent-spawn.sh starts one
   out=$(env "${env[@]}" bash "$_here/team-start.sh" --only Rev 2>&1); rc=$?
   check "a standing agent with a login starts through claude-as.sh on it, named, without Remote Control" "$rc:$(grep -cF -- "bash $_here/claude-as.sh other --name Rev" <<<"$out"):$(grep -c -- '--remote-control' <<<"$out")" "0:1:0"
