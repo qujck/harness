@@ -14,6 +14,9 @@ before. The team page's Work pane draws it.
                                         work queue has only in Done goes back to Now, work-queue.py reopen)
   team/review-queue.py take code|test          (the reviewer: the request it has in hand, else the first waiting, not held)
   team/review-queue.py close ID --clean "words"      (the reviewer: approved or cleared, nothing to decide)
+  team/review-queue.py close ID --clean "words" --nothing-to-test
+                                       (the code reviewer, on a GitHub pull request's code request, with the optional
+                                        rule nothing-to-test switched on: a change that alters no behaviour needs no tester)
   team/review-queue.py close ID --findings "words" --grades breaks=N,wrong=N,tidy=N,question=N
                                        (the reviewer: a finding, a cut or a question, for the delivery lead; how many of
                                         each grade, a grade left out being none)
@@ -41,12 +44,18 @@ reviewer's, whoever asked. Every wake is a notice in the file,
 which the waiting-agents mod delivers once, as a queued prompt, in the session it names; it also reminds a reviewer
 that sits idle with requests waiting.
 
+With the code reviewer's optional rule nothing-to-test switched on (`team/no-behaviour-change.py --rule`), a clean code
+verdict on a GitHub pull request may carry --nothing-to-test. The queue then runs team/no-behaviour-change.py on the
+pull request at the request's head; when it agrees, the delivery lead is told the pull request is ready to arm with
+nothing to test, and no tester is woken. When it does not, or the rule is off, or the closer or the request is not
+that, the close is refused with the reason and nothing is closed.
+
 The queue is $AGENT_REVIEW_QUEUE, else ~/.local/state/<project>/review-queue.json, the project being the main checkout
 of the directory it is run in (project_root), whichever worktree or path it is run from:
   {"items": [item, ...], "notices": [{"id", "to", "text", "at"}, ...], "next": the next id, "at", "by"}
 where an item is {"id", "kind": "code"|"test", "key", "pr", "head", "files", "changed", "read_for", "owner", "by", "added",
 "state": "waiting"|"taken"|"lead"|"done", "held", "taken_by", "taken", "verdict": "clean"|"findings", "words", "closed",
-"grades": {grade: count}, "declined": {grade: count}, "next_head"}.
+"grades": {grade: count}, "declined": {grade: count}, "next_head", "nothing_to_test": true when closed with --nothing-to-test}.
 A change is made under a lock and written whole, and a closed request is kept DONE_DAYS days; what `grades`
 counts of it is then kept in GRADES_LOG, beside the queue. Who runs a command is
 AGENT_NAME, else the name of the Claude session it runs in; the roles come from agents/roster.json ($ROSTER_FILE).
@@ -396,6 +405,37 @@ def shadow_assess(item, who):
         pass
 
 
+GITHUB_PR = re.compile(r"github\.com/([^/]+/[^/]+)/pull/(\d+)")
+
+
+def no_behaviour_change(*args):
+    """(exit code, what it said) from team/no-behaviour-change.py beside this script, for this queue's project; 2 when
+    it cannot run."""
+    try:
+        r = subprocess.run([sys.executable, os.path.join(os.path.dirname(os.path.realpath(__file__)), "no-behaviour-change.py"), *args],
+                           capture_output=True, text=True, timeout=180, env={**os.environ, "HARNESS_ROOT": ROOT})
+    except (OSError, subprocess.TimeoutExpired) as e:
+        return 2, str(e)
+    return r.returncode, (r.stdout + r.stderr).strip()
+
+
+def nothing_to_test(item, verdict):
+    """Dies, changing nothing, unless a clean close of this code request may skip testing: a GitHub pull request's, the
+    rule switched on, and the diff check agreeing at the request's head."""
+    m = item["kind"] == "code" and GITHUB_PR.search(item.get("pr") or "")
+    if not m:
+        die(f"--nothing-to-test is for a code request on a GitHub pull request; #{item['id']} is unchanged")
+    if verdict != "clean":
+        die(f"--nothing-to-test goes with --clean; #{item['id']} is unchanged")
+    if no_behaviour_change("--rule")[0] != 0:
+        die(f"--nothing-to-test needs the code reviewer's optional rule nothing-to-test switched on, and it is off; "
+            f"#{item['id']} is unchanged: close it without the flag, and testing runs")
+    rc, words = no_behaviour_change("--pr", m.group(1), m.group(2), "--head", item["head"])
+    if rc != 0:
+        die(f"the diff check does not agree, so #{item['id']} is unchanged: close it without --nothing-to-test, and "
+            f"testing runs.\n{words[:1500]}")
+
+
 def where(i):
     """The request's pull request and head, as a notice names them."""
     return f"{i['pr']} at {i['head']}" if i.get("pr") else f"at {i['head']}"
@@ -511,7 +551,11 @@ def main(argv):
             need(who, KINDS[item["kind"]])
             if item["state"] not in ("taken", "waiting"):
                 die(f"#{item['id']} is already closed")
-            verdict, words, grades = verdict_of(args[1:])
+            skip = "--nothing-to-test" in args
+            verdict, words, grades = verdict_of([a for a in args[1:] if a != "--nothing-to-test"])
+            if skip:
+                nothing_to_test(item, verdict)
+                item["nothing_to_test"] = True
             if grades:
                 item["grades"] = grades
                 words = f"{words}\n\n{grade_line(grades)}"
@@ -522,6 +566,11 @@ def main(argv):
                 notify(q, to, f"{who}, as {said(KINDS[item['kind']])}, has findings on {item['key']} ({where(item)}): "
                                 f"{words} When you have decided and passed them on, run `team/review-queue.py passed {item['id']}`, with --declined breaks=N,wrong=N,tidy=N,question=N for any you did not pass on for a change.")
                 out = f"#{item['id']} closed with findings; the {said(role)} is told"
+            elif skip:
+                notify(q, to, f"{who}, as code reviewer, approved {item['key']} ({where(item)}) with nothing to test: the "
+                                f"diff check agrees it changes no behaviour, so it needs no tester's sign-off and is ready "
+                                f"to arm. {words}")
+                out = f"#{item['id']} closed clean with nothing to test; the {said(role)} is told it is ready to arm"
             elif item["kind"] == "code":
                 signer = signed_off(item["key"], item["head"])
                 held = holders(item["key"]) if not signer else []

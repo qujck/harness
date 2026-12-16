@@ -310,6 +310,88 @@ loader.exec_module(aw)
 got = aw.review_queue()
 expect("agents_web serves the queue", len(got.get("items", [])), len(q()["items"]))
 
+# Nothing to test: a clean code verdict with --nothing-to-test, which the real no-behaviour-change.py checks on a pull
+# request read through a stand-in gh, from a throwaway project's clone (HARNESS_ROOT).
+R9 = os.path.join(T, "proj9")
+os.makedirs(R9)
+def g9(*a):
+    return subprocess.run(["git", "-C", R9, *a], capture_output=True, text=True, check=True,
+                          env={**os.environ, "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"}).stdout.strip()
+g9("init", "-q", "-b", "main"); g9("config", "user.name", "t"); g9("config", "user.email", "t@t")
+g9("remote", "add", "origin", "https://github.com/o/r.git")
+open(os.path.join(R9, "a.js"), "w").write("const a = 1; // one\n")
+g9("add", "."); g9("commit", "-qm", "base")
+BASE9 = g9("rev-parse", "HEAD")
+open(os.path.join(R9, "a.js"), "w").write("const a = 1; // the first\n")
+g9("commit", "-qam", "comment")
+QUIET9 = g9("rev-parse", "HEAD")
+open(os.path.join(R9, "a.js"), "w").write("const a = 2; // the first\n")
+g9("commit", "-qam", "code")
+LOUD9 = g9("rev-parse", "HEAD")
+BIN9 = os.path.join(T, "bin9")
+os.makedirs(BIN9)
+HEAD9 = os.path.join(T, "head9")
+open(os.path.join(BIN9, "gh"), "w").write(f'#!/usr/bin/env bash\n[ "$2" = repos/o/r/pulls/9 ] || exit 9\n'
+                                         f'printf \'{{"head": {{"sha": "%s"}}, "base": {{"sha": "{BASE9}", "ref": "main"}}}}\\n\' "$(cat {HEAD9})"\n')
+os.chmod(os.path.join(BIN9, "gh"), 0o755)
+LOCAL9 = os.path.join(R9, ".claude", "local", "code-reviewer.md")
+os.makedirs(os.path.dirname(LOCAL9))
+def rule9(on):
+    open(LOCAL9, "w").write("<!-- optionals:start: x -->\n" + ("<!-- optional: nothing-to-test -->\n## Rule\n" if on else "<!-- optional-off: nothing-to-test -->\n") + "<!-- optionals:end -->\n")
+Q9 = os.path.join(T, "q9", "review-queue.json")
+def rq9(*args, who="Dev"):
+    return subprocess.run([sys.executable, os.path.join(here, "review-queue.py"), *args], capture_output=True, text=True,
+                          env={**os.environ, **ENV, "AGENT_REVIEW_QUEUE": Q9, "AGENT_NAME": who, "HARNESS_ROOT": R9,
+                               "PATH": BIN9 + os.pathsep + os.environ["PATH"]})
+def q9():
+    return json.load(open(Q9))
+PR9 = "https://github.com/o/r/pull/9"
+def code9(head):
+    open(HEAD9, "w").write(head + "\n")
+    rq9("add", "code", "AB-40", "--pr", PR9, "--head", head[:12], "--changed", "c", "--read-for", "r")
+    return max(i["id"] for i in q9()["items"])
+def unchanged9(i, r):
+    item = next(x for x in q9()["items"] if x["id"] == i)
+    return (r.returncode, item["state"], "verdict" in item, [n["to"] for n in q9()["notices"] if "approved" in n["text"]])
+open(os.path.join(T, "held"), "w").write("Tess|AB-40|in_progress|\n")
+rule9(False)
+i = code9(QUIET9)
+r = rq9("close", str(i), "--clean", "comment only", "--nothing-to-test", who="Rev")
+expect("nothing to test: refused while the optional rule is off, and nothing is closed or told",
+       (unchanged9(i, r), "switched on, and it is off" in r.stderr), ((1, "waiting", False, []), True))
+rule9(True)
+r = rq9("close", str(i), "--clean", "comment only", "--nothing-to-test", who="Tess")
+expect("nothing to test: refused when the closer is not the code reviewer", unchanged9(i, r), (1, "waiting", False, []))
+r = rq9("close", str(i), "--findings", "x", "--grades", "tidy=1", "--nothing-to-test", who="Rev")
+expect("nothing to test: refused with findings", (unchanged9(i, r), "goes with --clean" in r.stderr), ((1, "waiting", False, []), True))
+rq9("add", "test", "AB-40", "--head", "abc1234", "--files", "plan", "--changed", "c", "--read-for", "r", who="Tess")
+t9 = max(x["id"] for x in q9()["items"])
+r = rq9("close", str(t9), "--clean", "fine", "--nothing-to-test", who="Tre")
+expect("nothing to test: refused on a test reviewer's request", (r.returncode, "for a code request on a GitHub pull request" in r.stderr,
+       next(x for x in q9()["items"] if x["id"] == t9)["state"]), (1, True, "waiting"))
+rq9("drop", str(t9), who="Tess")
+open(HEAD9, "w").write(LOUD9 + "\n")
+r = rq9("close", str(i), "--clean", "comment only", "--nothing-to-test", who="Rev")
+expect("nothing to test: refused when the pull request has moved past the request's head", (unchanged9(i, r)[:3], "is at" in r.stderr), ((1, "waiting", False), True))
+j = code9(LOUD9)
+r = rq9("close", str(j), "--clean", "looks harmless", "--nothing-to-test", who="Rev")
+expect("nothing to test: refused when the diff check finds code changed, naming the file",
+       (unchanged9(j, r)[:3], "a.js: code changed" in r.stderr, "close it without --nothing-to-test" in r.stderr), ((1, "waiting", False), True, True))
+open(HEAD9, "w").write(QUIET9 + "\n")
+rq9("drop", str(j))
+r = rq9("close", str(i), "--clean", "comment only", "--nothing-to-test", who="Rev")
+item = next(x for x in q9()["items"] if x["id"] == i)
+expect("nothing to test: the diff check agreeing closes it clean, marked", (r.returncode, item["state"], item["verdict"], item.get("nothing_to_test")),
+       (0, "done", "clean", True))
+expect("  and tells the lead it is ready to arm, not the tester holding it",
+       ([n["to"] for n in q9()["notices"] if "nothing to test" in n["text"] and "ready to arm" in n["text"]],
+        [n["to"] for n in q9()["notices"] if "your turn to test" in n["text"]], r.stdout.strip().startswith(f"#{i} closed clean with nothing to test")),
+       (["Lead"], [], True))
+os.environ["AGENT_REVIEW_QUEUE"] = Q9
+expect("  and agents_web serves the Reviews pane its mark", {x["id"]: x["nothing"] for x in aw.review_queue()["items"]}, {i: True})
+os.environ["AGENT_REVIEW_QUEUE"] = Q
+open(os.path.join(T, "held"), "w").write("")
+
 WQ = os.path.join(T, "wq.json")
 json.dump({"now": [], "next": [], "later": [], "parked": [], "done": [{"key": "AB-9", "title": "t", "who": "Dev", "note": "", "done": int(__import__("time").time())}]}, open(WQ, "w"))
 ENV["AGENT_WORK_QUEUE"] = WQ
