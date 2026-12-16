@@ -4300,7 +4300,7 @@ def state():
                 was = last.get(name) or resting_session(name)
                 row = rows.get(was, {}) if was else {}
                 bench.append({"name": name, "fullName": r["fullName"], "role": role, "roleName": role_name, "colour": colour(r["role"]), **portraits(name),
-                              "model": row.get("model") or transcript_model(was), "effort": row.get("effort", ""), "login": (row.get("login") or "") if row else None,
+                              "model": row.get("model") or transcript_model(was), "effort": row.get("effort", ""), "advisor": row.get("advisor") or "", "login": (row.get("login") or "") if row else None,
                               "lastCompact": last_compact(was), "standing": role in STANDING,
                               "tickets": tickets_held(was) if role in ("dev", "tester") else []})
             continue
@@ -4323,7 +4323,7 @@ def state():
             "wanted": want, "wantedHeld": want_held, "wantedSince": wanted_since(sid) if want else None,
             "ctxUsed": used, "ctxWindow": window,
             "ctxPct": round(used * 100 / window) if used and window else None,
-            "model": row.get("model", ""), "effort": row.get("effort", ""), "login": (row.get("login") or "") if row else None,
+            "model": row.get("model", ""), "effort": row.get("effort", ""), "advisor": row.get("advisor") or "", "login": (row.get("login") or "") if row else None,
             "ticket": on,
             "ticketNo": (tfacts.get(on) or {}).get("ref"),
             "tickets": tickets_held(sid) if role in ("dev", "tester") else [],
@@ -16604,6 +16604,8 @@ function agentMenu(anchor, name, beside, rested, confirm, stay) {
   const pulse = icon => icon.replace("<svg", '<svg class="switching"');   // pulses until it is done
   // its model, effort and burn, over its usage graph drawn to the team's scale, as on its card
   const model = a.model ? `<div>${esc(a.model)}${a.effort ? " · " + esc(a.effort) : ""}${a.rate ? " · " + k(a.rate) + " tok/min" : ""}</div>` : "";
+  // the advisor model it was started with (claude --advisor), when it has one
+  const advisor = a.advisor ? `<div title="Started with --advisor ${esc(a.advisor)}">Advisor: ${esc(a.advisor[0].toUpperCase() + a.advisor.slice(1))}</div>` : "";
   // the subscription that pays for it: this machine's own ("default"), or a named login's ("seconded"); one with no
   // session to read it from says nothing
   const sub = a.login ? `<div title="Runs on the ${esc(a.login)} login, not this machine's own">Subscription: seconded (${esc(a.login)})</div>`
@@ -16623,7 +16625,7 @@ function agentMenu(anchor, name, beside, rested, confirm, stay) {
   const chatIn = a.live && anchor.closest?.(".teamlog.combined") && anchor.closest(".pane")?.dataset.path;   // a Combined pane's chat
   // its name and details, with its second portrait, else its portrait, on the right
   menuAt(anchor, key, `<div class="hd"><div class="hrow"><div class="htxt"><span class="name" style="--c:${a.colour}">${esc(a.fullName || a.name)}</span><div>${roleWith(a)}${a.ticket ? " · " + tkLink(a) : ""}</div>` +
-    `<div>${STATE[st] || esc(st)}${a.held == null ? "" : " · " + ago(a.held)}${ctx}</div>${model}${sub}</div>` +
+    `<div>${STATE[st] || esc(st)}${a.held == null ? "" : " · " + ago(a.held)}${ctx}</div>${model}${advisor}${sub}</div>` +
     `${a.altPortrait || a.portrait ? `<span class="mpor"><img src="${esc(a.altPortrait || a.portrait)}" alt=""></span>` : ""}</div>${usage}${compactAt(a)}${lastCompact(a)}</div>` +
     (bench || !a.live ? (name === open ? "" : `<div class="mi" data-go="read">${MENU_ICON.open}Conversation history</div>`) + (bench && !bench.standing ? "" : power) :   // one not running has its last conversation to read, and a benched standing agent or a stopped one its Start
       (name === open ? "" : `<div class="mi" data-go="open">${MENU_ICON.open}Open<kbd>Click</kbd></div>`) +   // not the agent already in the view
