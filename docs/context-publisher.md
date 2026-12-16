@@ -30,6 +30,7 @@ file to install) writes **one JSON file per session** to `CONTEXT_DIR`
 | `five_hour.used_pct` | the account's five-hour usage, when the payload carries it |
 | `model` | the model's display name (`Opus 5.5`); the panel shows `O5.5` |
 | `login` | the label of the named login the session runs on (`AGENT_LOGIN`, which `team/claude-as.sh` sets), null on the box's own. Its `week` and `five_hour` figures are another subscription's: the week reader (`team/lib/week-usage.sh`) and the page leave them out, and the page's agent menu reads `Subscription: seconded (<label>)`, else `Subscription: default` |
+| `advisor` | the advisor model the session was started with (`claude --advisor MODEL` or `--advisor=MODEL`), read from the arguments of the nearest ancestor process named `claude`; null without one, or when the value is not a model name. The page's agent menu reads `Advisor: <Model>` under the model line |
 | `effort` | the session's reasoning effort (`low`, `medium`, `high`, `xhigh`, `max`) from the payload's `effort.level`; null for a model without one. The panel shows its first letter, `X` for max |
 | `context.used` | the tokens in the window now (the payload's `total_input_tokens`) |
 | `context.window` | the window the publisher's own gauge is measured against: an `/autocompact` cap when one applies, else the model's `context_window_size` |

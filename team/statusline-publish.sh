@@ -50,16 +50,47 @@ cap="$(jq -r --arg m "$model_id" '.modelSettings[$m].autoCompactWindow // .autoC
         "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/settings.json" 2>/dev/null)"
 window="${cw:-null}"
 if [ -n "$cap" ] && [ "$cap" -gt 0 ] 2>/dev/null && [ -n "$cw" ] && [ "$cap" -lt "$cw" ] 2>/dev/null; then window=$cap; fi
+# The session's claude process: the nearest ancestor named claude (/proc, else ps on macOS), or none.
+cpid=""; p=$PPID
+for _ in 1 2 3 4 5 6 7 8; do
+  case "$OSTYPE" in
+    darwin*)
+      IFS=' ' read -r _pp _comm < <(ps -o ppid=,ucomm= -p "$p" 2>/dev/null)
+      [ -n "${_comm:-}" ] || break ;;
+    *)
+      [ -r "/proc/$p/comm" ] || break
+      read -r _comm < "/proc/$p/comm"
+      read -r _ _ _ _pp _ < "/proc/$p/stat" ;;
+  esac
+  [ "$_comm" = claude ] && { cpid=$p; break; }
+  p=$_pp
+  case "$p" in ""|0|1) break ;; esac
+done
+# The advisor model the session was started with (claude --advisor MODEL or --advisor=MODEL), read from that
+# process's arguments; empty without one, and the row's check below turns anything not a model name into null.
+advisor=""
+if [ -n "$cpid" ]; then
+  args=()
+  if [ -r "/proc/$cpid/cmdline" ]; then mapfile -d '' args < "/proc/$cpid/cmdline"
+  else read -ra args < <(ps -o args= -p "$cpid" 2>/dev/null); fi
+  for i in "${!args[@]}"; do
+    case "${args[i]}" in
+      --advisor) advisor=${args[i+1]:-}; break ;;
+      --advisor=*) advisor=${args[i]#--advisor=}; break ;;
+    esac
+  done
+fi
 # The named login the session runs on (team/claude-as.sh sets AGENT_LOGIN), null on the box's own: its usage figures
 # are that login's subscription's, not this box's.
 jq -c --arg agent "${name:-unnamed}" --arg sid "$sid" --arg ts "$(date -u +%FT%TZ)" --arg cwd "$(pwd)" \
    --arg wt "$(git rev-parse --show-toplevel 2>/dev/null | xargs -r basename)" \
    --arg activity "$activity" --argjson idle_s "$idle_s" --arg resp_at "${resp_at:-}" --argjson total "${out_total:-0}" --arg has_tokens "${last_out:+1}" \
-   --arg login "${AGENT_LOGIN:-}" --argjson window "$window" '
+   --arg login "${AGENT_LOGIN:-}" --arg advisor "$advisor" --argjson window "$window" '
   { agent: $agent, session_id: $sid, ts: $ts, cwd: $cwd, worktree: ($wt | if . == "" then null else . end),
     model: (.model.display_name // .model.id // "?"),
     effort: ((.effort | objects | .level) // null),
     login: ($login | if test("^[a-z0-9][a-z0-9-]*$") then . else null end),
+    advisor: ($advisor | if test("^[A-Za-z0-9][A-Za-z0-9._-]*$") then . else null end),
     context: { remaining_pct: (.context_window.remaining_percentage // null),
                window: $window,
                used: (.context_window.total_input_tokens // null) },
