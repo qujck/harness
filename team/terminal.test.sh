@@ -169,6 +169,7 @@ t.resize(60, 20); aw.term_put(q[0], q[1], b"r", json.dumps({"cols": 60, "rows": 
 time.sleep(3.8); typed(q, "stty size\r"); time.sleep(.6); ok("a resize is followed", "20 60" in t.read())
 t.start_run("echo run-$((5+5)); echo fatal: boom"); typed(q, "echo run-$((5+5)); echo fatal: boom\r"); time.sleep(4)
 ok("a command run from the box is followed to its prompt", (t.runs[-1]["done"] > 0, t.runs[-1]["how"], t.runs[-1]["lines"]), (True, "", ["run-10", "fatal: boom"]))
+ok("  and the agent is told it has started, under the command's thread", any(x[1] == '[team page, not the owner] Re MS-180: The owner has started the command in your terminal "Two". You will be told when it finishes, so do not ask for it again.' for x in told), True)
 ok("  and the agent is told how it went, under the command's thread", (told[-1][1].startswith('[team page, not the owner] Re MS-180: The command run in your terminal "Two" has finished after'),
    "printing 2 lines. 1 name a failure" in told[-1][1], "run-10" in told[-1][1]), (True, True, True))
 items = aw.term_runs("Bob", [])

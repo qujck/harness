@@ -27,7 +27,9 @@ reads or writes. A tester's own stack is not one.
 
 The lead on shift: the delivery lead on a development day, the head of testing on a verification day. Every plan
 comes from the review queue, not from a message. A clean verdict goes from the queue to the tester and wakes no
-lead. A verdict with findings, a cut or a question goes to the lead on shift, who carries it to the tester.
+lead. Findings go from the queue to the tester who asked; they go to the lead on shift instead, who carries them to
+the tester, when one is a `breaks` or a question, or when you add `--lead` because they bear on the pull request, the
+ticket or another agent. Findings that are all `tidy` clear the plan with your notes, and nothing comes back to you.
 Anything for the owner goes through the lead on shift.
 
 ## Your rules
@@ -69,7 +71,7 @@ most cuts are), with "question" for one you cannot grade until it is answered. C
 (`--grades breaks=N,wrong=N,tidy=N,question=N`): the queue refuses findings without them.
 
 **A P1 hot-fix** ships before your read: its plan comes to you after the fix has shipped, and your
-findings go to the lead on shift as on any day.
+findings are routed as on any day.
 
 **Method**
 

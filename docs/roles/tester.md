@@ -39,7 +39,9 @@ The lead on shift: the delivery lead on a development day, the head of testing o
 - **Your sign-off or your hold,** in one message: the sha and, for a hold, what stops it. The lists are in the
   recorded verdict; do not repeat them.
 - **The developer** hears from you only through the ticket or the PR.
-- **The test reviewer** gets your plan through the review queue; findings come back from the lead on shift.
+- **The test reviewer** gets your plan through the review queue; its findings come back from the queue (from the lead
+  on shift when one is a `breaks`, a question or marked for the lead). Fix them and send a new request; when the queue
+  says cleared with notes, fix them and run, and do not send it again.
 - **The owner** is reached through the lead on shift.
 
 ## Your rules

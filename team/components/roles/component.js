@@ -38,7 +38,7 @@ const rlCount = (n, name = "") => { const c = roleList().find(r => String(r.name
 function rolesHtml(big) {
   const d = S?.roles, all = d?.roles || [];
   const head = `<div class="thead"><span>Roles</span>${maxButton(big)}</div>`;
-  if (!all.length) return `<div class="teamlog roles" data-name="~roles">${head}<div class="blank">${esc(d?.error || "Reading the roles…")}</div></div>`;
+  if (!all.length) return `<div class="teamlog pgcanvas roles" data-name="~roles">${head}<div class="blank">${esc(d?.error || "Reading the roles…")}</div></div>`;
   const r = all.find(x => x.role === rolesTab()) || all[0];
   const tabs = `<span class="seg rltabs">${all.map(x => {
     const on = x.optionals.filter(o => o.on).length;
@@ -56,7 +56,7 @@ function rolesHtml(big) {
     const control = unset
       ? `<span class="rlpick${busy ? " busy" : ""}" title="Not chosen yet: switch it off or on"><b data-roleopt="${esc(o.id)}" data-want="off">Off</b><b data-roleopt="${esc(o.id)}" data-want="on">On</b></span>`
       : `<b class="rlswitch${o.on ? " on" : ""}${busy ? " busy" : ""}" data-roleopt="${esc(o.id)}" data-want="${o.on ? "off" : "on"}" role="switch" aria-checked="${o.on}" title="${o.on ? "On: click to switch it off" : "Off: click to switch it on"}"><i></i></b>`;
-    return `<div class="rlrow${o.on ? " on" : ""}${unset ? " unset" : ""}">
+    return `<div class="pgsect rlrow${o.on ? " on" : ""}${unset ? " unset" : ""}">
       <div class="rltop">${control}
         <span class="rlline">${esc(o.line)}</span>
         ${unset ? `<span class="rlnew">not chosen</span>` : ""}
@@ -66,10 +66,10 @@ function rolesHtml(big) {
         <b class="rlmore" data-rolemore="${esc(k)}" title="${min ? "Show the whole rule" : "Fold the rule to one row"}"><svg viewBox="0 0 12 12" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${min ? "M3 4.5l3 3 3-3" : "M3 7.5l3-3 3 3"}"/></svg></b></div>
       ${min ? "" : `<div class="rltext">${md(rolesText(o.text))}</div>`}</div>`;
   }).join("") || `<div class="blank">No optional rules for ${esc(who)} yet. An agent adds one with <code>team/role-optionals.py add</code>.</div>`;
-  const gone = (r.gone || []).map(id => `<div class="rlrow on"><div class="rltop"><b class="rlswitch on" data-roleopt="${esc(id)}" data-want="off" title="Switch it off"><i></i></b>
+  const gone = (r.gone || []).map(id => `<div class="pgsect rlrow on"><div class="rltop"><b class="rlswitch on" data-roleopt="${esc(id)}" data-want="off" title="Switch it off"><i></i></b>
     <span class="rlline"><code>${esc(id)}</code> is on, but its optionals file no longer has it</span></div></div>`).join("");
   const foot = `<div class="rlfoot">Switched on, a rule is copied into <code>${esc(r.local)}</code>, which ${r.role === "shared" ? "every agent reads" : "each of the role's agents reads"}; nothing else there changes.${rolesSaid ? ` <span>${esc(rolesSaid)}</span>` : ""}</div>`;
-  return `<div class="teamlog roles" data-name="~roles">${head}${unread}<div class="rlbar">${tabs}</div><div class="daylog rlbody">${rows}${gone}${foot}</div></div>`;
+  return `<div class="teamlog pgcanvas roles" data-name="~roles">${head}${unread}<div class="rlbar">${tabs}</div><div class="daylog rlbody">${rows}${gone}${foot}</div></div>`;
 }
 async function rolesPost(body) {
   const r = await fetch("/api/roles", {method: "POST", headers: {"Content-Type": "application/json", "X-Team-Say": "1"}, body: JSON.stringify(body)}).catch(() => null);

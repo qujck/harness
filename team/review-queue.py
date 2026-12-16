@@ -3,7 +3,7 @@
 request in a fixed short form instead of asking the delivery lead to pass it on; the reviewer takes the next one and
 closes it with a verdict. A clean verdict goes straight to whoever is next and wakes no lead (pr-gate shows the
 approval); a verdict with a finding, a cut or a question goes to the delivery lead, who decides and passes it on, as
-before. The team page's Work pane draws it.
+before, but for a test reviewer's findings on a plan (below). The team page's Work pane draws it.
 
   team/review-queue.py add code KEY --pr URL --head SHA --changed "words" --read-for "words" [--owner "words"]
                                        (developer or tester, or any active agent holding KEY's claim in the
@@ -19,7 +19,12 @@ before. The team page's Work pane draws it.
                                         rule nothing-to-test switched on: a change that alters no behaviour needs no tester)
   team/review-queue.py close ID --findings "words" --grades breaks=N,wrong=N,tidy=N,question=N
                                        (the reviewer: a finding, a cut or a question, for the delivery lead; how many of
-                                        each grade, a grade left out being none)
+                                        each grade, a grade left out being none. A test request's go to the tester who
+                                        asked, and to the lead only with a breaks or a question; all tidy, it is cleared
+                                        with notes)
+  team/review-queue.py close ID --findings "words" --grades ... --lead
+                                       (the test reviewer, on a test request: the findings bear on the pull request,
+                                        the ticket or another agent, so they go to the delivery lead whatever the grades)
   team/review-queue.py up ID | down ID | hold ID | release ID    (the delivery lead: order among the waiting; held is skipped)
   team/review-queue.py passed ID [--declined breaks=N,wrong=N,tidy=N,question=N]
                                        (the delivery lead: a findings verdict decided and passed on, and how many of each
@@ -30,6 +35,13 @@ before. The team page's Work pane draws it.
   team/review-queue.py untake ID           (whoever took it, or the delivery lead: a request taken by mistake goes back
                                               to waiting, where it was in the order; the taker is told)
   team/review-queue.py list [code|test]
+
+A test reviewer's findings on a plan go to the tester who asked, with the words and the grade line, and the queue
+marks them passed itself (no `passed` owed); they go to the delivery lead instead, as a code reviewer's do, when one is
+graded breaks or question, or the test reviewer adds --lead (refused on anything but a test request's findings).
+Findings that are all tidy are a clearance with notes: the tester is told to fix them and run, and not to send it
+again. The item records who was told ("told": "tester"|"lead") and, for a clearance with notes,
+"cleared_with_notes": true; its verdict stays "findings" and its grades are counted as any others.
 
 Each finding has a grade, by what reaches production if it is ignored: breaks (it fails there, or loses or exposes
 data), wrong (a user sees wrong behaviour, and nothing breaks) or tidy (the user loses nothing). A test reviewer's is what
@@ -55,7 +67,8 @@ of the directory it is run in (project_root), whichever worktree or path it is r
   {"items": [item, ...], "notices": [{"id", "to", "text", "at"}, ...], "next": the next id, "at", "by"}
 where an item is {"id", "kind": "code"|"test", "key", "pr", "head", "files", "changed", "read_for", "owner", "by", "added",
 "state": "waiting"|"taken"|"lead"|"done", "held", "taken_by", "taken", "verdict": "clean"|"findings", "words", "closed",
-"grades": {grade: count}, "declined": {grade: count}, "next_head", "nothing_to_test": true when closed with --nothing-to-test}.
+"grades": {grade: count}, "declined": {grade: count}, "next_head", "nothing_to_test": true when closed with --nothing-to-test,
+"told", "cleared_with_notes"}.
 A change is made under a lock and written whole, and a closed request is kept DONE_DAYS days; what `grades`
 counts of it is then kept in GRADES_LOG, beside the queue. Who runs a command is
 AGENT_NAME, else the name of the Claude session it runs in; the roles come from agents/roster.json ($ROSTER_FILE).
@@ -551,18 +564,35 @@ def main(argv):
             need(who, KINDS[item["kind"]])
             if item["state"] not in ("taken", "waiting"):
                 die(f"#{item['id']} is already closed")
-            skip = "--nothing-to-test" in args
-            verdict, words, grades = verdict_of([a for a in args[1:] if a != "--nothing-to-test"])
+            skip, to_lead = "--nothing-to-test" in args, "--lead" in args
+            verdict, words, grades = verdict_of([a for a in args[1:] if a not in ("--nothing-to-test", "--lead")])
+            if to_lead and (item["kind"] != "test" or verdict != "findings"):
+                die(f"--lead is for a test request's findings, which go to the delivery lead with it; #{item['id']} is unchanged")
             if skip:
                 nothing_to_test(item, verdict)
                 item["nothing_to_test"] = True
             if grades:
                 item["grades"] = grades
                 words = f"{words}\n\n{grade_line(grades)}"
+            # a test request's findings go to the tester who asked, unless one is breaks or a question, or --lead
+            tester = verdict == "findings" and item["kind"] == "test" and not (to_lead or grades["breaks"] or grades["question"])
             item.update(verdict=verdict, words=words, closed=now, taken_by=item.get("taken_by") or who,
-                        state="done" if verdict == "clean" else "lead")
+                        state="done" if verdict == "clean" or tester else "lead")
             to, role = lead()
-            if verdict == "findings":
+            if tester:
+                item.update(told="tester", passed=now, declined=dict.fromkeys(GRADES, 0))
+                if not grades["wrong"]:
+                    item["cleared_with_notes"] = True
+                    notify(q, item["by"], f"{who}, as test reviewer, cleared your request on {item['key']} ({where(item)}) with "
+                                          f"notes: {words} Fix them and run; do not send it again.")
+                    out = f"#{item['id']} closed, cleared with notes; {item['by']} is told"
+                else:
+                    notify(q, item["by"], f"{who}, as test reviewer, has findings on your request on {item['key']} ({where(item)}): "
+                                          f"{words} Fix them and send a new request (`team/review-queue.py add test`).")
+                    out = f"#{item['id']} closed with findings; {item['by']}, who asked, is told"
+            elif verdict == "findings":
+                if item["kind"] == "test":
+                    item["told"] = "lead"
                 notify(q, to, f"{who}, as {said(KINDS[item['kind']])}, has findings on {item['key']} ({where(item)}): "
                                 f"{words} When you have decided and passed them on, run `team/review-queue.py passed {item['id']}`, with --declined breaks=N,wrong=N,tidy=N,question=N for any you did not pass on for a change.")
                 out = f"#{item['id']} closed with findings; the {said(role)} is told"

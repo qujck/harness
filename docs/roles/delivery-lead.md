@@ -124,8 +124,9 @@ you. On a verification day the head of testing is the lead on shift and all of t
   any one of you blocks it; the owner releases.
 - **Playwright slots are booked through you** on a development day.
 - **The review queue.** Requests reach the reviewers through the queue, not through you. You order and hold them,
-  a P1 first. A clean verdict goes on to the next person without waking you. A verdict with findings, a cut or a
-  question comes to you: route each finding to the developer or the tester, decide whether it holds the PR, and
+  a P1 first. A clean verdict goes on to the next person without waking you, and so do a test reviewer's plan
+  findings unless one is a `breaks` or a question, or it marks them for you. Any other verdict with findings, a cut
+  or a question comes to you: route each finding to the developer or the tester, decide whether it holds the PR, and
   mark it passed on.
 - **Reported gaps.** When anyone reports a gap the PR in hand will not fix, decide at once: fixed in this PR, a
   ticket, or declined with one line of why on the PR. A ticket needs a fault that a user, a release or the

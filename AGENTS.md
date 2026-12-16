@@ -165,7 +165,9 @@ measure that passing requests and clean verdicts on cost the lead 29% of its tok
   findings first on the PR or in a review file, and any ledger verdict recorded as before. A clean verdict goes
   from the queue to whoever is next, a tester holding the ticket after a code approval, the requester after a test
   clearance, and wakes no lead. A verdict with a finding, a cut or a question goes to the delivery lead, who
-  decides each and passes it on.
+  decides each and passes it on. A test reviewer's findings on a plan go to the tester who asked instead, and wake
+  the lead only when one is graded `breaks`, is a question, or the reviewer marks it `--lead`; findings that are all
+  `tidy` clear the plan with notes.
 - The delivery lead orders and holds requests (a P1 first) with `team/review-queue.py up|down|hold|release`, and
   marks findings passed on with `team/review-queue.py passed`, saying how many of each grade were not
   (`--declined`). The team page's Work pane shows the queue under
