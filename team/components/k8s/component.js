@@ -53,7 +53,7 @@ function k8New(id) {
       <input class="k8find" type="search" placeholder="Filter by name, namespace or version" spellcheck="false" aria-label="Filter the list"><span class="k8sum"></span></div>
     <div class="k8said" role="status" hidden></div><div class="k8err" hidden></div><div class="k8rows" tabindex="0"></div>
     <div class="k8split" role="separator" aria-orientation="horizontal" aria-label="The list's height" tabindex="0" title="Drag to share the panel between the list and what is open under it; double-click to put it back"></div>
-    <section class="k8box k8log" hidden><div class="k8hd"><b class="k8what"></b><span class="k8which"></span><span class="k8set"></span><span class="k8logonly"><button class="k8pick k8container" title="The container"></button>
+    <section class="pgsect k8box k8log" hidden><div class="k8hd"><b class="k8what"></b><span class="k8which"></span><span class="k8set"></span><span class="k8logonly"><button class="k8pick k8container" title="The container"></button>
       <button class="chip k8live" title="Follow the log: read it again every ${K8_LOG_EVERY / 1000} seconds, new lines added at the bottom">Tail</button></span><input class="k8logfind" type="search" placeholder="Lines with…" spellcheck="false" aria-label="Show only lines with">
       <button class="k8icon k8more" title="Lines, level, wrapping and ids" aria-label="Lines, level, wrapping and ids">${MENU_ICON.more}</button><button class="k8icon k8again" title="Read it again" aria-label="Read it again">${MENU_ICON.refresh}</button><button class="k8icon k8x" title="Close" aria-label="Close">${MENU_ICON.close}</button></div><pre class="k8text" tabindex="0"></pre></section>`;
   let kept = {}; try { kept = JSON.parse(localStorage.getItem("k8s:" + id)) || {}; } catch (e) {}
@@ -250,7 +250,7 @@ function k8Table(p) {
   const line = x => `<tr data-it="${esc(`${x.cluster}/${x.ns}/${x.name}`)}"${o && o.kind === K8_KINDS[p.kind].one && o.cluster === x.cluster && o.ns === x.ns && o.name === x.name ? ` class="on"` : ""}>${cols.map(([k]) => show[k](x)).join("")}</tr>`;
   // the cluster's box, as the Work queue has one for each of its lists
   const html = on.map(c => { const its = rows.filter(x => x.cluster === c.id), ill = every.filter(x => x.cluster === c.id && x.bad).length;
-    return `<section class="k8box"><div class="k8hd"><b>${esc(c.name)}</b><em>${its.length}</em>${ill ? `<span class="k8st bad">${ill} failing</span>` : ""}</div>` +
+    return `<section class="pgsect k8box"><div class="k8hd"><b>${esc(c.name)}</b><em>${its.length}</em>${ill ? `<span class="k8st bad">${ill} failing</span>` : ""}</div>` +
       (its.length ? `<div class="k8table">${head}${its.map(line).join("")}</tbody></table></div>` : `<div class="k8none">${g.of[c.id]?.[p.kind] ? `No ${name.toLowerCase()} match` : "Not read"}</div>`) + `</section>`; }).join("");
   if (String(getSelection()) && box.contains(getSelection().anchorNode)) return;
   const {top} = p, left = [...box.querySelectorAll(".k8table")].map(t => t.scrollLeft);
@@ -279,7 +279,7 @@ setInterval(() => {
 }, 1000);
 document.addEventListener("keydown", e => { if (e.target.closest?.(".k8host") && e.key !== "Escape" && !(e.target.matches(".k8split") && e.key.startsWith("Arrow"))) e.stopPropagation(); }, true);
 COMPONENT_PANES.k8s = {
-  html: (big, n) => { const id = n.kid || "main"; return `<div class="teamlog k8pane" data-name="~k8s:${esc(id)}"><div class="thead"><span>K8s</span>${maxButton(big)}</div><div class="k8host" data-kept data-key="k8s:${esc(id)}" data-k8s="${esc(id)}"></div></div>`; },
+  html: (big, n) => { const id = n.kid || "main"; return `<div class="teamlog pgcanvas k8pane" data-name="~k8s:${esc(id)}"><div class="thead"><span>K8s</span>${maxButton(big)}</div><div class="k8host" data-kept data-key="k8s:${esc(id)}" data-k8s="${esc(id)}"></div></div>`; },
   picked: n => { if (n.show === "k8s") n.kid ||= Math.random().toString(36).slice(2, 10); },
   tick: () => requestAnimationFrame(k8Mount),
 };

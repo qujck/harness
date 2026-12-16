@@ -38,7 +38,7 @@ function plRow(r) {
     : `<span class="pltime">${plWord[r.state]} ${plAgo(r.ended)} ago</span>`;
   const sub = live ? `<div class="plsub"><span class="pldoing">${esc(plDoing(r))}</span>${r.usual ? `<span class="plusual">usually ${plTime(r.usual)}</span>` : ""}</div>` +
     (steps ? `<div class="plbar" title="${done} of ${steps} steps done"><i style="width:${Math.round(100 * done / steps)}%"></i></div>` : "") : "";
-  return `<div class="plrow pl-${esc(r.state)}"><span class="plmark">${who ? face(who, `title="${esc(shown(who.name))}"`) : `<em>${plMark[r.state] || "●"}</em>`}</span>
+  return `<div class="pgsect plrow pl-${esc(r.state)}"><span class="plmark">${who ? face(who, `title="${esc(shown(who.name))}"`) : `<em>${plMark[r.state] || "●"}</em>`}</span>
     <div class="plmid"><div class="pltop">${title}${!live && who ? `<em class="plend">${plMark[r.state]}</em>` : ""}${time}</div>
     <div class="plsub plfrom">${esc(plPlace(r))}${r.pr ? ` · PR ${esc(String(r.pr))}` : ""}${r.name && r.name !== r.title ? ` · ${esc(r.name)}` : ""}</div>${sub}</div></div>`;
 }
@@ -46,7 +46,7 @@ function plBody() {
   const d = S?.pipelines || {}, on = plActive(), past = plAll().filter(r => plMark[r.state]).sort((a, b) => b.ended - a.ended).slice(0, 8);
   const bad = (d.errors || []).map(e => `<div class="plerr">${esc(e.place)} could not be read: ${esc(e.text)}</div>`).join("");
   if (!d.at) return `<div class="blank">${d.every === 0 && !d.reading ? "Not being read: press the refresh button, or pick how often" : "Reading the pipelines…"}</div>`;
-  return bad + (on.length ? on.map(plRow).join("") : `<div class="plrow plnone">No pipeline is running</div>`) +
+  return bad + (on.length ? on.map(plRow).join("") : `<div class="pgsect plrow plnone">No pipeline is running</div>`) +
     (past.length ? `<h4 class="plh">Just finished</h4>${past.map(plRow).join("")}` : "");
 }
 // The phone Dashboard's Pipelines tile: how many runs are active and the longest wait; full width, a line for each, or
@@ -121,5 +121,5 @@ document.addEventListener("click", e => {
   if (e.target.closest("[data-plnow]")) plAsk({now: true});
   const b = e.target.closest("[data-plevery]"); if (b) { e.stopPropagation(); plEveryMenu(b); }
 });
-const plHtml = (big = false) => `<div class="teamlog pipelines" data-name="~pipelines"><div class="thead"><span>Pipelines</span><span class="plsum">${plActive().length ? plActive().length + " active" : ""}</span><span class="seg plwhose" title="Whose runs are shown">${[["", "Team"], ["1", "Everyone"]].map(([v, t]) => `<b data-plwhose="${v}" class="${!!v === plEvery ? "on" : ""}">${t}</b>`).join("")}</span>${plTools()}${maxButton(big)}</div><div class="daylog plbody">${plBody()}</div></div>`;
+const plHtml = (big = false) => `<div class="teamlog pgcanvas pipelines" data-name="~pipelines"><div class="thead"><span>Pipelines</span><span class="plsum">${plActive().length ? plActive().length + " active" : ""}</span><span class="seg plwhose" title="Whose runs are shown">${[["", "Team"], ["1", "Everyone"]].map(([v, t]) => `<b data-plwhose="${v}" class="${!!v === plEvery ? "on" : ""}">${t}</b>`).join("")}</span>${plTools()}${maxButton(big)}</div><div class="daylog plbody">${plBody()}</div></div>`;
 COMPONENT_PANES.pipelines = {...COMPONENT_PANES.pipelines, html: big => plHtml(big), phone: {html: () => `<div class="ph-pane">${plHtml()}</div>`}};

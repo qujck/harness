@@ -9,7 +9,7 @@
 .roles .rlmore{cursor:pointer;color:var(--cyan);font-weight:600;white-space:nowrap}
 .roles .rlmore{display:inline-flex;align-items:center;justify-content:center;width:22px;height:22px;border-radius:6px}.roles .rlmore:hover{background:var(--track)}
 .roles .rltell{flex:none;display:inline-flex;align-items:center;justify-content:center;width:25px;height:25px;margin-left:auto;border-radius:var(--r-s);color:var(--mute);cursor:pointer}.roles .rltell:hover{color:var(--text)}.roles .rltell.busy{opacity:.5;pointer-events:none}   /* at the strip's end, as the message box's send is */
-.roles .rlrow{border:1px solid var(--line2);border-radius:var(--r-m);background:var(--card1);padding:8px 10px}
+.roles .rlrow{padding:8px 10px}
 .roles .rlrow.on{border-color:var(--green)}
 .roles .rltop{display:flex;align-items:center;gap:10px}
 .roles .rlline{flex:1;min-width:0}

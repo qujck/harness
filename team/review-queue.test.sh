@@ -400,5 +400,53 @@ expect("a request for work the work queue has only in Done puts it back in Now, 
        ("work queue: AB-9: back in Now" in r.stdout, [i["key"] for i in json.load(open(WQ))["now"]], len(json.load(open(WQ))["done"])), (True, ["AB-9"], 1))
 del ENV["AGENT_WORK_QUEUE"]
 
+
+# a test reviewer's findings on a plan go to the tester who asked, and to the lead only with a breaks, a question or --lead
+QF = os.path.join(T, "plan", "review-queue.json")
+def rf(*args, who="Tre"):
+    return subprocess.run([sys.executable, os.path.join(here, "review-queue.py"), *args], capture_output=True, text=True,
+                          env={**os.environ, **ENV, "AGENT_REVIEW_QUEUE": QF, "AGENT_NAME": who})
+qf = lambda: json.load(open(QF))
+itf = lambda n: next(i for i in qf()["items"] if i["id"] == n)
+tof = lambda to: [n["text"] for n in qf()["notices"] if n["to"] == to]
+def fq(head, kind="test", who="Tess"):
+    more = ["--files", "plan.md, a.spec.ts"] if kind == "test" else ["--pr", "https://x/pr/AB-40"]
+    return rf("add", kind, "AB-40", "--head", head, *more, "--changed", "c", "--read-for", "r", who=who)
+for head in ("aaa0001", "aaa0002", "aaa0003", "aaa0004", "aaa0005"):
+    fq(head)
+fq("ccc0001", "code", "Dev")
+r = rf("close", "1", "--findings", "a spec passes on a hidden input", "--grades", "breaks=1,tidy=1")
+expect("plan findings with a breaks go to the lead, not the tester",
+       (r.stdout.strip(), itf(1)["state"], itf(1)["told"], len(tof("Lead")), tof("Tess")),
+       ("#1 closed with findings; the delivery lead is told", "lead", "lead", 1, []))
+r = rf("close", "2", "--findings", "which client is this for?", "--grades", "question=1,wrong=1")
+expect("  and with a question", (itf(2)["state"], itf(2)["told"], len(tof("Lead")), tof("Tess")), ("lead", "lead", 2, []))
+r = rf("close", "3", "--findings", "the seed has no such row", "--grades", "wrong=1,tidy=2")
+expect("plan findings graded wrong and tidy go to the tester who asked, passed by the queue",
+       (r.stdout.strip(), itf(3)["state"], itf(3)["told"], "passed" in itf(3), "cleared_with_notes" in itf(3), len(tof("Lead"))),
+       ("#3 closed with findings; Tess, who asked, is told", "done", "tester", True, False, 2))
+expect("  with the words and the grade line, and asked for a new request",
+       ("the seed has no such row\n\nGrades: 0 breaks, 1 wrong, 2 tidy." in tof("Tess")[-1], "send a new request" in tof("Tess")[-1]), (True, True))
+expect("  and nothing waits on the lead for it", rf("passed", "3", who="Lead").returncode, 1)
+r = rf("close", "4", "--findings", "rename the spec", "--grades", "tidy=1")
+expect("all-tidy plan findings clear it with notes: to the tester, passed, the verdict and grades kept",
+       (r.stdout.strip(), itf(4)["state"], itf(4)["told"], itf(4)["cleared_with_notes"], itf(4)["verdict"], itf(4)["grades"]["tidy"], len(tof("Lead"))),
+       ("#4 closed, cleared with notes; Tess is told", "done", "tester", True, "findings", 1, 2))
+expect("  telling the tester: cleared with notes, fix and run, do not send it again",
+       all(w in tof("Tess")[-1] for w in ("cleared your request", "with notes", "Fix them and run", "do not send it again")), True)
+r = rf("close", "6", "--findings", "a cut", "--grades", "tidy=1", "--lead", who="Rev")
+expect("--lead on a code request is refused, nothing closed",
+       (r.returncode, "--lead is for a test request's findings" in r.stderr, itf(6)["state"], len(tof("Lead"))), (1, True, "waiting", 2))
+expect("  and on a clean test verdict", (rf("close", "5", "--clean", "ok", "--lead").returncode, itf(5)["state"]), (1, "waiting"))
+r = rf("close", "5", "--findings", "this bears on the PR", "--grades", "tidy=1", "--lead")
+expect("--lead sends tidy plan findings to the lead", (itf(5)["state"], itf(5)["told"], len(tof("Lead")), len(tof("Tess"))), ("lead", "lead", 3, 2))
+r = rf("close", "6", "--findings", "a cut", "--grades", "tidy=1", who="Rev")
+expect("code findings, all tidy, still go to the lead and wait on it",
+       (r.stdout.strip(), itf(6)["state"], "told" in itf(6), len(tof("Lead"))), ("#6 closed with findings; the delivery lead is told", "lead", False, 4))
+expect("  and the lead passes them on as before", (rf("passed", "6", who="Lead").returncode, itf(6)["state"]), (0, "done"))
+got = [l.split() for l in rf("grades", who="").stdout.splitlines()[1:-1]]
+expect("grades reads the plan findings on, whoever was told",
+       [r[:8] for r in got if r[0] == "test"], [["test", "Tre", "0", "5", "1", "2", "5", "1"]])
+
 sys.exit(1 if fails else 0)
 EOF

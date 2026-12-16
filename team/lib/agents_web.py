@@ -1115,7 +1115,8 @@ def review_queue():
                               "head": text(i.get("head"), 40), "files": text(i.get("files")), "changed": text(i.get("changed")), "read_for": text(i.get("read_for")),
                               "by": text(i.get("by"), 60), "added": stamp(i.get("added")), "state": i["state"], "held": i.get("held") is True,
                               "taken_by": text(i.get("taken_by"), 60), "verdict": text(i.get("verdict"), 10), "words": text(i.get("words")),
-                              "closed": stamp(i.get("closed")), "nothing": i.get("nothing_to_test") is True})
+                              "closed": stamp(i.get("closed")), "nothing": i.get("nothing_to_test") is True,
+                              "cleared": i.get("cleared_with_notes") is True})
             data = {"state": "ok", "items": items}
         except (OSError, ValueError):
             data = {"state": "bad", "file": path, "items": []}
@@ -5770,9 +5771,12 @@ class TermAgent:
         term_agents_changed()
 
     def start_run(self, cmd):
-        """The owner has run a command from the box: it is followed (watch_run) until it finishes."""
+        """The owner has run a command from the box: the agent is told it has started, and it is followed (watch_run) until
+        it finishes."""
         r = {"kind": "run", "cmd": cmd, "at": time.time(), "ts": now_iso(), "raw": b"", "done": 0, "how": "", "lines": [], "thread": self.thread}
         self.note(r)
+        term_tell(self.agent, f"The owner has started the command in your terminal \"{self.label}\". You will be told when it finishes, "
+                  "so do not ask for it again.", lambda: _term_agents.get(self.tid) is self, self.thread)
         threading.Thread(target=self.watch_run, args=(r,), daemon=True).start()
 
     def watch_run(self, r):
@@ -7541,7 +7545,11 @@ html.phone #dhead .role .rwith .ricon{width:20px;height:20px}
 .daylog a:hover{text-decoration:underline}
 /* one line an item: its note after its title, and the two cut short together; hovering shows them whole */
 .workq{padding:6px 10px}
-.teamlog[data-name="~workqueue"]{background:var(--bg)}   /* the page's grey behind the title bar and the section boxes */
+/* The page's grey ground behind a pane's title bar and its section boxes, and the box each section sits in, shaded as
+   the Tabs view's agent cards: the Work queue, Token usage, K8s, Pipelines and Optionals panes. A component's pane takes
+   them with the classes pgcanvas (on its .teamlog) and pgsect (on each section). */
+.teamlog:is(.pgcanvas,[data-name="~workqueue"],[data-name="~tokens"]){background:var(--bg)}
+:is(.pgsect,.workq .sect){border:1px solid var(--line2);border-radius:var(--r-m);background:linear-gradient(180deg,var(--card1),var(--card2))}
 .workq .row{align-items:center;padding:1px 6px;gap:10px}
 .workq .row > a,.workq .key{flex:none;width:var(--wqk,5.5em);max-width:40%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-variant-numeric:tabular-nums}
 .workq .tx{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -7550,7 +7558,7 @@ html.phone #dhead .role .rwith .ricon{width:20px;height:20px}
 .workq .fix.missing{color:var(--amber);font-style:italic}
 .workq .note{margin-left:10px;color:var(--mute)}
 .workq .day{margin:8px 0 2px;padding:0 6px;background:none;color:var(--mute);font-size:.82em;font-weight:650;letter-spacing:.06em;text-transform:uppercase}
-.workq .sect{margin-top:8px;padding:4px 0;border:1px solid var(--line2);border-radius:var(--r-m);background:linear-gradient(180deg,var(--card1),var(--card2))}   /* shaded as the Tabs view's agent cards */
+.workq .sect{margin-top:8px;padding:4px 0}
 .workq .sect:first-child{margin-top:0}
 .workq .sect .day{display:flex;align-items:center;margin:2px 0 4px;padding:0 6px}
 .workq .sect.shut .day{margin-bottom:2px}
@@ -7563,7 +7571,6 @@ html.phone #dhead .role .rwith .ricon{width:20px;height:20px}
 #phone .workq .tx{white-space:normal;overflow:visible;overflow-wrap:anywhere}
 #phone .workq .tx code{white-space:normal;overflow-wrap:anywhere}
 .daylog .note{padding:4px 0 8px;color:var(--mute)}
-.teamlog[data-name="~tokens"]{background:var(--bg)}   /* the page's grey behind the week boxes, as the Work queue's */
 .tokens{overflow-x:auto;padding:0 6px 2px;font-size:calc(var(--t-s)*var(--fs,1))}
 .tokens table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
 .tokens th{font-weight:500;color:var(--mute);padding:2px 8px;text-align:right;line-height:1.2;white-space:nowrap}
@@ -12165,7 +12172,7 @@ function wkNext(d) {
 // Reviews: what waits on the code reviewer and the test reviewer, as the team keeps it with team/review-queue.py. For each
 // reviewer, the request in hand and those waiting, in order (a held one says so), each with its ticket, who asked and
 // how long it has waited; then the findings waiting on the delivery lead, and what was closed today with its verdict (a
-// clean code verdict that needed no tester says "nothing to test").
+// clean code verdict that needed no tester says "nothing to test"; a test request's all-tidy findings are cleared, with notes).
 const wkReviewsOpen = () => (workQueue?.reviews?.items || []).filter(i => i.state !== "done");
 const WK_REVIEWER = {code: "Code reviewer", test: "Test reviewer"};
 function wkReviews(d) {
@@ -12187,7 +12194,7 @@ function wkReviews(d) {
   const lead = items.filter(i => i.state === "lead"), closed = items.filter(i => i.state === "done" && i.closed >= today).sort((a, b) => b.closed - a.closed);
   return body +
     (lead.length ? wkHead("Findings with the lead", lead.length, "a") + lead.map((i, n) => row(i, n + 1, [{text: "findings", tone: "amber"}], i.taken_by)).join("") : "") +
-    (closed.length ? wkHead("Closed today", closed.length) + closed.map((i, n) => row(i, n + 1, [{text: i.verdict === "clean" ? (i.nothing ? "clean · nothing to test" : "clean") : "findings, passed on", tone: i.verdict === "clean" ? "green" : "grey"}], i.taken_by)).join("") : "");
+    (closed.length ? wkHead("Closed today", closed.length) + closed.map((i, n) => row(i, n + 1, [{text: i.verdict === "clean" ? (i.nothing ? "clean · nothing to test" : "clean") : i.cleared ? "cleared with notes" : "findings, passed on", tone: i.verdict === "clean" || i.cleared ? "green" : "grey"}], i.taken_by)).join("") : "");
 }
 // The Backlog: every open ticket the tickets plug-in has, in its groups with how many, folded until opened; a group's rows are
 // read as it opens, BL_PAGE at a time, and the words in the find box narrow them all and open every group (owner,
@@ -16619,7 +16626,9 @@ function agentMenu(anchor, name, beside, rested, confirm, stay) {
   // its model, effort and burn, over its usage graph drawn to the team's scale, as on its card
   const model = a.model ? `<div>${esc(a.model)}${a.effort ? " · " + esc(a.effort) : ""}${a.rate ? " · " + k(a.rate) + " tok/min" : ""}</div>` : "";
   // the advisor model it was started with (claude --advisor), when it has one
-  const advisor = a.advisor ? `<div title="Started with --advisor ${esc(a.advisor)}">Advisor: ${esc(a.advisor[0].toUpperCase() + a.advisor.slice(1))}</div>` : "";
+  // advisorName("claude-fable-5-2") -> "Fable 5.2"; advisorName("opus") -> "Opus".
+  const advisorName = s => s.replace(/^claude-/, "").replace(/-(\d+)-(\d+)(?:-\d{8})?$/, " $1.$2").replace(/^./, c => c.toUpperCase());
+  const advisor = a.advisor ? `<div title="Started with --advisor ${esc(a.advisor)}">Advisor: ${esc(advisorName(a.advisor))}</div>` : "";
   // the subscription that pays for it: this machine's own ("default"), or a named login's ("seconded"); one with no
   // session to read it from says nothing
   const sub = a.login ? `<div title="Runs on the ${esc(a.login)} login, not this machine's own">Subscription: seconded (${esc(a.login)})</div>`
