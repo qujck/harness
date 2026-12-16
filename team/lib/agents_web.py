@@ -1115,7 +1115,7 @@ def review_queue():
                               "head": text(i.get("head"), 40), "files": text(i.get("files")), "changed": text(i.get("changed")), "read_for": text(i.get("read_for")),
                               "by": text(i.get("by"), 60), "added": stamp(i.get("added")), "state": i["state"], "held": i.get("held") is True,
                               "taken_by": text(i.get("taken_by"), 60), "verdict": text(i.get("verdict"), 10), "words": text(i.get("words")),
-                              "closed": stamp(i.get("closed"))})
+                              "closed": stamp(i.get("closed")), "nothing": i.get("nothing_to_test") is True})
             data = {"state": "ok", "items": items}
         except (OSError, ValueError):
             data = {"state": "bad", "file": path, "items": []}
@@ -8414,6 +8414,14 @@ html.phone #menu .thjoinkey{font-size:16px}
 #menu .hd:last-child{margin-bottom:0;border-bottom:0}
 #menu .hd ~ .hd{margin-top:6px;border-top:1px solid var(--line);padding-top:8px}
 #menu .mi svg{flex:none;width:14px;height:14px;color:var(--mute)}
+#menu[data-key^="link:"]{min-width:260px;max-width:min(440px,calc(100vw - 12px));padding:8px 10px 12px;border-radius:var(--r-l,10px)}
+#menu .lkh{display:flex;align-items:center;gap:8px;padding:2px 0 8px 4px}
+#menu .lkh > svg{flex:none;width:16px;height:16px}
+#menu .lkh b{flex:1;font-weight:650}
+#menu .lkb{display:grid;place-items:center;width:28px;height:28px;padding:0;border:0;border-radius:var(--r-s);background:none;color:var(--text2);cursor:pointer}
+#menu .lkb:hover{background:var(--on);color:var(--text)}
+#menu .lkb svg{width:16px;height:16px}
+#menu .lku{padding:0 4px;line-height:1.45;overflow-wrap:anywhere;user-select:text}
 #menu .mi svg.off{visibility:hidden}
 #menu .mi svg.tick{margin-left:auto}
 #menu .mi .dot{flex:none;width:10px;height:10px;margin:0 2px;border-radius:50%;background:var(--c)}
@@ -12156,7 +12164,8 @@ function wkNext(d) {
 }
 // Reviews: what waits on the code reviewer and the test reviewer, as the team keeps it with team/review-queue.py. For each
 // reviewer, the request in hand and those waiting, in order (a held one says so), each with its ticket, who asked and
-// how long it has waited; then the findings waiting on the delivery lead, and what was closed today with its verdict.
+// how long it has waited; then the findings waiting on the delivery lead, and what was closed today with its verdict (a
+// clean code verdict that needed no tester says "nothing to test").
 const wkReviewsOpen = () => (workQueue?.reviews?.items || []).filter(i => i.state !== "done");
 const WK_REVIEWER = {code: "Code reviewer", test: "Test reviewer"};
 function wkReviews(d) {
@@ -12178,7 +12187,7 @@ function wkReviews(d) {
   const lead = items.filter(i => i.state === "lead"), closed = items.filter(i => i.state === "done" && i.closed >= today).sort((a, b) => b.closed - a.closed);
   return body +
     (lead.length ? wkHead("Findings with the lead", lead.length, "a") + lead.map((i, n) => row(i, n + 1, [{text: "findings", tone: "amber"}], i.taken_by)).join("") : "") +
-    (closed.length ? wkHead("Closed today", closed.length) + closed.map((i, n) => row(i, n + 1, [{text: i.verdict === "clean" ? "clean" : "findings, passed on", tone: i.verdict === "clean" ? "green" : "grey"}], i.taken_by)).join("") : "");
+    (closed.length ? wkHead("Closed today", closed.length) + closed.map((i, n) => row(i, n + 1, [{text: i.verdict === "clean" ? (i.nothing ? "clean · nothing to test" : "clean") : "findings, passed on", tone: i.verdict === "clean" ? "green" : "grey"}], i.taken_by)).join("") : "");
 }
 // The Backlog: every open ticket the tickets plug-in has, in its groups with how many, folded until opened; a group's rows are
 // read as it opens, BL_PAGE at a time, and the words in the find box narrow them all and open every group (owner,
@@ -16242,15 +16251,20 @@ menu.addEventListener("click", e => {
   o.onclick = ev => { ev.stopPropagation(); o.remove(); };
   $("#phpor")?.remove(); document.body.append(o);
 }, true);
-// A link anywhere on the page (any pane, either mode) has the page's menu: Open, as a click on it would (a file in the
-// page's document view, anything else in a new tab), and Copy, its address (a file, its path). A right-click opens it,
-// and so does a moment's rest on the link, going again when the pointer leaves both, as a portrait's does.
+// A link anywhere on the page (any pane, either mode) has the page's menu: a head saying Link (File for a file in the
+// page's document view) with Open, as a click on it would (a file in the document view, anything else in a new tab),
+// and Copy, its address (a file, its path), as icons on its right, and the whole address under it. Open closes the
+// menu; Copy shows a tick and leaves it open. A right-click opens it, and so does a moment's rest on the link, going
+// again when the pointer leaves both, as a portrait's does.
 const LINK_COPY = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><rect x="5.5" y="5.5" width="8" height="8" rx="1.5"/><path d="M10.5 3.5v-1a1 1 0 0 0-1-1h-6a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h1"/></svg>';
+const LINK_ICON = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M6.8 9.2a3 3 0 0 0 4.2 0l2.2-2.2a3 3 0 0 0-4.2-4.2l-.9.9"/><path d="M9.2 6.8a3 3 0 0 0-4.2 0L2.8 9a3 3 0 0 0 4.2 4.2l.9-.9"/></svg>';
 const linkAt = el => { const a = !phoneOn() && el?.closest?.("a[href]:not(#menu a)"); return a && /^(https?:|\/doc\?)/.test(a.getAttribute("href")) ? a : null; };
 function linkMenu(a, rested) {
   const doc = a.getAttribute("href").startsWith("/doc?"), text = doc ? new URLSearchParams(a.getAttribute("href").slice(5)).get("p") : a.href;
-  menuAt(a, "link:" + text, `<div class="hd"><div>${esc(text.length > 60 ? text.slice(0, 57) + "…" : text)}</div></div>` +
-    `<div class="mi" data-la="open">${MENU_ICON.open}Open</div><div class="mi" data-la="copy">${LINK_COPY}${doc ? "Copy path" : "Copy link"}</div>`, true);
+  menuAt(a, "link:" + text, `<div class="lkh">${LINK_ICON}<b>${doc ? "File" : "Link"}</b>` +
+    `<button type="button" class="lkb" data-la="open" title="Open" aria-label="Open">${MENU_ICON.tab}</button>` +
+    `<button type="button" class="lkb" data-la="copy" title="${doc ? "Copy path" : "Copy link"}" aria-label="${doc ? "Copy path" : "Copy link"}">${LINK_COPY}</button></div>` +
+    `<div class="lku">${esc(text)}</div>`, true);
   // by the pointer, not beside the link's box: a link that wraps has a box as wide as its widest line
   if (linkPt) {
     const [x, y] = linkPt, w = menu.offsetWidth, h = menu.offsetHeight;
@@ -16258,9 +16272,9 @@ function linkMenu(a, rested) {
     menu.style.top = Math.max(6, Math.min(y + 8, innerHeight - h - 6)) + "px";
   }
   if (rested) menu.dataset.rested = "1";
-  menu.querySelectorAll("[data-la]").forEach(mi => mi.onclick = async ev => { ev.stopPropagation(); menuOff(true);
-    if (mi.dataset.la === "open") return doc ? a.click() : window.open(a.href, "_blank", "noopener");
-    try { await navigator.clipboard.writeText(text); } catch (err) {} });
+  menu.querySelectorAll("[data-la]").forEach(b => b.onclick = async ev => { ev.stopPropagation();
+    if (b.dataset.la === "open") { menuOff(true); return doc ? a.click() : window.open(a.href, "_blank", "noopener"); }
+    try { await navigator.clipboard.writeText(text); b.innerHTML = MENU_ICON.check; b.title = "Copied"; } catch (err) {} });
 }
 document.addEventListener("contextmenu", e => { const a = linkAt(e.target); if (a) { e.preventDefault(); e.stopImmediatePropagation(); linkMenu(a, false); } }, true);
 let linkRest = null, linkPt = null;   // the link the pointer rests on, and where the pointer is

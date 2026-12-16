@@ -197,10 +197,10 @@ for f in ("AGENTS.optional.md", "CLAUDE.recommended.md"):
     shutil.copy(os.path.join(src, f), ROOT)
 wr(os.path.join(ROOT, "agents", "roster.json"), json.dumps({"agents": []}))
 got = roles()
-expect("the shipped files give Shared and every role, with rules only the delivery lead's",
+expect("the shipped files give Shared and every role, with rules only the delivery lead's and the code reviewer's",
        ([k for k in got], {k: [o["id"] for o in v["optionals"]] for k, v in got.items() if v["optionals"]}),
        (["shared", "delivery-lead", "developer", "tester", "code-reviewer", "test-reviewer", "head-of-testing", "head-of-operations",
-         "process-improvement"], {"delivery-lead": ["bench-needs-reason", "lanes"]}))
+         "process-improvement"], {"delivery-lead": ["bench-needs-reason", "lanes"], "code-reviewer": ["nothing-to-test"]}))
 expect("  and the shipped recommended list names no rule, so recommend switches nothing on",
        (ro("recommend").stdout.strip(), os.path.exists(L)), ("no recommended rule left to switch on", False))
 
