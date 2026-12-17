@@ -3,6 +3,7 @@
 #
 #   bash team/agents-web.sh               serve http://127.0.0.1:8787 (AGENT_WEB_PORT) until interrupted
 #   bash team/agents-web.sh --self-test   the server's own checks, against fixtures
+#   bash team/agents-web.sh --refresh-tokens   bring the Token usage cache up to date and write it, then exit
 #
 # WHAT IT SHOWS. Every running agent on the roster as a card, in sections by role (Lead, Developers, Testers,
 # Reviewer, Others): its state, context, model, ticket, the last few minutes of its burn, and the last turns of its
@@ -55,5 +56,8 @@ _here="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 . "$_here/../scripts/lib/harness-env.sh" 2>/dev/null || true
 
 command -v python3 >/dev/null 2>&1 || { echo "agents-web: needs python3" >&2; exit 2; }
+# --refresh-tokens: bring the Token usage cache up to date and write it, then exit (team/team-summary.service runs it
+# before each daily summary)
+if [ "${1:-}" = --refresh-tokens ] && [ "$#" -eq 1 ]; then exec python3 "$_here/lib/agents_web.py" --refresh-tokens; fi
 if selftest_requested "$@"; then exec python3 "$_here/lib/agents_web.py" --self-test; fi
 exec python3 "$_here/lib/agents_web.py"

@@ -252,6 +252,25 @@ expect("  and a start from the spawn log at its UTC time, in summer time too",
        [e["at"] for e in json.loads(body)["events"] if e["kind"] == "started"], [at])
 s.shutdown()
 os.environ.pop("AGENT_LANES", None)
+# the Lanes pane's Now view: what it reads from the review queue beside each ticket's step
+def component_py(name):
+    spec = importlib.util.spec_from_file_location(f"component_{name.replace('-', '_')}", os.path.join(here, "components", name, "component.py"))
+    m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m); m.init(w)
+    return m
+ln, now, gh = component_py("lanes"), 2_000_000_000, lambda n: f"https://github.com/own/app/pull/{n}"
+items = [{"kind": "code", "key": "T1", "pr": gh(5), "state": "taken", "taken_by": "Rev", "added": now - 600},
+         {"kind": "code", "key": "T2", "pr": gh(6), "state": "done", "verdict": "findings", "grades": {"breaks": 1, "tidy": 0}, "added": now - 900, "closed": now - 300, "passed": now - 200},
+         {"kind": "code", "key": "T2", "pr": gh(7), "state": "lead", "verdict": "findings", "added": now - 400, "closed": now - 100},
+         *({"kind": "code", "key": "T3", "pr": gh(8), "state": "done", "verdict": "clean", "added": now - 9000, "closed": now - 9000 + 60 * i} for i in range(1, 6))]
+f = ln.queue_facts(items, now)
+expect("Now: each ticket's open steps, a pull request's repository and number read from its address",
+       [(k, [(o["step"], o["repo"], o["pr"], o["by"], o["taken"], o["since"]) for o in v]) for k, v in sorted(f["open"].items())],
+       [("T1", [("code review", "app", 5, "Rev", True, now - 600)]), ("T2", [("the lead", "app", 7, "", False, now - 100)])])
+expect("  findings passed on hold the rest of the ticket up", f["blocks"], {"T2": [{"step": "code review", "repo": "app", "pr": 6, "grades": {"breaks": 1}, "since": now - 300}]})
+expect("  a step's usual time once five have closed in the week, and the reviewers' queues", (f["norms"], f["queues"]),
+       ({"code review": [240, 600]}, {"code": {"n": 1, "oldest": now - 600}, "test": {"n": 0, "oldest": None}}))
+expect("  and the rounds of each pull request", (f["rounds"][f"T3|{gh(8)}"], f["rounds"][f"T2|{gh(6)}"]), ({"code": 5}, {"code": 1}))
+expect("  its view is on the pane", ('["now", "Now: who is on what", WL_ICON.ticket]' in w.PAGE, "function wlByNow(d, lanes)" in w.PAGE), (True, True))
 # the repo's Pipelines pane: the gh stand-in answers for one repository, and refuses any other
 os.makedirs(os.path.join(T, "plbin"))
 t0 = int(time.time())
@@ -356,5 +375,21 @@ for f in ("one.sh", "one.sh.bak", "two.bak-2026-10-20", "bakery"):
     open(os.path.join(bar, f), "w").write("#!/bin/sh\n"); os.chmod(os.path.join(bar, f), 0o755)
 w.SHIPPED_BAR, w.bar_dir, w.run_plugin = bar, lambda: os.path.join(T, "none"), lambda *a: None
 expect("a bar plug-in's backup beside it is not run as another", [p["key"] for p in w.plugins({})], ["bakery", "one"])
+# the repo's Pulse pane: it loads with its state and its pane; the summary team-summary.py wrote, with each step's
+# waiting taken from the review queue now; with none yet, why
+summ = os.path.join(T, "summary.json")
+os.environ.update(AGENT_TEAM_SUMMARY=summ, AGENT_REVIEW_QUEUE=os.path.join(T, "pulse-queue.json"))
+w, err = load("daily-summary", os.path.join(here, "components"))
+expect("the shipped daily-summary component loads with its state and its pane",
+       (err, "dailysummary" in w.COMPONENT_STATE, "COMPONENT_PANES.dailysummary" in w.PAGE, "not yet readable</span>" in w.PAGE), ("", True, True, True))
+got = w.COMPONENT_STATE["dailysummary"]()
+expect("  with no summary yet it says what writes it", (got["summary"], "team/team-summary.py writes it" in got["why"]), (None, True))
+json.dump({"flow": {"steps": [{"step": "code review", "kind": "code", "waiting": 9}, {"step": "lead", "kind": "lead", "waiting": 9}]}, "fail": []}, open(summ, "w"))
+json.dump({"items": [{"kind": "code", "state": "waiting", "added": time.time() - 60}, {"kind": "code", "state": "done"},
+                     {"kind": "test", "state": "lead", "closed": time.time() - 120}]}, open(os.path.join(T, "pulse-queue.json"), "w"))
+got = w.COMPONENT_STATE["dailysummary"]()["summary"]["flow"]["steps"]
+expect("  each step's waiting is the queue's now: a review waiting or taken, findings with the lead",
+       [(st["step"], st["waiting"], round(st["oldest"] / 60)) for st in got], [("code review", 1, 1), ("lead", 1, 2)])
+for k in ("AGENT_TEAM_SUMMARY", "AGENT_REVIEW_QUEUE"): os.environ.pop(k)
 sys.exit(1 if fails else 0)
 EOF

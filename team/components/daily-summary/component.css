@@ -1,0 +1,169 @@
+/* The Pulse pane (components/daily-summary): key figures, Flow and Cost side by side, then Quality, in the page's own
+   tokens so every theme restyles it. It adds the key colour and the developer blue, as the Lanes pane does. Under 560px
+   wide (the phone, or a narrow pane) the same markup stacks. */
+.dailysummary{--dskey:var(--hl-n);--dsdev:#58a6ff;--dsfs:var(--fs,1);container-type:inline-size}
+:root.light .dailysummary{--dsdev:#0969da}
+.dailysummary svg{flex:none;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+.dailysummary .thead .dssum b{color:var(--text);font-weight:650}
+.dailysummary .dstrip{color:var(--red);font-weight:650}
+.dailysummary .dsbody{flex:1;min-height:0;overflow:auto;padding:0 10px 10px;display:flex;flex-direction:column;gap:8px;font-size:calc(var(--t-m)*var(--dsfs));line-height:1.35;color:var(--text)}
+.dailysummary .dsbody > *{flex:none}
+.dailysummary a{color:inherit;text-decoration:none}
+
+/* the one note that stands for every comparison not yet readable */
+.dailysummary .dsnote{display:flex;align-items:center;gap:6px;padding:5px 9px;border-radius:var(--r-s);background:var(--soft);border:1px dashed var(--line2);color:var(--mute);font-size:calc(var(--t-s)*var(--dsfs))}
+.dailysummary .dsnote b{color:var(--text2);font-weight:650}
+
+/* key figures */
+.dailysummary .dskpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
+.dailysummary .dskp{min-width:0;padding:9px 11px 10px;display:grid;gap:1px}
+.dailysummary .dskp .l{font-size:calc(var(--t-s)*var(--dsfs));color:var(--mute);display:flex;align-items:center;gap:5px}
+.dailysummary .dskp .v{font:650 calc(var(--t-xxl)*var(--dsfs))/1.15 var(--mono);color:var(--text);letter-spacing:-.02em;display:flex;align-items:baseline;gap:6px}
+.dailysummary .dskp .v small{font:400 calc(var(--t-s)*var(--dsfs)) var(--sans);color:var(--mute);letter-spacing:0}
+.dailysummary .dskp .s{font-size:calc(var(--t-xs)*var(--dsfs));color:var(--mute);display:flex;align-items:center;gap:5px;min-height:15px;white-space:nowrap}
+.dailysummary .dskp .s .x{min-width:0;overflow:hidden;text-overflow:ellipsis;margin-right:auto}
+.dailysummary .dsatt{color:var(--amber);font-weight:650}
+
+/* change chips: green better, red worse, muted when about the same; never amber */
+.dailysummary .dschip{display:inline-flex;align-items:center;gap:2px;font:650 calc(var(--t-xs)*var(--dsfs)) var(--mono);padding:0 4px;height:15px;border-radius:8px;white-space:nowrap;flex:none}
+.dailysummary .dschip.up{color:var(--green);background:color-mix(in srgb,var(--green) 13%,transparent)}
+.dailysummary .dschip.dn{color:var(--red);background:color-mix(in srgb,var(--red) 12%,transparent)}
+.dailysummary .dschip.eq{color:var(--mute);background:var(--track)}
+
+/* cards and section headers, as the Work pane's */
+.dailysummary .dsrow2{display:grid;grid-template-columns:minmax(0,1.35fr) minmax(0,1fr);gap:8px;align-items:stretch}
+.dailysummary .dscd{min-width:0;padding:6px 10px 8px}
+.dailysummary .dssh{display:flex;align-items:center;gap:6px;font-size:calc(var(--t-xs)*var(--dsfs));font-weight:650;letter-spacing:.07em;text-transform:uppercase;color:var(--mute);height:20px;margin-bottom:2px;white-space:nowrap}
+.dailysummary .dssh .n{color:var(--dskey);font-family:var(--mono);letter-spacing:0}
+.dailysummary .dssh .r{margin-left:auto;min-width:0;text-transform:none;letter-spacing:0;font-weight:400;color:var(--faint);overflow:hidden;text-overflow:ellipsis}
+.dailysummary .dsnone{color:var(--mute);font-size:calc(var(--t-s)*var(--dsfs));padding:4px 0}
+
+/* flow */
+.dailysummary table.dsfw{width:100%;border-collapse:collapse;table-layout:fixed}
+.dailysummary .dsfw th{font-size:calc(var(--t-xs)*var(--dsfs));font-weight:400;color:var(--faint);text-align:left;padding:0 6px 3px 0;white-space:nowrap}
+.dailysummary .dsfw td{height:30px;padding:0 6px 0 0;border-top:1px solid var(--line);white-space:nowrap;vertical-align:middle;overflow:hidden}
+.dailysummary .dsfw tbody tr:hover td{background:var(--track)}
+.dailysummary .dsfw .stp{font-weight:650;color:var(--text)}
+.dailysummary .dsfw tr.idle .stp{color:var(--mute);font-weight:400}
+.dailysummary .dsfw tr.hot td{background:color-mix(in srgb,var(--amber) 8%,transparent)}
+.dailysummary .wt{display:flex;align-items:center;gap:5px}
+.dailysummary .wt b{font:650 calc(var(--t-m)*var(--dsfs)) var(--mono);width:14px;text-align:right}
+.dailysummary tr.idle .wt b{color:var(--faint);font-weight:400}
+.dailysummary .pips{display:flex;gap:2px}
+.dailysummary .pips i{width:6px;height:6px;border-radius:2px;background:var(--dsdev)}
+.dailysummary .old{font-family:var(--mono);color:var(--text2)}
+.dailysummary .old.none{color:var(--faint)}
+.dailysummary .old.late{color:var(--amber);font-weight:650;display:inline-flex;align-items:center;gap:3px}
+.dailysummary .md{display:flex;align-items:center;gap:6px}
+.dailysummary .md .tr{flex:1;height:6px;border-radius:3px;background:var(--track);overflow:hidden}
+.dailysummary .md .tr i{display:block;height:100%;border-radius:3px;background:color-mix(in srgb,var(--dsdev) 70%,transparent)}
+.dailysummary .md .v{font:calc(var(--t-s)*var(--dsfs)) var(--mono);color:var(--text2);width:42px;text-align:right;flex:none}
+
+/* cost */
+.dailysummary .dsstack{display:flex;height:12px;border-radius:4px;overflow:hidden;gap:2px;margin:4px 0 6px}
+.dailysummary .dsstack i{display:block;height:100%;min-width:2px}
+.dailysummary .dshatch{background:repeating-linear-gradient(45deg,var(--line2) 0 3px,transparent 3px 6px)}
+.dailysummary .dscr{display:grid;grid-template-columns:10px minmax(0,1fr) auto 34px auto;gap:6px;align-items:center;height:27px;border-top:1px solid var(--line)}
+.dailysummary .dscr .nm{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dailysummary .dscr .dot{width:8px;height:8px;border-radius:2px}
+.dailysummary .dscr .v{font:650 calc(var(--t-m)*var(--dsfs)) var(--mono);text-align:right}
+.dailysummary .dscr .p{font:calc(var(--t-xs)*var(--dsfs)) var(--mono);color:var(--mute);text-align:right}
+.dailysummary .dscr.tot{border-top:0;font-weight:650}
+.dailysummary .dscr.tot .v{font-size:calc(var(--t-l)*var(--dsfs))}
+.dailysummary .dscr.rest .nm,.dailysummary .dscr.rest .v{color:var(--mute)}
+
+/* developer and tester cost per merged PR, under Flow: the groups' figures beside the three dearest */
+.dailysummary .dscol{display:flex;flex-direction:column;gap:8px;min-width:0}
+.dailysummary .dscol > .dscd{flex:none}
+.dailysummary .dscol > .dsdt{flex:1;padding:5px 10px 6px}
+.dailysummary .dsdt .dssh{margin-bottom:0}
+.dailysummary .dsdtg{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:12px}
+.dailysummary table.dsdtt{width:100%;border-collapse:collapse;table-layout:fixed}
+.dailysummary .dsdtt th{font-size:calc(var(--t-xs)*var(--dsfs));font-weight:400;color:var(--faint);text-align:right;padding:0 0 1px 4px;white-space:nowrap}
+.dailysummary .dsdtt th:first-child{width:27%}
+.dailysummary .dsdtt td{height:19px;border-top:1px solid var(--line);font:calc(var(--t-s)*var(--dsfs)) var(--mono);color:var(--text2);text-align:right;padding:0 0 0 4px;white-space:nowrap}
+.dailysummary .dsdtt td b{color:var(--text);font-weight:650}
+.dailysummary .dsdtt td.g{font:calc(var(--t-s)*var(--dsfs)) var(--sans);color:var(--text);text-align:left;padding:0}
+.dailysummary .dsdtt td.u{color:var(--mute)}
+.dailysummary .dsdtt td.na{font:italic calc(var(--t-s)*var(--dsfs)) var(--sans);color:var(--faint);text-align:left}
+.dailysummary .dsdtt td.na svg{vertical-align:-2px;margin-right:3px}
+.dailysummary .dstops{min-width:0}
+.dailysummary .dstops .h{font-size:calc(var(--t-xs)*var(--dsfs));color:var(--faint);padding:0 0 1px;white-space:nowrap}
+.dailysummary .dstop{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:6px;align-items:center;height:19px;border-top:1px solid var(--line);font-size:calc(var(--t-s)*var(--dsfs))}
+.dailysummary a.dstop:hover{background:var(--track)}
+.dailysummary a.dstop:hover .k{text-decoration:underline}
+.dailysummary .dstop .k{font:650 calc(var(--t-s)*var(--dsfs)) var(--mono);color:var(--dskey)}
+.dailysummary .dstop .who{color:var(--mute);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dailysummary .dstop .v{font:calc(var(--t-xs)*var(--dsfs)) var(--mono);color:var(--text2);white-space:nowrap}
+
+/* quality: the rates and fail lines on the left, the hotfixes grouped by repository on the right */
+.dailysummary .dsqg{display:grid;grid-template-columns:186px minmax(0,1fr);gap:12px}
+.dailysummary .dsqm{display:grid;gap:6px;align-content:start;min-width:0}
+.dailysummary .dsmt{border:1px solid var(--line);background:var(--card2);border-radius:var(--r-s);padding:6px 8px;display:grid;gap:2px}
+.dailysummary .dsmt .l{font-size:calc(var(--t-s)*var(--dsfs));color:var(--mute);line-height:1.25}
+.dailysummary .dsmt .v{display:flex;align-items:center;gap:6px;font:650 calc(var(--t-l)*var(--dsfs)) var(--mono)}
+.dailysummary .dsmt.na{border-style:dashed;background:transparent}
+.dailysummary .dsmt.na .v{font:italic 400 calc(var(--t-s)*var(--dsfs)) var(--sans);color:var(--faint);gap:4px}
+.dailysummary .dsfl{margin-top:4px;min-width:0}
+.dailysummary .dsfc{display:flex;align-items:center;gap:6px;height:19px;border-top:1px solid var(--line);font-size:calc(var(--t-s)*var(--dsfs));color:var(--text2)}
+.dailysummary .dsfc .nm{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dailysummary .dsfc.trip .nm{color:var(--red);font-weight:650}
+.dailysummary .dsfc .sqs{display:flex;gap:3px;flex:none}
+.dailysummary .dsfc .sqs i{width:8px;height:8px;border-radius:2px}
+.dailysummary .dsfc .sqs i.ok{background:var(--green)}
+.dailysummary .dsfc .sqs i.trip{background:var(--red)}
+.dailysummary .dsfc .sqs i.na{box-shadow:inset 0 0 0 1px var(--faint)}
+.dailysummary .dsft{font-size:calc(var(--t-xs)*var(--dsfs));color:var(--red);padding:0 0 4px 8px;line-height:1.25}
+.dailysummary .dshot{min-width:0}
+.dailysummary .dsgrp{display:grid;grid-template-columns:116px minmax(0,1fr);border-top:1px solid var(--line);padding:1px 0}
+.dailysummary .dsgrp .rp{font:650 calc(var(--t-s)*var(--dsfs)) var(--mono);color:var(--text2);padding:5px 8px 0 0;line-height:1.3;overflow-wrap:anywhere}
+.dailysummary .dsgrp .rp span{display:block;color:var(--faint);font:400 calc(var(--t-xs)*var(--dsfs)) var(--sans)}
+.dailysummary .dshr{display:grid;grid-template-columns:92px 70px minmax(0,1fr) 46px;gap:6px;align-items:center;height:22px;border-radius:var(--r-xs);padding:0 4px}
+.dailysummary .dshr:hover{background:var(--track)}
+.dailysummary a.dshr:hover :is(.k,.tt){text-decoration:underline}
+.dailysummary .dshr .pr{font:calc(var(--t-xs)*var(--dsfs)) var(--mono);color:var(--faint);text-align:right;justify-self:end;white-space:nowrap}
+.dailysummary .dshr .ver{justify-self:start;max-width:100%;display:inline-block;padding:0 5px;height:16px;border-radius:var(--r-s);background:color-mix(in srgb,var(--dskey) 12%,transparent);color:var(--dskey);font:calc(var(--t-xs)*var(--dsfs))/16px var(--mono);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.dailysummary .dshr .ver.br{background:var(--track);color:var(--mute)}
+.dailysummary .dshr .k{font:650 calc(var(--t-s)*var(--dsfs)) var(--mono);color:var(--dskey);white-space:nowrap}
+.dailysummary .dshr .tt{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--text)}
+
+/* narrow: the same markup stacked, for the phone */
+@container (max-width:560px){
+  .dailysummary .thead .dssum{flex-basis:100%;white-space:normal}
+  .dailysummary .dsbody{padding:0 12px 16px;gap:10px}
+  .dailysummary .dskpis{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .dailysummary :is(.dsrow2,.dsqg){grid-template-columns:minmax(0,1fr)}
+  .dailysummary .dsdtg{grid-template-columns:minmax(0,1fr);gap:8px}
+  .dailysummary :is(.dsdtt td,.dstop){height:30px}
+  .dailysummary .dsfw td{height:34px}
+  .dailysummary .dsfw col.c3{width:62px}
+  .dailysummary .md .tr{display:none}
+  .dailysummary .dsgrp{grid-template-columns:minmax(0,1fr)}
+  .dailysummary .dsgrp .rp{padding:6px 0 2px;display:flex;gap:6px;align-items:baseline}
+  .dailysummary .dsgrp .rp span{display:inline}
+  .dailysummary .dshr{grid-template-columns:auto auto minmax(0,1fr);justify-items:start;grid-template-areas:"v k pr" "t t t";height:auto;padding:5px 2px;row-gap:1px}
+  .dailysummary .dshr .ver{grid-area:v}
+  .dailysummary .dshr .k{grid-area:k}
+  .dailysummary .dshr .pr{grid-area:pr}
+  .dailysummary .dshr .tt{grid-area:t;white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
+  .dailysummary .dscr{height:30px}
+}
+
+/* each card's "?", and the one popover it and the fail-line squares open (on the body, so it outlives a redraw) */
+.dailysummary .dshelp{flex:none;width:15px;height:15px;margin-left:6px;padding:0;border:1px solid var(--line2);border-radius:50%;background:transparent;color:var(--mute);font:650 calc(var(--t-xs)*var(--dsfs))/13px var(--sans);text-align:center;cursor:pointer;letter-spacing:0;text-transform:none}
+.dailysummary .dshelp:hover,.dailysummary .dshelp:focus-visible{color:var(--text);border-color:var(--mute)}
+.dailysummary .dskp .l .dshelp{margin-left:auto}
+.dailysummary .dsmt .l{display:flex;align-items:flex-start;gap:4px}
+.dailysummary .dsmt .l .dshelp{margin-left:auto}
+.dailysummary .dsfc .sqs i[data-dsl]{cursor:pointer;outline-offset:2px}
+.dailysummary .dsfkey{display:flex;flex-wrap:wrap;align-items:center;gap:0 9px;font-size:calc(var(--t-xs)*var(--dsfs));line-height:14px;color:var(--faint);margin:-2px 0 1px}
+.dailysummary .dsfkey i{display:inline-block;width:7px;height:7px;border-radius:2px;margin-right:4px}
+.dailysummary .dsfkey i.ok{background:var(--green)}
+.dailysummary .dsfkey i.trip{background:var(--red)}
+.dailysummary .dsfkey i.na{box-shadow:inset 0 0 0 1px var(--faint)}
+.dsqpop{position:fixed;z-index:9999;padding:8px 10px;border:1px solid var(--line2);border-radius:var(--r-m);background:var(--box);color:var(--text);font:calc(var(--t-s)*var(--fs,1))/1.4 var(--sans);display:grid;gap:5px}
+.dsqpop[hidden]{display:none}
+.dsqpop .p b{display:block;font-size:calc(var(--t-xs)*var(--fs,1));text-transform:uppercase;letter-spacing:.07em;color:var(--mute);font-weight:650}
+.dsqpop .t{font-weight:650}
+.dsqpop .c{color:var(--mute);font-size:calc(var(--t-xs)*var(--fs,1))}
+@media (hover:none){.dailysummary .dsfc{height:30px}.dailysummary .dsfc .sqs{gap:6px}.dailysummary .dsfc .sqs i{width:12px;height:12px}}
