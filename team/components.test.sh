@@ -259,14 +259,17 @@ def component_py(name):
     return m
 ln, now, gh = component_py("lanes"), 2_000_000_000, lambda n: f"https://github.com/own/app/pull/{n}"
 items = [{"kind": "code", "key": "T1", "pr": gh(5), "state": "taken", "taken_by": "Rev", "added": now - 600},
-         {"kind": "code", "key": "T2", "pr": gh(6), "state": "done", "verdict": "findings", "grades": {"breaks": 1, "tidy": 0}, "added": now - 900, "closed": now - 300, "passed": now - 200},
+         {"kind": "code", "key": "T2", "pr": gh(6), "by": "Dev", "state": "done", "verdict": "findings", "grades": {"breaks": 1, "tidy": 0}, "added": now - 900, "closed": now - 300, "passed": now - 200},
          {"kind": "code", "key": "T2", "pr": gh(7), "state": "lead", "verdict": "findings", "added": now - 400, "closed": now - 100},
          *({"kind": "code", "key": "T3", "pr": gh(8), "state": "done", "verdict": "clean", "added": now - 9000, "closed": now - 9000 + 60 * i} for i in range(1, 6))]
 f = ln.queue_facts(items, now)
 expect("Now: each ticket's open steps, a pull request's repository and number read from its address",
        [(k, [(o["step"], o["repo"], o["pr"], o["by"], o["taken"], o["since"]) for o in v]) for k, v in sorted(f["open"].items())],
        [("T1", [("code review", "app", 5, "Rev", True, now - 600)]), ("T2", [("the lead", "app", 7, "", False, now - 100)])])
-expect("  findings passed on hold the rest of the ticket up", f["blocks"], {"T2": [{"step": "code review", "repo": "app", "pr": 6, "grades": {"breaks": 1}, "since": now - 300}]})
+expect("  findings passed on hold the rest of the ticket up, back with whoever asked", f["blocks"], {"T2": [{"step": "code review", "repo": "app", "pr": 6, "back": "Dev", "grades": {"breaks": 1}, "since": now - 300}]})
+expect("  but not while a step is still open on that pull request", ln.queue_facts([
+           {"kind": "test", "key": "T4", "pr": gh(9), "by": "Tess", "state": "waiting", "added": now - 900},
+           {"kind": "code", "key": "T4", "pr": gh(9), "by": "Dev", "state": "done", "verdict": "findings", "added": now - 500, "closed": now - 300, "passed": now - 200}], now)["blocks"], {})
 expect("  a step's usual time once five have closed in the week, and the reviewers' queues", (f["norms"], f["queues"]),
        ({"code review": [240, 600]}, {"code": {"n": 1, "oldest": now - 600}, "test": {"n": 0, "oldest": None}}))
 expect("  and the rounds of each pull request", (f["rounds"][f"T3|{gh(8)}"], f["rounds"][f"T2|{gh(6)}"]), ({"code": 5}, {"code": 1}))

@@ -97,9 +97,9 @@ def queue_facts(items, now=None):
             ticket, one per request (a ticket with two pull requests can be at two), the oldest first; "by" is who has
             taken it; findings not yet passed on are at "the lead", since their verdict;
     queues  {"code"|"test": {"n": open requests, "oldest": when the oldest was asked}}, the two reviewers' queues;
-    blocks  {ticket: [{"step", "repo", "pr", "grades", "since"}]}, each pull request of a ticket with nothing open whose
-            last request closed with findings that were passed on: what holds the rest of the ticket up until it is
-            fixed."""
+    blocks  {ticket: [{"step", "repo", "pr", "back", "grades", "since"}]}, each pull request of a ticket with nothing
+            open whose last request closed with findings that were passed on: what holds the rest of the ticket up until
+            it is fixed; "back" is who must answer them, the one who asked for the request."""
     now = now or time.time()
     took, rounds, opened, queues = {}, {}, {}, {k: {"n": 0, "oldest": None} for k in STEP}
     for i in items:
@@ -143,9 +143,9 @@ def queue_facts(items, now=None):
                 last[k] = i
     blocks = {}
     for (key, url), i in last.items():
-        if i.get("state") == "done" and i.get("verdict") == "findings":
+        if i.get("state") == "done" and i.get("verdict") == "findings" and not any(o["url"] == url for o in opened.get(key, [])):
             repo, n = pr_ref(url)
-            blocks.setdefault(key, []).append({"step": STEP[i["kind"]], "repo": repo, "pr": n,
+            blocks.setdefault(key, []).append({"step": STEP[i["kind"]], "repo": repo, "pr": n, "back": i.get("by") or "",
                                                "grades": {g: c for g, c in (i.get("grades") or {}).items() if c}, "since": i.get("closed") or 0})
     return {"norms": norms, "rounds": rounds, "queues": queues, "open": opened, "blocks": blocks}
 

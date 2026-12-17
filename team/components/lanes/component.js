@@ -229,8 +229,9 @@ function wlAv(name) {
   const a = S?.agents?.find(x => x.name === name) || S?.bench?.find(x => x.name === name) || {};
   return `<span class="wlav" style="--c:${esc(a.colour || "var(--wldev)")}" title="${esc(shown(name))}">${a.portrait ? `<img src="${esc(a.portrait)}" alt="" loading="lazy">` : esc(shown(name)[0] || "?")}</span>`;
 }
-// the Now view's face for an agent: the page's rounded square, as in Pipelines; the round face where the agent is not known
-const wlNowFace = name => { const a = name && (S?.agents?.find(x => x.name === name) || S?.bench?.find(x => x.name === name)); return a ? face(a, "") : wlAv(name); };
+// the Now view's face for an agent on no ticket: the page's rounded square, as in Pipelines, and a benched one's greyed
+// with its role colour kept, as Combined shows it; the round face where the agent is not known
+const wlNowFace = (name, off = false) => { const a = name && (S?.agents?.find(x => x.name === name) || S?.bench?.find(x => x.name === name)); return a ? face(a, "", off ? " benched" : "") : wlAv(name); };
 // a ticket's stages (the Work pane's pipeline, else the lanes' own), and the one it is at
 function wlStageAt(it, stage) {
   const stages = (typeof ppData === "function" && ppData()?.stages?.length) ? ppData().stages.map(s => [s.key, s.name]) : WL_STAGES;
@@ -445,9 +446,12 @@ const WL_NOW_WAITS = {"code review": "code review", "test review": "plan review"
 const WL_NOW_ROUND = {"code review": ["code", "review round"], "test review": ["test", "plan round"]};
 const WL_NOW_NO = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><circle cx="8" cy="8" r="6"/><path d="M3.8 12.2l8.4-8.4"/></svg>';
 const wlSecs = s => { const m = Math.max(0, Math.round(s / 60)); return m < 60 ? `${m}m` : m < 1440 ? `${Math.floor(m / 60)}h ${m % 60}m` : `${Math.floor(m / 1440)}d`; };
-// a step line: its icon, its words (and pull request), its time on the right
-const wlNowLine = ([cls, icon, words, pr, time, title]) => `<div class="wlnln ${cls}"${title ? ` title="${esc(title)}"` : ""}>${icon}<span>${esc(words)}${
-  pr ? `<span class="wlnpr"> · ${esc(pr)}</span>` : ""}</span>${time ? `<span class="wlntm">${esc(time)}</span>` : ""}</div>`;
+// a step line: its icon, its pull request (where its ticket has more than one) and words, its time on the right, and
+// all of it whole in its title, for a line cut short
+const wlNowLine = ([cls, icon, words, pr, time, title]) => `<div class="wlnln ${cls}" title="${esc(`${pr ? pr + ": " : ""}${words}${time ? ` · ${time}` : ""}${title ? ` (${title})` : ""}`)}">${icon}<span>${
+  pr ? `<span class="wlnpr">${esc(pr)}: </span>` : ""}${esc(words)}</span>${time ? `<span class="wlntm">${esc(time)}</span>` : ""}</div>`;
+// a pull request as a step line names it: its repo's own name (a GitHub one without its owner) and number
+const wlNowPr = o => o.repo ? `${o.repo.split("/").pop()}${o.pr ? ` #${o.pr}` : ""}` : "";
 // what an agent on a ticket is doing: working and for how long (a spinner's line, "Percolating… 1h 31m · 69.5k tokens",
 // says only that), else a quote of what it said last, else its state
 function wlNowDoing(a) {
@@ -469,7 +473,7 @@ function wlByNow(d, lanes) {
     const opens = d.open?.[key] || [];
     const hot = o => { if (o.taken) return 3; const n = d.norms?.[o.step], t = now - o.since; return n && t > n[1] ? 1 : n && t > n[0] ? 2 : 3; };
     const tone = o => o.taken ? "green" : hot(o) === 1 && o.step === "the lead" ? "red" : hot(o) < 3 ? "amber" : "";
-    const blocks = d.blocks?.[key] || [];
+    const blocks = d.blocks?.[key] || [], many = new Set([...opens, ...blocks].map(wlNowPr).filter(Boolean)).size > 1;
     const bar = opens.some(o => tone(o) === "red") ? "red" : you.length || blocks.length || opens.some(o => tone(o) === "amber") ? "amber" : "";
     const heat = you.length ? 0 : bar === "red" ? 1 : bar ? 2 : 3;
     const lines = you.map(a => ["wlnyou", MENU_ICON.bell, `${shown(a.name)} waiting on you`, "", a.since ? wlSecs(now - a.since) : ""]);
@@ -477,11 +481,12 @@ function wlByNow(d, lanes) {
       const words = o.taken ? (names.has(o.by) && on.length < 2 ? o.step : `${WL_NOW_DOING[o.step] || o.step}${o.by ? ` by ${shown(o.by)}` : ""}`)
         : o.held ? `held by the lead, at ${WL_NOW_WAITS[o.step] || o.step}` : `waiting on ${WL_NOW_WAITS[o.step] || o.step}`;
       lines.push([`wlns ${tone(o)}`, o.taken ? WL_SYM.on : o.held ? WL_SYM.wait : MENU_ICON.clock, `${words}${n > 1 ? ` · ${rd[1]} ${n}` : ""}`,
-        opens.length > 1 && o.repo ? `${o.repo}${o.pr ? ` #${o.pr}` : ""}` : "", wlSecs(now - o.since),
+        many ? wlNowPr(o) : "", wlSecs(now - o.since),
         norm && !o.taken ? `usually ${wlSecs(norm[0])}, slowest one in ten ${wlSecs(norm[1])}` : ""]); });
-    // what holds it up (owner, 2026-12-17: "blocked by"): another of its pull requests whose last step found faults
-    blocks.forEach(b => lines.push(["wlnblk", WL_NOW_NO, `blocked by ${b.repo}${b.pr ? ` #${b.pr}` : ""}: ${b.step} found ${
-      Object.entries(b.grades).map(([g, n]) => `${n} ${g}`).join(", ") || "faults"}`, "", `${wlSecs(now - b.since)} ago`]));
+    // what holds it up (owner, 2026-12-17): a pull request of it whose last step found faults, with nothing open on it,
+    // back with whoever must answer them
+    blocks.forEach(b => lines.push(["wlnblk", WL_NOW_NO, `back with ${b.back ? shown(b.back) : "its developer"}: ${b.step} found ${
+      Object.entries(b.grades).map(([g, n]) => `${n} ${g}`).join(", ") || "faults"}`, many ? wlNowPr(b) : "", `${wlSecs(now - b.since)} ago`]));
     const steps = lines.map(wlNowLine).join(""), strip = wlStages(it, pipe[key]?.stage);
     const yours = !!queue && pipe[key]?.stage === queue;
     // its lane's colour and line on its left and right edges, as the threads show it; its delay is in its lines' text
@@ -490,7 +495,7 @@ function wlByNow(d, lanes) {
     const html = on.length
       ? `<div class="wlnt"${open}><div class="wlntop">${wlGlyph(it)}${wlKey(d, key)}${strip}</div>
         <div class="wlnttl" title="${esc(it.title)}">${esc(it.title)}</div>
-        ${on.map(a => `<div class="wlnwho"><span class="wlstep" data-menu-name="${esc(a.name)}">${wlNowFace(a.name)}</span><b>${esc(shown(a.name))}</b>${wlNowDoing(a)}</div>`).join("")}
+        ${on.map(a => `<div class="wlnwho"><span class="wlstep" data-menu-name="${esc(a.name)}">${wlAv(a.name)}</span><b>${esc(shown(a.name))}</b>${wlNowDoing(a)}</div>`).join("")}
         ${steps ? `<div class="wlnsteps">${steps}</div>` : ""}</div>`
       : `<div class="wlnr"${open}><span class="wlnty">${wlGlyph(it)}</span><span class="wlnk" title="${esc(key)}">${esc(wlName(key))}</span>
         <span class="wlnttl" title="${esc(it.title)}">${esc(it.title)}</span><span class="wlnone" title="Nobody is on it">?</span>${strip}${steps}</div>`;
@@ -501,14 +506,14 @@ function wlByNow(d, lanes) {
   const skip = a => a.role === "pa" || (typeof ppIsOwner === "function" && ppIsOwner(a.name));
   const free = S.agents.filter(a => a.live && !skip(a) && !carded.has(a.name)).sort((x, y) => rk(x) - rk(y) || x.name.localeCompare(y.name));
   const bench = (S.bench || []).filter(a => !skip(a)).sort((x, y) => rk(x) - rk(y) || x.name.localeCompare(y.name));
-  const chip = (a, cls = "") => `<span class="wlstep${cls}" data-menu-name="${esc(a.name)}" role="img" aria-label="${esc(shown(a.name))}">${wlNowFace(a.name)}</span>`;
-  const freeRow = free.length || bench.length ? `<div class="wlnfree" aria-label="Not on a ticket"><span class="wlnlbl">Free</span>${free.map(a => chip(a)).join("")}${bench.map(a => chip(a, " wlnbench")).join("")}</div>` : "";
+  const chip = (a, off = false) => `<span class="wlstep" data-menu-name="${esc(a.name)}" role="img" aria-label="${esc(shown(a.name))}${off ? " (benched)" : ""}">${wlNowFace(a.name, off)}</span>`;
+  const freeRow = free.length || bench.length ? `<div class="wlnfree" aria-label="Not on a ticket"><span class="wlnlbl">Free</span>${free.map(a => chip(a)).join("")}${bench.map(a => chip(a, true)).join("")}</div>` : "";
   if (!cards.length) return `<div class="wlnow">${freeRow}<div class="blank">Nothing is in a Doing</div></div>`;
   cards.sort((x, y) => x.heat - y.heat || x.key.localeCompare(y.key, undefined, {numeric: true}));
   // split by whether an agent is on it (owner, 2026-12-17); each header says how many are blocked, and wait on the owner
   const count = (cs, k, word) => { const n = cs.filter(c => c[k]).length; return n ? `${n} ${word}` : ""; };
   const sec = (name, cs, box) => cs.length ? `<section class="wlnsec"><div class="wlqh">${name}<span class="wlc">${cs.length}</span>${
-    [count(cs, "yours", "needs you"), count(cs, "blocked", "blocked")].filter(Boolean).map(t => `<span class="wlnhr">${t}</span>`).join("")}</div>${box(cs.map(c => c.html).join(""))}</section>` : "";
+    [count(cs, "yours", "needs you"), count(cs, "blocked", "sent back")].filter(Boolean).map(t => `<span class="wlnhr">${t}</span>`).join("")}</div>${box(cs.map(c => c.html).join(""))}</section>` : "";
   return `<div class="wlnow">${freeRow}${sec("Assigned", cards.filter(c => !c.nobody), h => `<div class="wlngrid">${h}</div>`)}${
     sec("Unassigned", cards.filter(c => c.nobody), h => `<div class="wlnrows">${h}</div>`)}</div>`;
 }
