@@ -9911,21 +9911,47 @@ document.addEventListener("focusout", e => {
   if (i) setTimeout(() => { if (i.isConnected && document.activeElement !== i) askFocus = null; });
 });
 // Marks each piece of inline code that opens a line, wrapped there or after a line break, so its text lines up with the
-// line above (code.lead). Run once a frame after the page changes or a box changes width.
-let leadsDue = false;
-const codeLeads = () => { if (leadsDue) return; leadsDue = true; requestAnimationFrame(() => { leadsDue = false;
-  for (const c of document.querySelectorAll(".tx code")) {
-    const r = c.getClientRects()[0]; if (!r) continue;
-    let b = c.parentElement; while (b && getComputedStyle(b).display.startsWith("inline")) b = b.parentElement;
-    if (!b) continue;
-    const bs = getComputedStyle(b), edge = b.getBoundingClientRect().left + parseFloat(bs.borderLeftWidth) + parseFloat(bs.paddingLeft);
-    const lead = Math.abs(r.left + (c.classList.contains("lead") ? 4 : 0) - edge) < 1.5;
-    if (lead !== c.classList.contains("lead")) c.classList.toggle("lead", lead);
-  } }); };
-const leadsRO = new ResizeObserver(codeLeads);
-addEventListener("resize", codeLeads);
-new MutationObserver(() => { codeLeads(); document.querySelectorAll(".feed").forEach(f => leadsRO.observe(f)); })
-  .observe(document.body, {childList: true, subtree: true});
+// line above (code.lead). Run once a frame, over only what changed: the blocks a DOM change touched, a feed that changed
+// width, the whole page on a window resize. Every read comes before any write, so a pass lays the page out once; a pass
+// that moved a mark measures its blocks again, as a mark's 4px can move the wrap after it.
+let leadsDue = false, leadsAll = false;
+const leadsDirty = new Set();
+const leadBlock = c => { let b = c.parentElement; while (b && getComputedStyle(b).display.startsWith("inline")) b = b.parentElement; return b; };
+const codeLeads = roots => {
+  if (roots) for (const n of roots) leadsDirty.add(n); else leadsAll = true;
+  if (leadsDue) return; leadsDue = true;
+  requestAnimationFrame(() => { leadsDue = false;
+    let codes = new Set();
+    if (leadsAll) document.querySelectorAll(".tx code").forEach(c => codes.add(c));
+    else for (const n of leadsDirty) if (n.isConnected) {
+      if (n.matches(".tx code")) codes.add(n);
+      n.querySelectorAll(".tx code").forEach(c => codes.add(c));
+    }
+    leadsAll = false; leadsDirty.clear();
+    for (let pass = 0; pass < 3 && codes.size; pass++) {
+      const edges = new Map(), marks = [];
+      for (const c of codes) {
+        const r = c.getClientRects()[0]; if (!r) continue;
+        const b = leadBlock(c); if (!b) continue;
+        let edge = edges.get(b);
+        if (edge === undefined) { const bs = getComputedStyle(b); edge = b.getBoundingClientRect().left + parseFloat(bs.borderLeftWidth) + parseFloat(bs.paddingLeft); edges.set(b, edge); }
+        const lead = Math.abs(r.left + (c.classList.contains("lead") ? 4 : 0) - edge) < 1.5;
+        if (lead !== c.classList.contains("lead")) marks.push([c, lead, b]);
+      }
+      const again = new Set();
+      for (const [c, lead, b] of marks) { c.classList.toggle("lead", lead); b.querySelectorAll("code").forEach(x => x !== c && again.add(x)); }
+      codes = again;
+    } }); };
+// A node changed is measured from its block: text added before a piece of code moves it.
+const leadRoot = n => { const e = n.nodeType === 1 ? n : n.parentElement; return e && (e.closest(".tx") || e); };
+const leadsRO = new ResizeObserver(es => codeLeads(es.map(e => e.target)));
+addEventListener("resize", () => codeLeads());
+new MutationObserver(recs => {
+  const roots = new Set();
+  for (const r of recs) { const x = leadRoot(r.target); if (x) roots.add(x); }
+  codeLeads(roots);
+  if (recs.some(r => r.addedNodes.length)) document.querySelectorAll(".feed").forEach(f => leadsRO.observe(f));
+}).observe(document.body, {childList: true, subtree: true});
 new MutationObserver(() => {
   if (!askFocus || document.activeElement?.matches?.(".askin")) return;
   // in the Waiting badge's menu before the same prompt on the page
