@@ -2813,12 +2813,17 @@ _socket_names = {}
 
 # A command that claims or releases the ticket its agent holds (feature-ticket.sh), as a command of its own in a shell line.
 SET_TICKET = re.compile(r"(?:^|[\n;&|])\s*(?:bash\s+)?(?:[~\w./${}\"-]*/)?feature-ticket\.sh\s+(claim|release)\s+([A-Za-z0-9][\w-]*)")
+# ... or that moves its ledger work marker onto a ticket (ledger-db.sh work on|switch): the ticket it is now working on
+WORK_TICKET = re.compile(r"(?:^|[\n;&|])\s*(?:bash\s+)?(?:[~\w./${}\"-]*/)?ledger-db\.sh\s+work\s+(on|switch)\s+#?([A-Za-z0-9][\w-]*)")
+TICKET_VERBS = (b"feature-ticket.sh", b"ledger-db.sh")
 
 
 def took_ticket(command):
     """The ticket a shell command takes up, "" where it puts it down, None where it does neither."""
-    hits = SET_TICKET.findall(command) if isinstance(command, str) and "feature-ticket.sh" in command else []
-    return None if not hits else "" if hits[-1][0] == "release" else hits[-1][1]
+    if not isinstance(command, str) or ("feature-ticket.sh" not in command and "ledger-db.sh" not in command):
+        return None
+    hits = sorted([(m.start(), m[1], m[2]) for r in (SET_TICKET, WORK_TICKET) for m in r.finditer(command)])
+    return None if not hits else "" if hits[-1][1] == "release" else hits[-1][2]
 
 
 def tool_line(block):
@@ -3101,6 +3106,7 @@ class Tail:
     def __init__(self, path):
         self.path, self.lock, self.used = path, threading.Lock(), time.time()
         self.ino, self.off, self.has, self.made = None, None, {}, {}
+        self.seed = None   # the ticket its session was spawned for, if any: what it held before its turns say
 
     def sync(self):
         st = os.stat(self.path)
@@ -3213,8 +3219,11 @@ class Tail:
                 break
             span *= 4
         trim_turns(items, TAIL_KEEP)
-        if items and "held" not in items[0] and self.off > span:
-            held = self.find_held(self.off - span)
+        if items and "held" not in items[0]:
+            held = self.find_held(self.off - span) if self.off > span else None
+            # nothing in the transcript took a ticket up: the one its session was spawned for (HARNESS_TICKET), as a
+            # session started with --ticket never claims it in its own turns
+            held = self.seed if held is None else held
             if held is not None:
                 items[0]["held"] = held
         return items, queue
@@ -3230,7 +3239,7 @@ class Tail:
                 lines = f.read(end - start).split(b"\n")
                 end = start
                 for raw in reversed(lines):
-                    if b"feature-ticket.sh" not in raw or b'"tool_use"' not in raw:
+                    if not any(v in raw for v in TICKET_VERBS) or b'"tool_use"' not in raw:
                         continue
                     try:
                         blocks = (json.loads(raw).get("message") or {}).get("content")
@@ -3272,9 +3281,10 @@ class Tail:
 _tails, _swept = {}, [0]
 
 
-def followed(sid):
+def followed(sid, seed=None):
     """The followed transcript of a session, or None when it has none. Transcripts nobody has asked about for
-    TAIL_IDLE seconds stop being followed."""
+    TAIL_IDLE seconds stop being followed. `seed`, the ticket its session was spawned for, is what it held before
+    its turns tell; a new one reads its turns again."""
     path = transcript(sid) if sid else None
     if not path:
         return None
@@ -3282,6 +3292,11 @@ def followed(sid):
     with _lock:
         t = _tails.get(path) or _tails.setdefault(path, Tail(path))
         t.used = now
+        if seed and seed != t.seed:
+            with t.lock:
+                t.seed = seed
+                t.has.pop("turns", None)
+                t.made.clear()
         if now - _swept[0] > 300:
             _swept[0] = now
             for p in [p for p, x in _tails.items() if now - x.used > TAIL_IDLE]:
@@ -3289,25 +3304,26 @@ def followed(sid):
     return t
 
 
-def tickets_held(sid):
+def tickets_held(sid, seed=None):
     """The tickets a session has taken up, as far as its turns kept tell: [[time, ticket or ""], ...], oldest first."""
-    t = followed(sid) if sid else None
+    t = followed(sid, seed) if sid else None
     return t.tickets() if t else []
 
 
-def on_ticket(sid, held, name, mine):
-    """The ticket an agent is on: the last one its session claimed, while the board still shows it holding that one
-    unparked; else its first unparked claim on the board. The board alone named a ticket parked days ago while the
-    agent's own session was started for another; the session alone named one a long-lived session claimed sixteen
-    days before and had long since finished."""
-    took = tickets_held(sid) if sid else []
-    last = took[-1][1] if took else ""
+def on_ticket(sid, held, name, mine, seed=""):
+    """The ticket an agent is on: the last one its session took up (a claim, or its ledger work marker moved), else the
+    one its session was spawned for (HARNESS_TICKET: a session started with --ticket never claims it in its own turns),
+    while the board still shows it holding that one unparked; else its first unparked claim on the board. The board
+    alone named a ticket parked days ago while the agent's own session was started for another; the session alone named
+    one a long-lived session claimed sixteen days before and had long since finished."""
+    took = tickets_held(sid, seed) if sid else []
+    last = took[-1][1] if took else seed
     return last if last in mine.get(name.lower(), ()) else held.get(name.lower(), "")
 
 
-def feed(sid, limit):
+def feed(sid, limit, seed=None):
     """The last `limit` turns of a session's conversation, oldest first, from the end of its transcript."""
-    t = followed(sid)
+    t = followed(sid, seed)
     return t.turns(limit) if t else []
 
 
@@ -4275,6 +4291,20 @@ def colour(role):
 
 
 _looked = {"live": {}, "where": {}}   # the running sessions and their panes, as state() last read them
+_spawned_for = {}   # pane id -> (when read, the ticket its session was spawned for)
+
+
+def spawned_for(pane):
+    """The ticket an agent's session was spawned for: HARNESS_TICKET in its tmux session's environment (agent-spawn.sh
+    --ticket sets it), "" for none. Read once a minute per pane."""
+    now, was = time.time(), _spawned_for.get(pane)
+    if was and now - was[0] < 60:
+        return was[1]
+    out = run("tmux", "show-environment", "-t", pane, "HARNESS_TICKET") if pane else ""
+    m = re.match(r"HARNESS_TICKET=([A-Za-z0-9][\w-]*)\s*$", out or "")
+    _spawned_for[pane] = (now, m[1] if m else "")
+    return _spawned_for[pane][1]
+
 
 
 def state():
@@ -4286,6 +4316,7 @@ def state():
     _looked.update(live=live, where=where)
     take_shots([w["pane"] for w in where.values()])
     tfacts = ticket_facts([v[0] for v in held.values()])
+    seeds = {n: spawned_for(w["pane"]) for n, w in where.items() if w.get("pane")}
     agents, bench, after, mod = [], [], compact_after(), compact_mod()
     for r in grouped(roster()) + COMPONENT_ROSTER(live):
         name = r["name"]
@@ -4314,7 +4345,8 @@ def state():
         ser = series(burns.get(sid), now) if sid else []
         since = ((rec or {}).get("statusUpdatedAt") or 0) / 1000
         want, want_held = wanted(sid) if sid else (None, None)
-        on = on_ticket(sid, {k: v[0] for k, v in held.items()}, name, held)
+        seed = seeds.get(name, "")
+        on = on_ticket(sid, {k: v[0] for k, v in held.items()}, name, held, seed)
         if on and on not in tfacts:
             tfacts.update(ticket_facts([on]))
         agents.append({
@@ -4327,13 +4359,13 @@ def state():
             "model": row.get("model", ""), "effort": row.get("effort", ""), "advisor": row.get("advisor") or "", "login": (row.get("login") or "") if row else None,
             "ticket": on,
             "ticketNo": (tfacts.get(on) or {}).get("ref"),
-            "tickets": tickets_held(sid) if role in ("dev", "tester") else [],
+            "tickets": tickets_held(sid, seed) if role in ("dev", "tester") else [],
             "ticketIssue": (tfacts.get(on) or {}).get("issue"),
             "ticketTitle": (tfacts.get(on) or {}).get("title", ""),
             "cwd": row.get("worktree") or os.path.basename((rec or row).get("cwd") or ""),
             "series": ser, "rate": last_minute(ser, now), **portraits(name),
             "compacting": bool(sid) and hook_compacting(sid, now), "lastCompact": last_compact(was), "compactAt": compact_points(after, name, window, mod),
-            "feed": COMPONENT_FEED(name, term_waiting(name, with_ask(by_lane(feed(sid, 300), 10) if sid else [], (rec or {}).get("status"), where.get(name)))),
+            "feed": COMPONENT_FEED(name, term_waiting(name, with_ask(by_lane(feed(sid, 300, seed), 10) if sid else [], (rec or {}).get("status"), where.get(name)))),
             "suggest": suggestion(where[name]["pane"]) if rec and rec.get("status") == "idle" and name in where else "",
             "pfoot": pane_footer(where[name]["pane"]) if rec and name in where else None,
         })
@@ -18962,12 +18994,15 @@ def self_test():
         global tickets_held
         was_th, took = tickets_held, {"s1": [["", "feat_x"], ["2026-11-28T15:54:00Z", "feat_y"]], "s2": [["", "feat_y"], ["2026-11-28T16:00:00Z", ""]],
                                       "s4": [["2026-11-12T19:26:50Z", "feat_done"]], "s5": [["2026-11-12T19:26:50Z", "feat_p"]]}
-        tickets_held = lambda sid: took.get(sid, [])
+        tickets_held = lambda sid, seed=None: took.get(sid, [])
         mine = claims()
         first = {k: v[0] for k, v in mine.items()}
         t("on ticket: the one the session last claimed while still held, else the board's first unparked claim",
           [on_ticket(s, first, n, mine) for s, n in (("s1", "Ada"), ("s2", "Ada"), ("s3", "Ada"), (None, "Pip"), ("s4", "Ada"), ("s5", "Ada"))],
           ["feat_y", "feat_x", "feat_x", "", "feat_x", "feat_x"])
+        t("  a session spawned for a ticket that took none up in its turns is on that one while the board holds it; one the board no longer holds is not",
+          [on_ticket("s3", first, "Ada", mine, "feat_y"), on_ticket("s3", first, "Ada", mine, "feat_p"), on_ticket("s1", first, "Ada", mine, "feat_x")],
+          ["feat_y", "feat_x", "feat_y"])
         tickets_held = was_th
 
         # a ticket's issue number, read through the ledger's regenerate verb in the background and kept; an id with no
@@ -19130,6 +19165,22 @@ backlog) echo '{"counts":{"selected":3}}'; case "$*" in *--status*) for i in 3 2
           [("Lea", "Work", "", "idle"), ("Ada", "Developers", "feat_x", "busy")])
         t("  developers and testers with no session are on the bench, and so is a stopped standing agent",
           [(b["name"], b["standing"]) for b in st["bench"]], [("Ben", False), ("Tess", False), ("Max", True)])
+        # Ada's session was spawned for feat_y, her second board claim (Tucker's #5368, owner 2026-11-27: his words were
+        # filed under a parked claim listed first); her turns never claim it
+        with open(T + "/bin/tmux", "a") as f:
+            f.write('[ "$1" = show-environment ] && [ "$3" = %1 ] && [ "$4" = HARNESS_TICKET ] && echo HARNESS_TICKET=feat_y\n')
+        _spawned_for.clear()
+        ada = next(a for a in state()["agents"] if a["name"] == "Ada")
+        t("  an agent spawned for a ticket is on that one, not its first board claim, and its words are filed under it",
+          (ada["ticket"], sorted({it.get("ticket") for it in feed("s0", 50, "feat_y") if it["kind"] == "said"}), ada["tickets"][:1]),
+          ("feat_y", ["feat_y"], [["", "feat_y"]]))
+        was_sf, g["spawned_for"] = g["spawned_for"], lambda pane: ""
+        _tails.clear()   # a page that never read the spawn ticket: no transcript followed with it as its seed
+        try:
+            ada = next(a for a in state()["agents"] if a["name"] == "Ada")
+        finally:
+            g["spawned_for"] = was_sf
+        t("  negative control: with the spawn ticket unread she is on her first board claim, so the arm above can fail", ada["ticket"], "feat_x")
         t("last sessions: each running agent's session is kept on disk as its last",
           {n: v["sessionId"] for n, v in json.load(open(LAST_FILE))["agents"].items()}, {"Ada": "s0", "Lea": "s1"})
         # Ben, benched, has two conversations in his own folder (spawn's worktree), the newer his last; Old, retired, has one
@@ -19619,6 +19670,12 @@ backlog) echo '{"counts":{"selected":3}}'; case "$*" in *--status*) for i in 3 2
         t("a ticket is taken by a claim and put down by a release, as a command and not as a word in one",
           (took_ticket("cd x && bash scripts/feature-ticket.sh claim 6854"), took_ticket("bash scripts/feature-ticket.sh release 6854"),
            took_ticket("grep -n 'feature-ticket.sh claim 6854' README.md"), took_ticket("ls")), ("6854", "", None, None))
+        t("  and a ledger work marker moved onto a ticket takes that one up, the last command in a line winning; work off, a mention and a board read do not",
+          (took_ticket("bash scripts/ledger-db.sh work on feat_b"), took_ticket("bash scripts/ledger-db.sh work switch #5368"),
+           took_ticket("bash scripts/feature-ticket.sh claim feat_a && bash scripts/ledger-db.sh work switch feat_b"),
+           took_ticket("bash scripts/ledger-db.sh work switch feat_b; bash scripts/feature-ticket.sh claim feat_a"),
+           took_ticket("bash scripts/ledger-db.sh work off"), took_ticket("grep 'ledger-db.sh work on feat_b' x"), took_ticket("bash scripts/ledger-db.sh board")),
+          ("feat_b", "5368", "feat_b", "feat_a", None, None, None))
         t("  resting the mouse opens no menu there, and Open in an agent's menu opens its view",
           ("if (wait > 0) { if (!touched && !phoneOn()) menuRest(" in PAGE, "if (menuOn(btn.dataset.menu) || touched || phoneOn()) return;" in PAGE,
            "(open || phoneOn() ? openDetail : x => menuGo(x, anchor))" in PAGE), (True, True, True))
