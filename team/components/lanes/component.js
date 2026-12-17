@@ -229,33 +229,26 @@ function wlAv(name) {
   const a = S?.agents?.find(x => x.name === name) || S?.bench?.find(x => x.name === name) || {};
   return `<span class="wlav" style="--c:${esc(a.colour || "var(--wldev)")}" title="${esc(shown(name))}">${a.portrait ? `<img src="${esc(a.portrait)}" alt="" loading="lazy">` : esc(shown(name)[0] || "?")}</span>`;
 }
-// The Now view's agent icon (the page's, as in Pipelines; the round face where the agent is not known) and an icon for
-// each step or state word, the word in its title
+// the Now view's face for an agent: the page's rounded square, as in Pipelines; the round face where the agent is not known
 const wlNowFace = name => { const a = name && (S?.agents?.find(x => x.name === name) || S?.bench?.find(x => x.name === name)); return a ? face(a, "") : wlAv(name); };
-const WL_NOW_ZZ = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 7.5h4l-4 5h4M9 2.5h4.5L9 8h4.5"/></svg>';
-const WL_NOW_BOLT = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"><path d="M9 1.5 3.5 9H8l-1 5.5L12.5 7H8z"/></svg>';
-const WL_NOW_WORD = {"in progress": "progress", "building": "progress", "pr raised": "pr", "code review": "pr", "reviewed": "reviewed", "tested": "tested",
-  "testing": "tested", "test review": "tested", "for your approval": "lead", "with the lead": "lead", "the lead": "lead", "ready to merge": "owner",
-  "your approve": "owner", "the owner's approve": "owner", "merged": "owner"};
-function wlNowWord(w) {
-  const k = (w || "").toLowerCase(), st = {working: ["busy", WL_NOW_BOLT], idle: ["idle", WL_NOW_ZZ], "in shell": ["shell", WL_ICON.terminal],
-    waiting: ["waiting", MENU_ICON.bell], wanted: ["waiting", MENU_ICON.bell]}[k];
-  const svg = st ? st[1] : typeof STAGE_ICON !== "undefined" && STAGE_ICON[WL_NOW_WORD[k]];
-  return svg ? `<i class="wlnw${st ? " " + st[0] : ""}" role="img" aria-label="${esc(w)}">${svg}</i>` : `<span class="wlnwt">${esc(w)}</span>`;
-}
-// people: [[name, word or null for the ticket's own step, age]] for a chip each, one above the other; else its holder's
-// icons: the agent's icon for its round face and an icon for each word (the Now view)
-function wlCard(d, it, you, stage, lane = "", people = null, icons = false) {
-  const av = wlNowFace, wd = wlNowWord;
+// a ticket's stages (the Work pane's pipeline, else the lanes' own), and the one it is at
+function wlStageAt(it, stage) {
   const stages = (typeof ppData === "function" && ppData()?.stages?.length) ? ppData().stages.map(s => [s.key, s.name]) : WL_STAGES;
-  const si = stages.findIndex(([k]) => k === stage), at = si >= 0 ? si : WL_STEPS[it.step || "building"] ?? 0, age = wlAgo(it.step_since || it.since);
+  const si = stages.findIndex(([k]) => k === stage);
+  return {stages, si, at: si >= 0 ? si : WL_STEPS[it.step || "building"] ?? 0};
+}
+// its stage strip: an icon to each stage, those done and the one it is at lit
+function wlStages(it, stage) {
+  const {stages, at} = wlStageAt(it, stage);
+  return `<span class="wlsd" role="img" aria-label="Stage ${at + 1} of ${stages.length}">${stages.map(([k, name], n) => `<i class="${n < at ? "on" : n === at ? "at" : ""}" style="--sc:${esc(wlRoleColour(WL_STEP_ROLE[n] ?? "dev"))}" title="${esc(name)}: ${n < at ? "done" : n === at ? "now" : "to come"}">${STAGE_ICON[k] || ""}</i>`).join("")}</span>`;
+}
+function wlCard(d, it, you, stage, lane = "") {
+  const {stages, si} = wlStageAt(it, stage), age = wlAgo(it.step_since || it.since);
   const word = si >= 0 ? stages[si][1].toLowerCase() : WL_STEP_WORD[it.step] || it.step || "building";
   return `<div class="wldc${you ? " wlyou" : ""}" tabindex="0" data-key="${esc(it.key)}"${lane ? ` draggable="true" data-lane="${esc(lane)}"` : ""}${you ? ` title="Waiting for your Approve"` : ""}>
     <div class="wltop">${wlKey(d, it.key)}<span class="wlttl" title="${esc(it.title)}">${esc(it.title)}</span></div>
-    ${icons ? `<div class="wlnppl">${(people || [[it.who, null]]).map(([w, w2, ag]) => (ag = w2 == null ? age : ag, w2 = w2 ?? word,
-      `<span class="wlstep${w && S?.agents?.find(x => x.name === w)?.role !== "dev" ? " wlnc2" : ""}"${w ? ` data-menu-name="${esc(w)}"` : ""} title="${esc(`${w ? shown(w) : "unassigned"}: ${w2}${ag ? `, ${ag}` : ""}`)}" aria-label="${esc(w ? shown(w) : "unassigned")}">${av(w)}${wd(w2)}</span>`)).join("")}</div>`
-      : (people || [[it.who, null]]).map(([w, w2, ag]) => (ag = w2 == null ? age : ag, `<div class="wlstep"${w ? ` data-menu-name="${esc(w)}"` : ""}>${wlAv(w)}<span class="wlsn">${w ? `<b>${esc(shown(w))}</b>` : `<b class="wlun">unassigned</b>`} · ${esc(w2 ?? word)}</span>${ag ? `<span class="wlage">${ag}</span>` : ""}</div>`)).join("")}
-    <span class="wlsd" role="img" aria-label="Stage ${at + 1} of ${stages.length}">${stages.map(([k, name], n) => `<i class="${n < at ? "on" : n === at ? "at" : ""}" style="--sc:${esc(wlRoleColour(WL_STEP_ROLE[n] ?? "dev"))}" title="${esc(name)}: ${n < at ? "done" : n === at ? "now" : "to come"}">${STAGE_ICON[k] || ""}</i>`).join("")}</span>
+    <div class="wlstep"${it.who ? ` data-menu-name="${esc(it.who)}"` : ""}>${wlAv(it.who)}<span class="wlsn">${it.who ? `<b>${esc(shown(it.who))}</b>` : `<b class="wlun">unassigned</b>`} · ${esc(word)}</span>${age ? `<span class="wlage">${age}</span>` : ""}</div>
+    ${wlStages(it, stage)}
   </div>`;
 }
 // A due row's key is quiet, so its title leads; a key such as ABC-123 shows its project prefix quieter still.
@@ -441,15 +434,29 @@ function wlByAgent(lanes) {
     cols.map(a => `<div class="wlaf" style="--pc:${a.colour}" title="${esc(`${shown(a.name)}, ${a.roleName || a.role}`)}">${face(a, "")}</div>`).join("") + rows + `</div>` +
     (free.length ? `<div class="wlafree">Nothing in hand: ${free.map(a => `<span style="--pc:${a.colour}">${face(a, "")}${esc(shown(a.name))}</span>`).join("")}</div>` : "") + `</div>`;
 }
-// Now (owner, 2026-12-17): a card to each ticket in a Doing, drawn as its lane draws it, with a chip for each live agent
-// on it, one above the other, then what its open steps wait on. A step's time is amber past its usual time (d.norms);
-// red is only for the lead's step past the slowest one in ten of the last week. Those needing someone come first. A rest
-// on a chip gives that agent's menu; on the rest of the card, every line whole and what its agents said last. The
-// review queue has code review, test review and findings waiting on the lead: testing and merging are not steps on it.
+// Now (owner, 2026-12-17): each ticket in a Doing as a tile that says it all, with no hover copy: its type, key and stage
+// strip, its title in up to two lines, a row to each live agent on it saying what it is doing (working and for how long, or
+// a quote of what it said last), then every step open on it with what it waits on. A step's time is amber past its usual
+// time (d.norms); red is only for the lead's step past the slowest one in ten of the last week. Tiles are as tall as they
+// need. Tickets nobody is on are striped rows. A click, Enter or Space opens the Work card; a rest on a face gives that
+// agent's menu. The review queue has code review, test review and findings waiting on the lead: testing and merging are not steps on it.
 const WL_NOW_DOING = {"code review": "in code review", "test review": "plan in review"};
 const WL_NOW_WAITS = {"code review": "code review", "test review": "plan review", "the lead": "the lead to pass findings on"};
 const WL_NOW_ROUND = {"code review": ["code", "review round"], "test review": ["test", "plan round"]};
+const WL_NOW_NO = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><circle cx="8" cy="8" r="6"/><path d="M3.8 12.2l8.4-8.4"/></svg>';
 const wlSecs = s => { const m = Math.max(0, Math.round(s / 60)); return m < 60 ? `${m}m` : m < 1440 ? `${Math.floor(m / 60)}h ${m % 60}m` : `${Math.floor(m / 1440)}d`; };
+// a step line: its icon, its words (and pull request), its time on the right
+const wlNowLine = ([cls, icon, words, pr, time, title]) => `<div class="wlnln ${cls}"${title ? ` title="${esc(title)}"` : ""}>${icon}<span>${esc(words)}${
+  pr ? `<span class="wlnpr"> · ${esc(pr)}</span>` : ""}</span>${time ? `<span class="wlntm">${esc(time)}</span>` : ""}</div>`;
+// what an agent on a ticket is doing: working and for how long (a spinner's line, "Percolating… 1h 31m · 69.5k tokens",
+// says only that), else a quote of what it said last, else its state
+function wlNowDoing(a) {
+  const st = typeof stOf === "function" ? stOf(a) : a.status, last = typeof phLast === "function" ? phLast(a)?.text || "" : "";
+  const spin = /…\s+\d/.test(last), took = spin && last.match(/…\s+((?:\d+h\s*)?\d+m|\d+s)/);
+  if (st === "busy" || spin) return `<span class="wlnact busy">working${took ? ` · ${esc(took[1])}` : ""}</span>`;
+  if (last) return `<span class="wlnact" title="${esc(last.slice(0, 300))}"><q>${esc(last.slice(0, 300))}</q></span>`;
+  return `<span class="wlnact">${esc(st === "shell" ? "in shell" : st || "")}</span>`;
+}
 function wlByNow(d, lanes) {
   const now = Date.now() / 1000, order = typeof ROLE_ORDER !== "undefined" ? ROLE_ORDER : [];
   const queue = ((typeof ppData === "function" && ppData()?.stages) || []).find(s => s.queue)?.key;
@@ -465,38 +472,45 @@ function wlByNow(d, lanes) {
     const blocks = d.blocks?.[key] || [];
     const bar = opens.some(o => tone(o) === "red") ? "red" : you.length || blocks.length || opens.some(o => tone(o) === "amber") ? "amber" : "";
     const heat = you.length ? 0 : bar === "red" ? 1 : bar ? 2 : 3;
-    const lines = you.map(a => `<span class="wlnyou">${esc(shown(a.name))} waiting on you${a.since ? ` · ${wlSecs(now - a.since)}` : ""}</span>`);
+    const lines = you.map(a => ["wlnyou", MENU_ICON.bell, `${shown(a.name)} waiting on you`, "", a.since ? wlSecs(now - a.since) : ""]);
     opens.forEach(o => { const norm = d.norms?.[o.step], rd = WL_NOW_ROUND[o.step], n = rd && d.rounds?.[`${key}|${o.url}`]?.[rd[0]];
       const words = o.taken ? (names.has(o.by) && on.length < 2 ? o.step : `${WL_NOW_DOING[o.step] || o.step}${o.by ? ` by ${shown(o.by)}` : ""}`)
         : o.held ? `held by the lead, at ${WL_NOW_WAITS[o.step] || o.step}` : `waiting on ${WL_NOW_WAITS[o.step] || o.step}`;
-      lines.push(`<span class="wlns ${tone(o)}"${norm && !o.taken ? ` title="usually ${wlSecs(norm[0])}, slowest one in ten ${wlSecs(norm[1])}"` : ""}>${
-        esc(words)} · ${wlSecs(now - o.since)}${n > 1 ? ` · ${rd[1]} ${n}` : ""}${
-        opens.length > 1 && o.repo ? `<span class="wlnpr"> · ${esc(o.repo)}${o.pr ? ` #${esc(o.pr)}` : ""}</span>` : ""}</span>`); });
+      lines.push([`wlns ${tone(o)}`, o.taken ? WL_SYM.on : o.held ? WL_SYM.wait : MENU_ICON.clock, `${words}${n > 1 ? ` · ${rd[1]} ${n}` : ""}`,
+        opens.length > 1 && o.repo ? `${o.repo}${o.pr ? ` #${o.pr}` : ""}` : "", wlSecs(now - o.since),
+        norm && !o.taken ? `usually ${wlSecs(norm[0])}, slowest one in ten ${wlSecs(norm[1])}` : ""]); });
     // what holds it up (owner, 2026-12-17: "blocked by"): another of its pull requests whose last step found faults
-    blocks.forEach(b => lines.push(`<span class="wlnblk">blocked by ${esc(b.repo)}${b.pr ? ` #${esc(b.pr)}` : ""}: ${esc(b.step)} found ${
-      esc(Object.entries(b.grades).map(([g, n]) => `${n} ${g}`).join(", ") || "faults")} · ${wlSecs(now - b.since)} ago</span>`));
-    // a chip to each agent on it: the developer with the ticket's own step, anyone else with the step it has in hand
-    const people = on.length ? on.map(a => { const o = opens.find(x => x.taken && x.by === a.name), st = typeof stOf === "function" ? stOf(a) : a.status;
-      return o ? [a.name, o.step, wlSecs(now - o.since)] : a.name === it.who ? [a.name, null] : [a.name, st === "busy" ? "working" : st === "shell" ? "in shell" : st, ""]; }) : null;
-    const card = wlCard(d, it, !!queue && pipe[key]?.stage === queue, pipe[key]?.stage, "", people, true);
-    const said = on.map(a => [a, typeof phLast === "function" ? phLast(a)?.text || "" : ""]).filter(x => x[1]);
-    const body = n => `<div class="wlnb">${card}<div class="wlnd">${lines.slice(0, n).join("")}</div></div>`;
-    cards.push({heat, key, nobody: !on.length, html: `<div class="wlnt-tile${bar ? " " + bar : ""}${on.length ? "" : " quiet"}">${body(2)}<div class="wlnpop" aria-hidden="true">${body(99)}${
-      said.map(([a, t]) => `<div class="wlnlast"><b>${esc(shown(a.name))}:</b> ${esc(t.slice(0, 300))}</div>`).join("")}</div></div>`});
+    blocks.forEach(b => lines.push(["wlnblk", WL_NOW_NO, `blocked by ${b.repo}${b.pr ? ` #${b.pr}` : ""}: ${b.step} found ${
+      Object.entries(b.grades).map(([g, n]) => `${n} ${g}`).join(", ") || "faults"}`, "", `${wlSecs(now - b.since)} ago`]));
+    const steps = lines.map(wlNowLine).join(""), strip = wlStages(it, pipe[key]?.stage);
+    const yours = !!queue && pipe[key]?.stage === queue;
+    // its lane's colour and line on its left and right edges, as the threads show it; its delay is in its lines' text
+    const lc = wlColour(l) && (typeof laneColours !== "function" || laneColours()) ? ` data-lc` : "";
+    const open = `${lc} style="${wlPc(it)}${lc ? `;--lc:${wlColour(l)};${wlLineVars(wlLine(l))}` : ""}" data-key="${esc(key)}" tabindex="0" role="button" aria-label="${esc(wlName(key))}, open details"`;
+    const html = on.length
+      ? `<div class="wlnt"${open}><div class="wlntop">${wlGlyph(it)}${wlKey(d, key)}${strip}</div>
+        <div class="wlnttl" title="${esc(it.title)}">${esc(it.title)}</div>
+        ${on.map(a => `<div class="wlnwho"><span class="wlstep" data-menu-name="${esc(a.name)}">${wlNowFace(a.name)}</span><b>${esc(shown(a.name))}</b>${wlNowDoing(a)}</div>`).join("")}
+        ${steps ? `<div class="wlnsteps">${steps}</div>` : ""}</div>`
+      : `<div class="wlnr"${open}><span class="wlnty">${wlGlyph(it)}</span><span class="wlnk" title="${esc(key)}">${esc(wlName(key))}</span>
+        <span class="wlnttl" title="${esc(it.title)}">${esc(it.title)}</span><span class="wlnone" title="Nobody is on it">?</span>${strip}${steps}</div>`;
+    cards.push({heat, key, nobody: !on.length, blocked: blocks.length > 0, yours: yours || you.length > 0, html});
   }); });
-  // a chip to each live agent on no card (owner, 2026-12-17), its icon alone, large enough to know it by, in the page's
-  // role order: a rest on one gives its menu
+  // the live agents on no ticket (owner, 2026-12-17), by their icon alone, in the page's role order, then the benched
+  // greyed: a rest on one gives its menu
   const skip = a => a.role === "pa" || (typeof ppIsOwner === "function" && ppIsOwner(a.name));
   const free = S.agents.filter(a => a.live && !skip(a) && !carded.has(a.name)).sort((x, y) => rk(x) - rk(y) || x.name.localeCompare(y.name));
-  // and the benched, the same chip greyed
   const bench = (S.bench || []).filter(a => !skip(a)).sort((x, y) => rk(x) - rk(y) || x.name.localeCompare(y.name));
   const chip = (a, cls = "") => `<span class="wlstep${cls}" data-menu-name="${esc(a.name)}" role="img" aria-label="${esc(shown(a.name))}">${wlNowFace(a.name)}</span>`;
-  const freeRow = free.length || bench.length ? `<div class="wlnfree" aria-label="Not on a ticket">${free.map(a => chip(a)).join("")}${bench.map(a => chip(a, " wlnbench")).join("")}</div>` : "";
+  const freeRow = free.length || bench.length ? `<div class="wlnfree" aria-label="Not on a ticket"><span class="wlnlbl">Free</span>${free.map(a => chip(a)).join("")}${bench.map(a => chip(a, " wlnbench")).join("")}</div>` : "";
   if (!cards.length) return `<div class="wlnow">${freeRow}<div class="blank">Nothing is in a Doing</div></div>`;
   cards.sort((x, y) => x.heat - y.heat || x.key.localeCompare(y.key, undefined, {numeric: true}));
-  // split by whether an agent is on it (owner, 2026-12-17)
-  const sec = (name, cs) => cs.length ? `<section class="wlnsec"><div class="wlqh">${name}<span class="wlc">· ${cs.length}</span></div><div class="wlngrid">${cs.map(c => c.html).join("")}</div></section>` : "";
-  return `<div class="wlnow">${freeRow}${sec("Assigned", cards.filter(c => !c.nobody))}${sec("Unassigned", cards.filter(c => c.nobody))}</div>`;
+  // split by whether an agent is on it (owner, 2026-12-17); each header says how many are blocked, and wait on the owner
+  const count = (cs, k, word) => { const n = cs.filter(c => c[k]).length; return n ? `${n} ${word}` : ""; };
+  const sec = (name, cs, box) => cs.length ? `<section class="wlnsec"><div class="wlqh">${name}<span class="wlc">${cs.length}</span>${
+    [count(cs, "yours", "needs you"), count(cs, "blocked", "blocked")].filter(Boolean).map(t => `<span class="wlnhr">${t}</span>`).join("")}</div>${box(cs.map(c => c.html).join(""))}</section>` : "";
+  return `<div class="wlnow">${freeRow}${sec("Assigned", cards.filter(c => !c.nobody), h => `<div class="wlngrid">${h}</div>`)}${
+    sec("Unassigned", cards.filter(c => c.nobody), h => `<div class="wlnrows">${h}</div>`)}</div>`;
 }
 // By day (owner, 2026-12-08: "this will become my standup view - so needs to show the time too"): each of the last
 // week's days, newest first, and in each the tickets something happened to, the latest first, with what happened at
@@ -765,12 +779,13 @@ async function wlAct(b) {
 }
 // A ticket anywhere on the pane (a Done row, a Doing card, a Due card or row) opens the Work page's card, over this pane,
 // for it; its links, its buttons and its drag handle keep their own clicks.
-const WL_TICKET = ".worklanes:not(.wlph) :is(.wldr, .wldc, .wldn, .wlar)[data-key]";   // the phone pane keeps its own taps
+// The phone pane keeps its own taps, but for the Now view's tiles and rows.
+const WL_TICKET = ".worklanes:not(.wlph) :is(.wldr, .wldc, .wldn, .wlar)[data-key], .wlnow :is(.wlnt, .wlnr)[data-key]";
 function wlTicket(e) {
   const t = e.target.closest?.(WL_TICKET);
-  if (!t || e.target.closest("a, button, input, .wltools, [data-wl]") || typeof wkCardShow !== "function") return false;
+  if (!t || e.target.closest("a, button, input, .wltools, [data-wl], .wlnow .wlstep") || typeof wkCardShow !== "function") return false;
   e.preventDefault(); e.stopPropagation();
-  wkCardShow(t.dataset.key, "#main .teamlog.worklanes");   // over this pane, as a Work pane's own card is over it
+  wkCardShow(t.dataset.key, typeof phoneOn === "function" && phoneOn() ? "" : "#main .teamlog.worklanes");   // over this pane, as a Work pane's own card is over it
   return true;
 }
 // a lane's settings close on a click anywhere outside them and the menus they open
@@ -791,7 +806,7 @@ document.addEventListener("change", e => {   // a typed setting, saved when it i
 });
 document.addEventListener("keydown", e => {
   if (!e.target.closest?.(".worklanes")) return;
-  if (e.key === "Enter" && e.target.matches(WL_TICKET) && wlTicket(e)) return;
+  if ((e.key === "Enter" || e.key === " " && e.target.matches(".wlnow [data-key]")) && e.target.matches(WL_TICKET) && wlTicket(e)) return;
   if (e.key === "Escape" && wlPop) { e.preventDefault(); wlPop = null; wlClearDraft("a:"); return draw(); }
   const role = e.target.closest("[role=button][data-wl]");
   if (role && (e.key === "Enter" || e.key === " ") && e.target === role) { e.preventDefault(); return wlAct(role); }

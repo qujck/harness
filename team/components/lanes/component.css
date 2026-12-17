@@ -389,49 +389,63 @@ body.wldragging .worklanes .wltools{opacity:0}
 .worklanes .wldr:is(.wlinsb,.wlinsa)::after{content:"";position:absolute;z-index:3;left:0;right:0;height:3px;border-radius:2px;background:var(--wlkey);pointer-events:none}
 .worklanes .wldr.wlinsb::after{top:-3px}
 .worklanes .wldr.wlinsa::after{bottom:-3px}
-/* Now: Assigned and Unassigned as sections on the pane's ground, and in each a card to each ticket in a Doing, in the Lanes cards' look */
+/* Now: the free agents' row, then a section to each group on the pane's ground: Assigned as Lanes cards that grow to
+   say who is on the ticket and every step open on it, Unassigned as the Due well's striped one-line rows */
 .worklanes .wlnow{flex:1;min-height:0;overflow:auto;display:flex;flex-direction:column;gap:8px;padding:6px 2px 8px}
-.worklanes .wlnsec{background:var(--card1);border:1px solid var(--line);border-radius:var(--r-m);padding:4px 8px 8px}
-.worklanes .wlngrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(188px,1fr));grid-auto-rows:1fr;gap:5px}   /* every row the height of its tallest */
-.worklanes .wlnt-tile{position:relative;display:flex;min-width:0;padding:4px 7px 5px 8px;background:var(--card1);border-radius:var(--r-s);box-shadow:var(--wlcardsh);border-left:3px solid var(--line2);cursor:pointer}
-.worklanes .wlnt-tile:is(:hover,:focus-visible){background:color-mix(in srgb,var(--card1) 92%,var(--text))}
-.worklanes .wlnt-tile.amber{border-left-color:var(--amber)}
-.worklanes .wlnt-tile.red{border-left-color:var(--red)}
-.worklanes .wlnb{display:flex;flex-direction:column;gap:3px;min-width:0;flex:1;font-size:calc(var(--t-xs)*var(--wlfs));line-height:16px}
-.worklanes .wlnt-tile > .wlnb .wlnd > *{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.worklanes .wlnd{display:flex;flex-direction:column;min-width:0}
-.worklanes .wlnt-tile .wldc{min-width:0}   /* the ticket as its Doing lane draws it */
-.worklanes .wlns{color:var(--text)}
-.worklanes .wlns.green{color:var(--green)}
-.worklanes .wlns.amber{color:var(--amber)}
-.worklanes .wlns.red{color:var(--red);font-weight:650}
-.worklanes .wlnblk{color:var(--amber)}
-.worklanes .wlnyou{color:var(--amber);font-weight:650}
-.worklanes .wlnpr{color:var(--mute);font-weight:400}   /* a step's pull request, where its ticket has more than one open */
-.worklanes .wlnt-tile.quiet{box-shadow:none;background:transparent;outline:1px solid var(--line);outline-offset:-1px}   /* nobody on it: quieter, so those in hand stand out */
-/* the hover view: the same card larger, over it, with every line whole and its last words */
-.worklanes .wlnpop{display:none;flex-direction:column;position:absolute;z-index:20;left:-8px;top:-8px;width:calc(100% + 16px);box-sizing:border-box;gap:6px;padding:10px 12px;font-size:calc(var(--t-s)*var(--wlfs));border:1px solid var(--line2);border-radius:var(--r-m);background:var(--box);box-shadow:var(--wlraise);pointer-events:none}
-.worklanes .wlnt-tile:is(:hover,:focus-visible):not(:has(> .wlnb .wlstep:hover)) > .wlnpop{display:flex}   /* not over the chip, which gives the agent's menu */
-.worklanes .wlnpop{overflow-wrap:anywhere}
-.worklanes .wlnpop .wlnb{font-size:inherit;line-height:1.45}
-.worklanes .wlnpop .wlnb > *{white-space:normal}
-.worklanes .wlnlast{margin-top:6px;padding-top:6px;border-top:1px solid var(--line);color:var(--mute);white-space:normal;display:-webkit-box;-webkit-line-clamp:6;-webkit-box-orient:vertical;overflow:hidden}
-@media (max-width:600px){.worklanes .wlngrid{grid-template-columns:1fr} .worklanes .wlnpop{display:none!important}}
-.worklanes .wlnsec .wlqh{margin-bottom:4px}
-/* the agents on no ticket: a row of their chips, above the tickets */
-.worklanes .wlnfree{display:flex;flex-wrap:wrap;gap:4px}
-.worklanes .wlnfree{gap:6px}
-.worklanes .wlnfree .wlstep{display:inline-flex;align-items:center;gap:5px;cursor:default}
-.worklanes .wlnfree .wlnbench{opacity:.55;filter:grayscale(1)}   /* benched: the same chip, greyed */
-/* Now: the agents on a ticket side by side, each its icon, name and an icon for its step or state */
-.worklanes .wlnppl{display:grid;grid-template-columns:1fr 1fr;gap:4px 12px;min-width:0}   /* the developer in the first half, the tester (or anyone else) in the second */
-.worklanes .wlnppl .wlnc2{grid-column:2}
-.worklanes .wlnppl .wlstep{flex:0 1 auto}
-.worklanes .wlnppl .wlstep,.worklanes .wlnfree .wlstep{display:inline-flex;align-items:center;gap:5px;min-width:0}
-.worklanes .wlnow .wlstep :is(.face,.wlav){width:34px;height:34px}   /* large enough to know the agent without its name */
-.worklanes .wlnw{display:inline-grid;place-items:center;color:var(--mute)}
-.worklanes .wlnw svg{width:13px;height:13px}
-.worklanes .wlnw.busy{color:var(--green)}
-.worklanes .wlnw.waiting{color:var(--amber)}
-.worklanes .wlnwt{color:var(--mute)}
-.worklanes .wlnow .wlstep .wlav.wlnone{width:24px;height:24px}   /* nobody: a smaller mark */
+.worklanes .wlnsec{flex:none;display:flex;flex-direction:column;gap:5px}
+.worklanes .wlnsec .wlqh{height:18px}
+.worklanes .wlnsec .wlqh::after{content:"";flex:1;height:1px;background:var(--line2)}
+.worklanes .wlnhr{order:3;font-weight:400;letter-spacing:0;text-transform:none;color:var(--amber)}
+.worklanes .wlnlbl{font-size:calc(var(--t-xs)*var(--wlfs));font-weight:650;letter-spacing:.07em;text-transform:uppercase;color:var(--mute);margin-right:4px}
+.worklanes .wlnfree{flex:none;display:flex;flex-wrap:wrap;align-items:center;gap:5px}
+.worklanes .wlnfree .wlstep{display:inline-flex;cursor:default}
+.worklanes .wlnfree .wlstep :is(.face,.wlav){width:30px;height:30px}
+.worklanes .wlnfree .wlnbench{opacity:.55;filter:grayscale(1)}   /* benched: the same face, greyed */
+/* a ticket in hand: a card that grows to fit, its rows at their own height */
+.worklanes .wlngrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(188px,1fr));gap:6px;align-items:start}
+.worklanes .wlnt{display:flex;flex-direction:column;gap:4px;min-width:0;padding:4px 8px 5px 9px;background:var(--card1);border:1px solid transparent;border-radius:var(--r-m);box-shadow:var(--wlcardsh);cursor:pointer;font-size:calc(var(--t-xs)*var(--wlfs));line-height:15px}
+.worklanes .wlnow :is(.wlnt,.wlnr)[data-lc]{border-left:var(--lw,3px) var(--ls,solid) var(--lc);border-right:var(--lw,3px) var(--ls,solid) var(--lc)}   /* its lane's colour and line, left and right, as on the threads */
+.worklanes .wlnt:hover{background:color-mix(in srgb,var(--card1) 92%,var(--text))}
+.worklanes .wlnow :is(.wlnt,.wlnr):focus-visible{outline:2px solid var(--wlkey);outline-offset:-2px}
+.worklanes .wlntop{display:flex;align-items:center;gap:5px;min-width:0}
+.worklanes .wlnow .wlsd{display:inline-flex;gap:2px;margin-left:auto}
+.worklanes .wlnow .wlsd i{flex:none;display:grid;place-items:center;width:15px;height:15px;padding:0}
+.worklanes .wlnow .wlsd i svg{width:11px;height:11px}
+.worklanes .wlnt .wlnttl{font-size:calc(var(--t-m)*var(--wlfs));line-height:1.3;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere}
+.worklanes .wlnwho{display:flex;align-items:center;gap:6px;min-width:0}
+.worklanes .wlnwho .wlstep{display:inline-flex;flex:none}
+.worklanes .wlnwho .wlstep :is(.face,.wlav){width:22px;height:22px}
+.worklanes .wlnwho b{flex:none;font-size:calc(var(--t-s)*var(--wlfs));font-weight:650}
+.worklanes .wlnact{min-width:0;color:var(--mute);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.worklanes .wlnact.busy{color:var(--green)}
+.worklanes .wlnact q{quotes:"\201C" "\201D";color:var(--text2)}
+.worklanes .wlnsteps{display:flex;flex-direction:column;gap:1px;padding-top:4px;border-top:1px solid var(--line)}
+/* a step line: its icon, its words, its time on the right */
+.worklanes .wlnln{display:flex;align-items:center;gap:5px;min-width:0;color:var(--text2);line-height:15px}
+.worklanes .wlnln > span:not(.wlntm){min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.worklanes .wlnln svg{width:11px;height:11px;color:var(--mute)}
+.worklanes .wlntm{flex:none;margin-left:auto;font-family:var(--mono);color:var(--mute)}
+.worklanes .wlnpr{color:var(--mute)}
+.worklanes .wlns.green,.worklanes .wlns.green svg{color:var(--green)}
+.worklanes .wlns.amber,.worklanes .wlns.amber :is(svg,.wlntm){color:var(--amber)}
+.worklanes .wlns.red,.worklanes .wlns.red :is(svg,.wlntm){color:var(--red)}
+.worklanes .wlns.red{font-weight:650}
+.worklanes :is(.wlnblk,.wlnyou),.worklanes :is(.wlnblk,.wlnyou) svg{color:var(--amber)}
+.worklanes .wlnyou{font-weight:650}
+/* a ticket nobody is on: a striped row in a sunken well, what holds it up on the lines under it */
+.worklanes .wlnrows{display:flex;flex-direction:column;padding:3px 0;background:var(--wlwell);border-radius:var(--r-s);box-shadow:inset 0 0 0 1px var(--line)}
+.worklanes .wlnr{display:grid;grid-template-columns:14px 74px 1fr auto auto;align-items:center;gap:0 6px;min-height:24px;padding:0 8px;cursor:pointer;font-size:calc(var(--t-xs)*var(--wlfs))}
+.worklanes .wlnr:nth-child(even){background:var(--wlzebra)}
+.worklanes .wlnr:hover{background:color-mix(in srgb,var(--wlwell) 92%,var(--text))}
+.worklanes .wlnty{display:grid;place-items:center}
+.worklanes .wlnk{font:calc(var(--t-xs)*var(--wlfs)) var(--mono);color:var(--mute);white-space:nowrap}
+.worklanes .wlnr:is(:hover,:focus-visible) .wlnk{color:var(--wlkey)}
+.worklanes .wlnr .wlnttl{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:calc(var(--t-m)*var(--wlfs));color:var(--text2)}
+.worklanes .wlnone{display:grid;place-items:center;width:16px;height:16px;box-sizing:border-box;border:1.5px dashed var(--amber);border-radius:50%;color:var(--amber);font-size:9px;font-weight:700}
+.worklanes .wlnr .wlsd{margin:0}
+.worklanes .wlnr .wlnln{grid-column:2/-1;padding-bottom:4px}
+@media (max-width:600px){
+  .worklanes .wlngrid{grid-template-columns:1fr}
+  .worklanes .wlnt .wlnttl{font-size:calc(var(--t-l)*var(--wlfs))}
+  .worklanes .wlnr{min-height:32px}
+}
