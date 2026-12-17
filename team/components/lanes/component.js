@@ -229,14 +229,32 @@ function wlAv(name) {
   const a = S?.agents?.find(x => x.name === name) || S?.bench?.find(x => x.name === name) || {};
   return `<span class="wlav" style="--c:${esc(a.colour || "var(--wldev)")}" title="${esc(shown(name))}">${a.portrait ? `<img src="${esc(a.portrait)}" alt="" loading="lazy">` : esc(shown(name)[0] || "?")}</span>`;
 }
+// The Now view's agent icon (the page's, as in Pipelines; the round face where the agent is not known) and an icon for
+// each step or state word, the word in its title
+const wlNowFace = name => { const a = name && (S?.agents?.find(x => x.name === name) || S?.bench?.find(x => x.name === name)); return a ? face(a, "") : wlAv(name); };
+const WL_NOW_ZZ = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 7.5h4l-4 5h4M9 2.5h4.5L9 8h4.5"/></svg>';
+const WL_NOW_BOLT = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"><path d="M9 1.5 3.5 9H8l-1 5.5L12.5 7H8z"/></svg>';
+const WL_NOW_WORD = {"in progress": "progress", "building": "progress", "pr raised": "pr", "code review": "pr", "reviewed": "reviewed", "tested": "tested",
+  "testing": "tested", "test review": "tested", "for your approval": "lead", "with the lead": "lead", "the lead": "lead", "ready to merge": "owner",
+  "your approve": "owner", "the owner's approve": "owner", "merged": "owner"};
+function wlNowWord(w) {
+  const k = (w || "").toLowerCase(), st = {working: ["busy", WL_NOW_BOLT], idle: ["idle", WL_NOW_ZZ], "in shell": ["shell", WL_ICON.terminal],
+    waiting: ["waiting", MENU_ICON.bell], wanted: ["waiting", MENU_ICON.bell]}[k];
+  const svg = st ? st[1] : typeof STAGE_ICON !== "undefined" && STAGE_ICON[WL_NOW_WORD[k]];
+  return svg ? `<i class="wlnw${st ? " " + st[0] : ""}" role="img" aria-label="${esc(w)}">${svg}</i>` : `<span class="wlnwt">${esc(w)}</span>`;
+}
 // people: [[name, word or null for the ticket's own step, age]] for a chip each, one above the other; else its holder's
-function wlCard(d, it, you, stage, lane = "", people = null) {
+// icons: the agent's icon for its round face and an icon for each word (the Now view)
+function wlCard(d, it, you, stage, lane = "", people = null, icons = false) {
+  const av = wlNowFace, wd = wlNowWord;
   const stages = (typeof ppData === "function" && ppData()?.stages?.length) ? ppData().stages.map(s => [s.key, s.name]) : WL_STAGES;
   const si = stages.findIndex(([k]) => k === stage), at = si >= 0 ? si : WL_STEPS[it.step || "building"] ?? 0, age = wlAgo(it.step_since || it.since);
   const word = si >= 0 ? stages[si][1].toLowerCase() : WL_STEP_WORD[it.step] || it.step || "building";
   return `<div class="wldc${you ? " wlyou" : ""}" tabindex="0" data-key="${esc(it.key)}"${lane ? ` draggable="true" data-lane="${esc(lane)}"` : ""}${you ? ` title="Waiting for your Approve"` : ""}>
     <div class="wltop">${wlKey(d, it.key)}<span class="wlttl" title="${esc(it.title)}">${esc(it.title)}</span></div>
-    ${(people || [[it.who, null]]).map(([w, wd, ag]) => (ag = wd == null ? age : ag, `<div class="wlstep"${w ? ` data-menu-name="${esc(w)}"` : ""}>${wlAv(w)}<span class="wlsn">${w ? `<b>${esc(shown(w))}</b>` : `<b class="wlun">unassigned</b>`} · ${esc(wd ?? word)}</span>${ag ? `<span class="wlage">${ag}</span>` : ""}</div>`)).join("")}
+    ${icons ? `<div class="wlnppl">${(people || [[it.who, null]]).map(([w, w2, ag]) => (ag = w2 == null ? age : ag, w2 = w2 ?? word,
+      `<span class="wlstep${w && S?.agents?.find(x => x.name === w)?.role !== "dev" ? " wlnc2" : ""}"${w ? ` data-menu-name="${esc(w)}"` : ""} title="${esc(`${w ? shown(w) : "unassigned"}: ${w2}${ag ? `, ${ag}` : ""}`)}" aria-label="${esc(w ? shown(w) : "unassigned")}">${av(w)}${wd(w2)}</span>`)).join("")}</div>`
+      : (people || [[it.who, null]]).map(([w, w2, ag]) => (ag = w2 == null ? age : ag, `<div class="wlstep"${w ? ` data-menu-name="${esc(w)}"` : ""}>${wlAv(w)}<span class="wlsn">${w ? `<b>${esc(shown(w))}</b>` : `<b class="wlun">unassigned</b>`} · ${esc(w2 ?? word)}</span>${ag ? `<span class="wlage">${ag}</span>` : ""}</div>`)).join("")}
     <span class="wlsd" role="img" aria-label="Stage ${at + 1} of ${stages.length}">${stages.map(([k, name], n) => `<i class="${n < at ? "on" : n === at ? "at" : ""}" style="--sc:${esc(wlRoleColour(WL_STEP_ROLE[n] ?? "dev"))}" title="${esc(name)}: ${n < at ? "done" : n === at ? "now" : "to come"}">${STAGE_ICON[k] || ""}</i>`).join("")}</span>
   </div>`;
 }
@@ -460,19 +478,19 @@ function wlByNow(d, lanes) {
     // a chip to each agent on it: the developer with the ticket's own step, anyone else with the step it has in hand
     const people = on.length ? on.map(a => { const o = opens.find(x => x.taken && x.by === a.name), st = typeof stOf === "function" ? stOf(a) : a.status;
       return o ? [a.name, o.step, wlSecs(now - o.since)] : a.name === it.who ? [a.name, null] : [a.name, st === "busy" ? "working" : st === "shell" ? "in shell" : st, ""]; }) : null;
-    const card = wlCard(d, it, !!queue && pipe[key]?.stage === queue, pipe[key]?.stage, "", people);
+    const card = wlCard(d, it, !!queue && pipe[key]?.stage === queue, pipe[key]?.stage, "", people, true);
     const said = on.map(a => [a, typeof phLast === "function" ? phLast(a)?.text || "" : ""]).filter(x => x[1]);
     const body = n => `<div class="wlnb">${card}<div class="wlnd">${lines.slice(0, n).join("")}</div></div>`;
     cards.push({heat, key, nobody: !on.length, html: `<div class="wlnt-tile${bar ? " " + bar : ""}${on.length ? "" : " quiet"}">${body(2)}<div class="wlnpop" aria-hidden="true">${body(99)}${
       said.map(([a, t]) => `<div class="wlnlast"><b>${esc(shown(a.name))}:</b> ${esc(t.slice(0, 300))}</div>`).join("")}</div></div>`});
   }); });
-  // a chip to each live agent on no card (owner, 2026-12-17), its face and name and no state, in the page's role order:
-  // a rest on one gives its menu
+  // a chip to each live agent on no card (owner, 2026-12-17), its icon alone, large enough to know it by, in the page's
+  // role order: a rest on one gives its menu
   const skip = a => a.role === "pa" || (typeof ppIsOwner === "function" && ppIsOwner(a.name));
   const free = S.agents.filter(a => a.live && !skip(a) && !carded.has(a.name)).sort((x, y) => rk(x) - rk(y) || x.name.localeCompare(y.name));
   // and the benched, the same chip greyed
   const bench = (S.bench || []).filter(a => !skip(a)).sort((x, y) => rk(x) - rk(y) || x.name.localeCompare(y.name));
-  const chip = (a, cls = "") => `<span class="wlstep${cls}" data-menu-name="${esc(a.name)}">${wlAv(a.name)}<span class="wlsn"><b>${esc(shown(a.name))}</b></span></span>`;
+  const chip = (a, cls = "") => `<span class="wlstep${cls}" data-menu-name="${esc(a.name)}" role="img" aria-label="${esc(shown(a.name))}">${wlNowFace(a.name)}</span>`;
   const freeRow = free.length || bench.length ? `<div class="wlnfree" aria-label="Not on a ticket">${free.map(a => chip(a)).join("")}${bench.map(a => chip(a, " wlnbench")).join("")}</div>` : "";
   if (!cards.length) return `<div class="wlnow">${freeRow}<div class="blank">Nothing is in a Doing</div></div>`;
   cards.sort((x, y) => x.heat - y.heat || x.key.localeCompare(y.key, undefined, {numeric: true}));
