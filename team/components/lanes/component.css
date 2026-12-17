@@ -420,6 +420,18 @@ body.wldragging .worklanes .wltools{opacity:0}
 .worklanes .wlnsec .wlqh{margin-bottom:4px}
 /* the agents on no ticket: a row of their chips, above the tickets */
 .worklanes .wlnfree{display:flex;flex-wrap:wrap;gap:4px}
-.worklanes .wlnfree{gap:4px 12px}
+.worklanes .wlnfree{gap:6px}
 .worklanes .wlnfree .wlstep{display:inline-flex;align-items:center;gap:5px;cursor:default}
 .worklanes .wlnfree .wlnbench{opacity:.55;filter:grayscale(1)}   /* benched: the same chip, greyed */
+/* Now: the agents on a ticket side by side, each its icon, name and an icon for its step or state */
+.worklanes .wlnppl{display:grid;grid-template-columns:1fr 1fr;gap:4px 12px;min-width:0}   /* the developer in the first half, the tester (or anyone else) in the second */
+.worklanes .wlnppl .wlnc2{grid-column:2}
+.worklanes .wlnppl .wlstep{flex:0 1 auto}
+.worklanes .wlnppl .wlstep,.worklanes .wlnfree .wlstep{display:inline-flex;align-items:center;gap:5px;min-width:0}
+.worklanes .wlnow .wlstep :is(.face,.wlav){width:34px;height:34px}   /* large enough to know the agent without its name */
+.worklanes .wlnw{display:inline-grid;place-items:center;color:var(--mute)}
+.worklanes .wlnw svg{width:13px;height:13px}
+.worklanes .wlnw.busy{color:var(--green)}
+.worklanes .wlnw.waiting{color:var(--amber)}
+.worklanes .wlnwt{color:var(--mute)}
+.worklanes .wlnow .wlstep .wlav.wlnone{width:24px;height:24px}   /* nobody: a smaller mark */
