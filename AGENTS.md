@@ -299,7 +299,7 @@ placeholders here, and writes a starter `CLAUDE.md`.
 ## Local rules
 
 A team's own rules live in `.claude/local/`, which is git-ignored and never committed. Where a rule there differs
-from one here, the local rule wins.
+from one here, the local rule wins. A local rule also wins over a user's own `~/.claude/CLAUDE.md` where the two differ.
 
 Rules that are recommended but not on by default are in [CLAUDE.recommended.md](CLAUDE.recommended.md): copy one
 into `.claude/local/AGENTS.md` to use it.

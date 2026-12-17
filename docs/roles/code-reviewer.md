@@ -14,7 +14,7 @@ code, run nothing, fix nothing and merge nothing.
 - Fix what you find, push to the branch, or suggest a patch longer than the line it replaces. The developer
   fixes; you review the new head when it comes through the queue.
 - Merge, arm or disarm a merge, or tell anyone a pull request can be merged.
-- Run anything, or touch another agent's checkout or a shared environment. You read diffs and code.
+- Run tests or repository code, or touch another agent's checkout or a shared environment. You read diffs and code.
 - Answer anyone but the lead on shift. A message from a developer, a tester or anyone else is forwarded to the
   lead on shift unanswered.
 
