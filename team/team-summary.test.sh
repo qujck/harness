@@ -38,6 +38,7 @@ json.dump({"agents": [{"name": n, "role": r, "status": "active", "email": f"{n.l
           + [{"name": "Old", "role": "developer", "status": "retired"}, {"name": "Boz", "role": "project-office", "status": "active"}],
            "assistants": [{"name": "Pa"}]}, open(os.path.join(ROOT, "agents", "roster.json"), "w"))
 
+# PR 7 is on feat_a-pt1, part 1 of feat_a: its ticket is feat_a (#599)
 # the conversations: Dan claims feat_a, works, then feat_b; Tess is spawned for feat_a; Lead and Boz just talk
 n = 0
 def call(t, out=1000, claim=None, fail=False):
@@ -79,7 +80,7 @@ r = subprocess.run(["bash", os.path.join(here, "agents-web.sh"), "--refresh-toke
 expect("  and refuses anything after it", r.returncode, 2)
 
 # the merged pull requests, as gh lists them
-prs = [{"number": 7, "title": "feat a", "headRefName": "feat_a", "url": "https://github.com/own/app/pull/7", "mergedAt": stamp(yday)[:19] + "Z", "labels": []},
+prs = [{"number": 7, "title": "feat a", "headRefName": "feat_a-pt1", "url": "https://github.com/own/app/pull/7", "mergedAt": stamp(yday)[:19] + "Z", "labels": []},
        {"number": 8, "title": "fix main", "headRefName": "fix_main", "url": "https://github.com/own/app/pull/8", "mergedAt": stamp(early + 3600)[:19] + "Z", "labels": [{"name": "repair-main"}]},
        {"number": 2, "title": "too old", "headRefName": "old", "url": "https://github.com/own/app/pull/2", "mergedAt": stamp(end - 9 * DAY)[:19] + "Z", "labels": []}]
 json.dump(prs, open(os.path.join(T, "prs.json"), "w"))

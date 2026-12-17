@@ -348,13 +348,19 @@ def holders(held, team):
     return times
 
 
+def ticket_of(branch):
+    """The ticket a head branch is for: the branch, less a part number ("7906-pt1" -> "7906"), as a project that
+    splits a ticket over several pull requests names them."""
+    return re.sub(r"-pt\d+$", "", branch)
+
+
 def developer_of(m, times, team):
     """The developer who last took the merged pull request's ticket up before it merged, or ""."""
     best = ("", 0)
     for name, v in times.items():
         if role_of(name, team) == "Developer":
             for at, k in v:
-                if k == m["branch"] and best[1] < at <= m["at"]:
+                if k == ticket_of(m["branch"]) and best[1] < at <= m["at"]:
                     best = (name, at)
     return best[0]
 
@@ -455,8 +461,9 @@ def dev_test_cost(calls, times, merges, team, cache_tokens):
     prs, no_ticket, last = [], [], {}
     for m in merges:
         if m["branch"]:
-            prs.append({**m, "ticket": m["branch"]})
-            last[m["branch"]] = max(last.get(m["branch"], 0), m["at"])
+            k = ticket_of(m["branch"])
+            prs.append({**m, "ticket": k})
+            last[k] = max(last.get(k, 0), m["at"])
         else:
             no_ticket.append(f"{m['repo']} #{m['n']}")
     count = {k: sum(1 for p in prs if p["ticket"] == k) for k in last}
