@@ -46,6 +46,17 @@
 # missing at either end, has no figure ("?"). A rerun of `start` on an open day is not a new day and is not logged,
 # except as "raise" when it changes the quota.
 #
+# THE DAILY LINE (owner, 2026-12-17: "each development day should start at 7am, with 10% of the weekly allowance, then
+# verification day starts with 4% … and the team stop at 14%", seven days a week, "98 per week - with a little emergency
+# left"). With AGENT_DAY_LINE_PCT set, the week may have spent that many points for each AGENT_DAY_STARTS (default 07:00)
+# since the week reset (AGENT_WEEK_RESET, e.g. "Thu 05:00"): 14 after the first morning, 28 after the second, 98 after the
+# seventh. Past the line EVERY kind of day is over, a verification day included. The line counts from the reset, not from
+# today's start, so a day run on another subscription (which spends none of this account's week) is caught up by the
+# days after it. A third kind of day, OVERTIME (dev-day.json kind "overtime": what is left once verification is green),
+# has no share of its own and runs to the line. Each setting comes from the environment, else from the project's
+# ~/.local/state/<project>/agents-budget.env (HARNESS_ENV_FILE names another), NAME=value lines only. No line set, or
+# one that cannot be read: no line, as before.
+#
 # EXITS (status): 0 on · 1 over (write your durable record and pause) · 2 cannot tell (no week reading) · 3 no day
 # open (none started, ended, or the week has reset). start: 0 started, 2 refused, nothing
 # written. end: 0.
@@ -74,7 +85,7 @@ day_selftest() {
   # run <now offset s> <reading or -> <args…>: the script with the clock and the reading pinned
   run() { local at=$1 rd=$2; shift 2
     if [ "$rd" = - ]; then rd=; fi
-    env -u CONTEXT_DIR HOME="$T" HARNESS_PROJECT=p AGENT_BUDGET_NOW=$((D0 + at)) AGENT_DAY_BUDGET_READING="$rd" \
+    env -u CONTEXT_DIR -u AGENT_DAY_LINE_PCT -u AGENT_DAY_STARTS -u AGENT_WEEK_RESET -u HARNESS_ENV_FILE HOME="$T" HARNESS_PROJECT=p AGENT_BUDGET_NOW=$((D0 + at)) AGENT_DAY_BUDGET_READING="$rd" \
       bash "$_here/agents-day-budget.sh" "$@" 2>&1; }
 
   out=$(run 0 45); rc=$?; check "no day open is exit 3" "$rc" 3; has "  and says so" "$out" "no day open"
@@ -125,6 +136,35 @@ day_selftest() {
   echo '{"kind":"verification"}' > "$K"; run 70 46 end >/dev/null
   out=$(run 80 46); rc=$?; check "a verification day with no share open is no day" "$rc" 3
   T="$T1"; rm -rf "$T4"
+  # the daily line (owner, 2026-12-17): 14 a day for each 07:00 since the reset, every kind of day over past it
+  T5=$(mktemp -d); T1="$T"; T="$T5"; mkdir -p "$T/.local/state/p"; K="$T/.local/state/p/dev-day.json"
+  printf 'AGENT_DAY_LINE_PCT=14\nAGENT_WEEK_RESET="Thu 05:00"\n' > "$T/.local/state/p/agents-budget.env"
+  run 0 20 start 10 >/dev/null
+  out=$(run 0 25); rc=$?; check "Fri 08:00, reset Thu 05:00: two mornings, a line of 28, 25 is on" "$rc" 0
+  check "  and the line is said inside the brackets" "$out" "day  on: 5% of the day's 10% used (week 25%, from 20% at 08:00, the week's line 28%: 14% a day since Thu 05:00)"
+  out=$(run 0 29); rc=$?; check "a development day within its 10 but past the line is over" "$rc" 1
+  has "  and says why" "$out" ": the week is past its line, development day: write your durable record and pause"
+  out=$(run 0 28); rc=$?; check "exactly at the line is still on" "$rc" 0
+  echo '{"kind":"verification"}' > "$K"
+  out=$(run 0 27); rc=$?; check "a verification day past its share but under the line is on" "$rc" 0
+  case "$out" in *": verification day, nothing stops at it") echo "ok     and still ends with its mark, which the page and the mod read" ;;
+    *) check "  and still ends with its mark" "$out" "…: verification day, nothing stops at it" ;; esac
+  out=$(run 0 29); rc=$?; check "a verification day past the line is over (it used to run on)" "$rc" 1
+  echo '{"kind":"overtime"}' > "$K"
+  out=$(run 0 27); rc=$?; check "overtime under the line is on" "$rc" 0; has "  and says so" "$out" ": overtime, to the line"
+  out=$(run 0 29); rc=$?; check "overtime past the line is over" "$rc" 1; has "  and names the kind" "$out" "overtime day"
+  rm -f "$K"
+  out=$(run $((86400 - 7200)) 22); has "Sat 06:00, before the morning: the line is still 28" "$out" "the week's line 28%"
+  out=$(run 86400 22); has "Sat 08:00: 42, so a day that spent nothing here is caught up after" "$out" "the week's line 42%"
+  out=$(run $((5 * 86400)) 22); has "Wed 08:00, the seventh morning: 98, a little left for emergencies" "$out" "the week's line 98%"
+  out=$(env -u CONTEXT_DIR -u AGENT_DAY_STARTS -u AGENT_WEEK_RESET -u HARNESS_ENV_FILE HOME="$T" HARNESS_PROJECT=p AGENT_DAY_LINE_PCT=10 \
+    AGENT_BUDGET_NOW=$D0 AGENT_DAY_BUDGET_READING=22 bash "$_here/agents-day-budget.sh" 2>&1); has "the environment wins over the file" "$out" "the week's line 20%"
+  printf 'AGENT_DAY_LINE_PCT=14\nAGENT_WEEK_RESET="Thursday"\n' > "$T/.local/state/p/agents-budget.env"
+  out=$(run 0 29); rc=$?; check "a reset that cannot be read is no line: as before, 9 of 10 is on" "$rc" 0
+  case "$out" in *line*) check "  and says no line" "$out" "(no line)" ;; *) echo "ok     and says no line" ;; esac
+  printf 'AGENT_DAY_LINE_PCT=14\nAGENT_DAY_STARTS=09:00\nAGENT_WEEK_RESET="Thu 05:00"\n' > "$T/.local/state/p/agents-budget.env"
+  out=$(run 0 22); has "the morning moves with AGENT_DAY_STARTS: Fri 08:00 before a 09:00 start is one morning" "$out" "the week's line 14%"
+  T="$T1"; rm -rf "$T5"
   out=$(run 0 45 start 0); rc=$?; check "a zero quota is refused" "$rc" 2
   out=$(run 0 45 start ten); rc=$?; check "a quota that is not a number is refused" "$rc" 2
   out=$(env -u HARNESS_PROJECT -u AGENT_DAY_BUDGET HOME="$T" AGENT_DAY_BUDGET_READING=40 bash "$_here/agents-day-budget.sh" start 15 2>&1); rc=$?
@@ -182,7 +222,7 @@ KIND_FILE() { printf '%s/dev-day.json' "$(dirname "$FILE")"; }
 day_kind() {
   local k; [ -e "$(KIND_FILE)" ] || { echo development; return; }
   k=$(jq -r '.kind // empty' "$(KIND_FILE)" 2>/dev/null)
-  case "$k" in development|verification) echo "$k" ;; *) echo unknown ;; esac
+  case "$k" in development|verification|overtime) echo "$k" ;; *) echo unknown ;; esac
 }
 
 # When the day began: the time, with the weekday once it is not today.
@@ -195,6 +235,31 @@ note() {
   printf '%s %s %s %s\n' "$NOW" "$1" "${2:-?}" "$3" >> "$LOG"
 }
 
+# A setting from the environment, else the last NAME=value line for it in the project's budget file (never sourced).
+setting() {
+  local v="${!1:-}" f="${HARNESS_ENV_FILE:-$HOME/.local/state/${HARNESS_PROJECT:-harness}/agents-budget.env}"
+  [ -z "$v" ] && [ -r "$f" ] && v=$(sed -n "s/^$1=//p" "$f" | tail -n 1 | tr -d "\"'")
+  printf '%s' "$v"
+}
+# The daily line now as "<line %> <reset epoch> <points a day>", or nothing when none is set or a setting cannot be read.
+day_line() {
+  local pct at rd rt r="" k d t n=0
+  pct=$(setting AGENT_DAY_LINE_PCT); [[ "$pct" =~ ^[0-9]+$ && "$pct" -gt 0 ]] || return 1
+  at=$(setting AGENT_DAY_STARTS); at=${at:-07:00}; [[ "$at" =~ ^[0-9]{1,2}:[0-9]{2}$ ]] || return 1
+  read -r rd rt <<<"$(setting AGENT_WEEK_RESET)"
+  [[ "${rd:-}" =~ ^(Sun|Mon|Tue|Wed|Thu|Fri|Sat)$ && "${rt:-}" =~ ^[0-9]{1,2}:[0-9]{2}$ ]] || return 1
+  for k in 0 1 2 3 4 5 6 7; do
+    d=$(date -d "@$((NOW - k * 86400))" +%F); t=$(date -d "$d $rt" +%s)
+    if [ "$(LC_ALL=C date -d "$d" +%a)" = "$rd" ] && [ "$t" -le "$NOW" ]; then r=$t; break; fi
+  done
+  [ -n "$r" ] || return 1
+  for k in 0 1 2 3 4 5 6 7; do
+    d=$(date -d "@$((r + k * 86400))" +%F); t=$(date -d "$d $at" +%s)
+    [ "$t" -ge "$r" ] && [ "$t" -le "$NOW" ] && n=$((n + 1))
+  done
+  [ "$n" -gt 7 ] && n=7
+  printf '%s %s %s' "$((n * pct))" "$r" "$pct"
+}
 began() { if [ "$(date -d "@$1" +%F)" = "$TODAY" ]; then date -d "@$1" +%H:%M; else date -d "@$1" '+%a %H:%M'; fi; }
 
 # The week's plan at an epoch (team/agents-budget.sh's "of N% planned"), or nothing.
@@ -247,20 +312,25 @@ case "${1:-status}" in
     fi
     spent=$((now_used > start ? now_used - start : 0))
     kind=$(day_kind)
+    # "<spent>% of the day's <quota>% used (week <now>%, from <start>% at <time>[, the week's line …])": the page and the
+    # bar parse up to "from <start>%", and a verification day's line ends with its mark, so the line goes inside.
+    line=""; line_note=""
+    if read -r line l_reset l_pct <<<"$(day_line)" && [ -n "${line:-}" ]; then
+      line_note=", the week's line ${line}%: ${l_pct}% a day since $(LC_ALL=C date -d "@$l_reset" '+%a %H:%M')"
+    fi
+    said=$(printf '%s%% of the day'"'"'s %s%% used (week %s%%, from %s%% at %s%s)' "$spent" "$quota" "$now_used" "$start" "$(began "$at")" "$line_note")
     if [ "$kind" = unknown ]; then
-      printf 'day  cannot tell: %s%% of the day'"'"'s %s%% used (week %s%%, from %s%% at %s), but the kind of day in %s cannot be read, so this may be a verification day: ask the owner\n' \
-        "$spent" "$quota" "$now_used" "$start" "$(began "$at")" "$(KIND_FILE)"; exit 2
+      echo "day  cannot tell: $said, but the kind of day in $(KIND_FILE) cannot be read, so this may be a verification day: ask the owner"; exit 2
     fi
-    if [ "$kind" = verification ]; then
-      printf 'day  on: %s%% of the day'"'"'s %s%% used (week %s%%, from %s%% at %s)%s\n' \
-        "$spent" "$quota" "$now_used" "$start" "$(began "$at")" "$VERIFICATION_MARK"; exit 0
+    if [ -n "$line" ] && [ "$now_used" -gt "$line" ]; then
+      echo "day  over: $said: the week is past its line, $kind day: write your durable record and pause"; exit 1
     fi
-    if [ "$spent" -gt "$quota" ]; then
-      printf 'day  over: %s%% of the day'"'"'s %s%% used (week %s%%, from %s%% at %s): write your durable record and pause\n' \
-        "$spent" "$quota" "$now_used" "$start" "$(began "$at")"; exit 1
-    fi
-    printf 'day  on: %s%% of the day'"'"'s %s%% used (week %s%%, from %s%% at %s)\n' \
-      "$spent" "$quota" "$now_used" "$start" "$(began "$at")"
+    case "$kind" in
+      verification) echo "day  on: $said$VERIFICATION_MARK"; exit 0 ;;
+      overtime) echo "day  on: $said: overtime, to the line"; exit 0 ;;
+    esac
+    if [ "$spent" -gt "$quota" ]; then echo "day  over: $said: write your durable record and pause"; exit 1; fi
+    echo "day  on: $said"
     ;;
   end) need_project; note end "$(reading)" 0; rm -f "$FILE"; echo "day  ended: agents-budget.sh's even pacing applies" ;;
   history)
