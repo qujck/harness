@@ -1,0 +1,18 @@
+# team/team-summary.service — a reference systemd user unit that writes the team's daily summary for the team page's
+# Pulse pane (team/team-summary.py), started by team/team-summary.timer. It first brings the Token usage cache up to
+# date (team/agents-web.sh --refresh-tokens), since the summary reads a cache written before the end of the days it
+# reads as not yet readable.
+#
+#   cp team/team-summary.service team/team-summary.timer ~/.config/systemd/user/   (set the paths to this checkout first)
+#   systemctl --user daemon-reload && systemctl --user enable --now team-summary.timer
+#
+# Set HARNESS_PROJECT (and AGENT_SUMMARY_REPOS, where the project's origin is not the repository to count) as the
+# page has them, with Environment= lines.
+[Unit]
+Description=Write the team's daily summary for the team page's Pulse pane (team-summary)
+
+[Service]
+Type=oneshot
+Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
+ExecStartPre=/bin/bash %h/harness/team/agents-web.sh --refresh-tokens
+ExecStart=/usr/bin/env python3 %h/harness/team/team-summary.py

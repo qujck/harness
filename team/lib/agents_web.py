@@ -5959,7 +5959,8 @@ def term_runs(name, items):
             if r["kind"] == "run":
                 it["termCmd"] = r["cmd"] if len(r["cmd"]) <= 300 else r["cmd"][:300] + "\n…"
                 if not r["done"]:
-                    it["termRun"] = t.label   # the page marks its thread while it runs
+                    it["termRun"] = t.label   # the page marks its thread while it runs, in this agent's face
+                    it["termBy"] = name
                 it["termOut"] = term_run_styled(r["raw"], r["cmd"], 6, t.kind) if r["raw"] else []
             at = next((i for i, x in enumerate(items) if (x.get("ts") or "") > r["ts"] or x["kind"] in ("live", "pending")), len(items))
             items = items[:at] + [it] + items[at:]
@@ -8635,6 +8636,13 @@ html.phone #menu .thjoinkey{font-size:16px}
 .thrun{display:inline-grid;place-items:center;flex:none;align-self:center;width:18px;height:18px;border-radius:50%;color:var(--green);animation:thrun 1.6s ease-in-out infinite}
 .thrun svg{width:13px;height:13px}
 .thmini .thrun{width:14px;height:14px}
+.thchips .thrun{width:14px;height:14px;margin-left:4px;vertical-align:-3px}
+.thchips .thrun svg{width:10px;height:10px}
+.thitem .thwho > .thrunat{display:grid;place-items:center}
+.thitem .thwho > .thrunat > *{grid-area:1/1}   /* the face and the badge in one cell, both centred */
+.thitem .thwho > .thrunat > .thrunin{position:relative;z-index:1;display:grid;width:16px;height:16px;border-radius:50%;background:var(--card1,var(--bg))}   /* the inside of the face's 20px ring, over the portrait */
+.thitem .thwho > .thrunat .thrun{width:100%;height:100%;align-self:stretch}
+.thitem .thwho > .thrunat .thrun svg{width:12px;height:12px}   /* even, so it sits on whole pixels in the 16px inside of the ring */
 .thmini .thrun svg{width:10px;height:10px}
 @keyframes thrun{0%,100%{background:color-mix(in srgb,var(--green) 12%,transparent)}50%{background:color-mix(in srgb,var(--green) 45%,transparent)}}
 @media (prefers-reduced-motion:reduce){.thrun{animation:none;background:color-mix(in srgb,var(--green) 25%,transparent)}}
@@ -13539,6 +13547,7 @@ function combinedThreads(key, chosen = thChosen(key), out = [], lines = combined
     m.parts.push([a, {...t, ask}]);
     if (t.any && (mine || t.name === sel)) m.agents.push(a);
     if (t.running && t.running !== m.running) m.running = [...new Set([...m.running || [], ...t.running])];
+    if (t.runBy && t.runBy !== m.runBy) m.runBy = [...new Set([...m.runBy || [], ...t.runBy])];
     if (t.latest && t.last >= m.said) { m.latest = t.latest; m.said = t.last; }
     m.last = Math.max(m.last, t.last); m.any = Math.max(m.any, t.any); m.answered = Math.max(m.answered, t.answered); if ((t.at || "") > m.at) m.at = t.at;
     if (ask) m.asks.push({agent: a, ask});
@@ -14885,7 +14894,7 @@ function threadsOf(items, name, sel = phTh[name] ?? localStorage.getItem("thread
     const th = it._thread || "", ts = Date.parse(it.ts) || 0, t = shows(it) ? get(th) : {};
     const upto = Math.max(ts, ...(it._asked || []).map(x => Date.parse(x) || 0)); t.any = Math.max(t.any, upto); if (counts(it)) t.last = Math.max(t.last, upto);
     const at = (it._asked || [it.ts]).at(-1) || ""; if (at > (t.at || "")) t.at = at;
-    if (it.termRun) (t.running ||= []).push(it.termRun);
+    if (it.termRun) { (t.running ||= []).push(it.termRun); if (it.termBy) (t.runBy ||= []).push(it.termBy); }
     if (it._ask && !it.past) ask[th] = it;   // one of an earlier conversation's ended with it
     if (it._withdraws) ask[th] = null;
     if (["owner", "echo", "pending"].includes(it.kind)) { if (ask[th]) t.answered = ts; ask[th] = null; }
@@ -15235,9 +15244,11 @@ function thListHtml(list, sel, un = {}, key = "", colour = "") {
     const ago = t.last ? `<i class="thago">${thAgo(t.last)}</i>` : "";
     // a ticket's key first (else the thread's name), with the count and the time since its last line, then the ticket's title under it
     const closed = t.closed ? `<span class="thl thclosed" title="Done in Work">closed</span>` : "";
-    const ags = unFaces(t.agents || [], u), who = t.name && ags.length ? `<span class="thwho ppdesk">${ags.slice(0, 5).map(x => `<span title="${esc(shown(x))}${ppBenched(x) ? " (benched)" : ""}">${unFace(x, u?.by?.[x])}</span>`).join("")}${ags.length > 5 ? `<i title="${esc(ags.slice(5).map(shown).join(", "))}">+${ags.length - 5}</i>` : ""}</span>` : "";
+    const ags = unFaces(t.agents || [], u), faces = t.name ? ags.slice(0, 5) : [], runs = new Set(t.runBy || []);
+    const inFace = t.running && t.runBy?.length === t.running.length && [...runs].every(x => faces.includes(x));   // every run drawn in its agent's face
+    const who = faces.length ? `<span class="thwho ppdesk">${faces.map(x => inFace && runs.has(x) ? `<span class="thrunat" title="${esc(shown(x))}: running in ${esc([...new Set(t.running)].join(", "))}">${unFace(x, u?.by?.[x])}<span class="thrunin"><span class="thrun" role="img" aria-label="Running">${PANE_ICON.shell}</span></span></span>` : `<span title="${esc(shown(x))}${ppBenched(x) ? " (benched)" : ""}">${unFace(x, u?.by?.[x])}</span>`).join("")}${ags.length > 5 ? `<i title="${esc(ags.slice(5).map(shown).join(", "))}">+${ags.length - 5}</i>` : ""}</span>` : "";
     // its key (else its name), with its count, who is in it and the time since its last line; a ticket's title under it
-    const head = `<b class="thtop">${who ? "" : badge}<span${t.key ? ` class="thk"` : ""}>${esc(t.key || t.title)}</span>${thRuns(t)}${closed}${who}${ago}</b>` + (t.key && t.title !== t.key ? `<span class="thkey">${esc(t.title)}</span>` : "");
+    const head = `<b class="thtop">${who ? "" : badge}<span${t.key ? ` class="thk"` : ""}>${esc(t.key || t.title)}</span>${inFace ? "" : thRuns(t)}${closed}${who}${ago}</b>` + (t.key && t.title !== t.key ? `<span class="thkey">${esc(t.title)}</span>` : "");
     return `<div class="thitem${t.name === sel ? " on" : ""}"${c(t)} data-thread="${esc(t.name)}">${head}${thX(t)}${thPinBtn(t)}${tag}</div>`;
   }).join("");
 }
@@ -15264,7 +15275,7 @@ function thHeadHtml(t, name) {
   const ask = asks.length ? asks.map(x => `<div class="thask">${thClrBtn(t, x.agent)}<b>Open ask</b>${x.agent ? ` from <span class="name" style="--c:${colours[x.agent] || "#888"}">${esc(shown(x.agent))}</span>` : ""} · <span class="thaskq">${inline(thAskLine((x.ask._askText || x.ask.text)))}</span><small>First asked ${thWhen(x.ask._asked[0])}` +
       `${x.ask._asked.length > 1 ? ` · asked again ${x.ask._asked.slice(1).map(thWhen).join(", ")} (folded in here, not repeated below)` : ""}</small>${qa(x)}</div>`).join("")
     : done ? `<div class="thask ok">Answered ${thWhen(done)}</div>` : t.answered && Date.now() - t.answered < ANSWERED_FOR ? `<div class="thask ok">Answered ${thWhen(t.answered)}</div>` : "";
-  return `<div class="thhead"><div class="thname"><b>${esc(t.key || t.title)}</b>${t.closed ? `<span class="thl thclosed">closed</span>` : ""}<span>${t.name === EVERY ? "every thread" : t.name ? esc(t.key ? (t.title !== t.key ? t.title : "") : "not a ticket") : "anything else"}</span>${thWasHtml(t)}</div>${ask}</div>`;
+  return `<div class="thhead"><div class="thname"><b>${esc(t.key || t.title)}</b>${thRuns(t)}${t.closed ? `<span class="thl thclosed">closed</span>` : ""}<span>${t.name === EVERY ? "every thread" : t.name ? esc(t.key ? (t.title !== t.key ? t.title : "") : "not a ticket") : "anything else"}</span>${thWasHtml(t)}</div>${ask}</div>`;
 }
 document.addEventListener("click", e => {
   const x = e.target.closest?.("[data-thx]"), pin = e.target.closest?.("[data-thpin]");
@@ -15505,7 +15516,7 @@ const thSeg = name => `<span class="seg thseg" data-name="${esc(name)}">${[["thr
   `<b data-thm="${m}" class="${thMode(name) === m ? "on" : ""}" title="${tip}">${MENU_ICON[i]}</b>`).join("")}</span>`;
 // a narrow view's threads: a row of chips over the open thread
 const thChipsHtml = (all, sel, un = {}) => all.map(t => { const u = t.name === sel || sel === EVERY ? null : thUn(un, t.name);
-  return `<span class="thl${t.name === sel ? " on" : ""}${t.ask ? " ask" : ""}" data-thread="${esc(t.name)}" title="${esc(t.title)}${t.ask ? `: waiting on you, asked ${t.ask._asked.length}×` : ""}">${esc(t.title)}${t.ask ? ` · ${t.ask._asked.length}×` : ""}${u?.n ? unseenBadge(u.n, u.ask && !!t.ask) : ""}</span>`; }).join("");
+  return `<span class="thl${t.name === sel ? " on" : ""}${t.ask ? " ask" : ""}" data-thread="${esc(t.name)}" title="${esc(t.title)}${t.ask ? `: waiting on you, asked ${t.ask._asked.length}×` : ""}">${esc(t.title)}${thRuns(t)}${t.ask ? ` · ${t.ask._asked.length}×` : ""}${u?.n ? unseenBadge(u.n, u.ask && !!t.ask) : ""}</span>`; }).join("");
 // The thread a message from the open agent's box goes to where the box is not in a thread (All, or Everything): the
 // newest ask still open, unless the owner picked another or none (General), shown over the box as "Re: LFE-1493 ▾".
 // The pick holds until the message is sent.
@@ -20552,5 +20563,14 @@ def main():
         pass
 
 
+def refresh_token_cache():
+    """`agents-web.sh --refresh-tokens`: brings the Token usage cache up to date and writes it, so its time is now even
+    when no transcript has grown (team/team-summary.py reads a cache written before the end of the days it reads as
+    not yet readable)."""
+    refresh_tokens()
+    tokens_save(_tokens["files"])
+
+
 if __name__ == "__main__":
-    term_keeper() if "--term-keeper" in sys.argv[1:] else main()
+    args = sys.argv[1:]
+    term_keeper() if "--term-keeper" in args else refresh_token_cache() if "--refresh-tokens" in args else main()

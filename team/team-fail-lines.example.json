@@ -1,0 +1,21 @@
+{
+ "about": "The fail lines team/team-summary.py reads (its header says what each field means). Installed once as team-fail-lines.json in the project's state directory (or AGENT_TEAM_FAIL_LINES), which process improvement keeps from then on. Each row watches one change to how the team works, from its since.",
+ "rows": [
+  {"id": "dev-review-faults", "change": "Developers on a new model", "since": "2026-12-16T08:00:00Z",
+   "line": "breaks+wrong per PR at code review above 0.8", "measure": "code_faults_per_pr", "role": "Developer", "trip": "above", "threshold": 0.8, "min": 5},
+  {"id": "dev-tokens", "change": "Developers on a new model", "since": "2026-12-16T08:00:00Z",
+   "line": "developers' weighted tokens per merged PR above 4.3M", "measure": "tokens_per_merged_pr", "role": "Developer", "trip": "above", "threshold": 4300000, "min": 5},
+  {"id": "dev-hotfix", "change": "Developers on a new model", "since": "2026-12-16T08:00:00Z",
+   "line": "a fault they built needs a hotfix", "hand": true},
+  {"id": "lead-step", "change": "Delivery lead on a new model", "since": "2026-12-16T08:00:00Z",
+   "line": "findings passed on, verdict to passed, median above 10 min", "measure": "lead_step_median_min", "trip": "above", "threshold": 10, "min": 5},
+  {"id": "lead-tokens", "change": "Delivery lead on a new model", "since": "2026-12-16T08:00:00Z",
+   "line": "weighted tokens above 31M a working day", "measure": "tokens_per_working_day", "role": "Delivery Lead", "trip": "above", "threshold": 31000000, "week": true},
+  {"id": "ntt-head", "change": "Nothing to test", "since": "2026-12-16T08:00:00Z",
+   "line": "a flagged, merged change fails no-behaviour-change at its head", "measure": "nothing_to_test_fails", "trip": "at_least", "threshold": 1},
+  {"id": "plan-wakes", "change": "Plan findings to the tester", "since": "2026-12-16T08:00:00Z",
+   "line": "plan-findings wakes of the lead above 28 a week", "measure": "plan_findings_lead_wakes", "trip": "above", "threshold": 28, "week": true},
+  {"id": "plan-rounds", "change": "Plan findings to the tester", "since": "2026-12-16T08:00:00Z",
+   "line": "plan-review rounds per ticket 2.3 or above", "measure": "plan_rounds_per_ticket", "trip": "at_least", "threshold": 2.3, "min": 5}
+ ]
+}

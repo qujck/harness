@@ -4,7 +4,8 @@ requests: building until one is open, then the code review or the test review, a
 AGENT_TICKET_LOOKUP_CMD set, work-queue.py reads the ledger on each list: each ticket has its number ("ref") and the
 ledger's title, and a ticket the ledger has finished is gone from its lane (work-queue.py --help).
 
-  GET  /api/state's "worklanes"  {"lanes": [lane, ...], "site": "", "error"}; {"off": true, "lanes": []} while lanes are
+  GET  /api/state's "worklanes"  {"lanes": [lane, ...], "site": "", "error", and the Now view's "norms", "rounds",
+                                 "open", "queues" and "blocks" (queue_facts)}; {"off": true, "lanes": []} while lanes are
                                  off (the delivery lead's `lanes` optional rule, or AGENT_LANES)
   POST /api/worklanes            {"do": <lane command>, "args": [...]}: one `work-queue.py lane` command, for the pane's
                                  edits (new, edit, assign, unassign, add, move, reorder, hold, release, wait-owner,
@@ -55,19 +56,98 @@ def run(*args):
     return r.returncode, r.stdout, r.stderr
 
 
-def steps():
-    """{ticket: (step words, since)}: each ticket's latest open step in the review queue."""
+def queue_items():
+    """The review queue's requests, [] when it cannot be read."""
     try:
         with open(review_file(), encoding="utf-8") as f:
             items = json.load(f).get("items") or []
+        return [i for i in items if isinstance(i, dict)]
     except (OSError, ValueError, AttributeError):
-        return {}
+        return []
+
+
+def steps(items):
+    """{ticket: (step words, since)}: each ticket's latest open step in the review queue."""
     out = {}
     for i in items:
-        if isinstance(i, dict) and i.get("state") != "done" and i.get("kind") in STEP and i.get("key"):
+        if i.get("state") != "done" and i.get("kind") in STEP and i.get("key"):
             if i["key"] not in out or (i.get("added") or 0) >= out[i["key"]][1]:
                 out[i["key"]] = (STEP[i["kind"]], i.get("added") or 0)
     return out
+
+
+NORM_DAYS = 7   # the days a step's usual time is read over
+PR_URL = re.compile(r"/([^/]+)/pulls?(?:-requests)?/(\d+)")
+
+
+def pr_ref(url):
+    """(repository name, number) of a pull request's address, else ("", "")."""
+    m = PR_URL.search(url or "")
+    return (m[1], int(m[2])) if m else ("", "")
+
+
+def queue_facts(items, now=None):
+    """What the Now view reads from the review queue, beside each ticket's step:
+    norms   {step words: [median, p90]}, in seconds, of each step's requests closed in the last NORM_DAYS days (a review
+            from asked to its verdict; "the lead" from a findings verdict to passed on); a step with fewer than five is
+            left out;
+    rounds  {"ticket|pull request link": {kind: requests}}, every request of each kind for each pull request of each
+            ticket (a test plan's, with none, under "ticket|");
+    open    {ticket: [{"step", "since", "repo", "pr", "url", "by", "taken", "held"}]}, every step still open on each
+            ticket, one per request (a ticket with two pull requests can be at two), the oldest first; "by" is who has
+            taken it; findings not yet passed on are at "the lead", since their verdict;
+    queues  {"code"|"test": {"n": open requests, "oldest": when the oldest was asked}}, the two reviewers' queues;
+    blocks  {ticket: [{"step", "repo", "pr", "grades", "since"}]}, each pull request of a ticket with nothing open whose
+            last request closed with findings that were passed on: what holds the rest of the ticket up until it is
+            fixed."""
+    now = now or time.time()
+    took, rounds, opened, queues = {}, {}, {}, {k: {"n": 0, "oldest": None} for k in STEP}
+    for i in items:
+        k, key = i.get("kind"), i.get("key")
+        if k not in STEP:
+            continue
+        if key:
+            r = rounds.setdefault(f"{key}|{i.get('pr') or ''}", {})
+            r[k] = r.get(k, 0) + 1
+        recent = lambda t: (t or 0) >= now - NORM_DAYS * 86400
+        if i.get("closed") and i.get("added") and recent(i["closed"]):
+            took.setdefault(STEP[k], []).append(i["closed"] - i["added"])
+        if i.get("passed") and i.get("closed") and recent(i["passed"]):
+            took.setdefault("the lead", []).append(i["passed"] - i["closed"])
+        if i.get("state") == "done":
+            continue
+        repo, n = pr_ref(i.get("pr"))
+        lead = i.get("state") == "lead"
+        if key:
+            opened.setdefault(key, []).append({"step": "the lead" if lead else STEP[k], "since": (i.get("closed") if lead else i.get("added")) or 0,
+                                               "repo": repo, "pr": n, "url": i.get("pr") or "",
+                                               "by": "" if lead else i.get("taken_by") or "", "taken": i.get("state") == "taken",
+                                               "held": bool(i.get("held"))})
+        if not lead:
+            q = queues[k]
+            q["n"] += 1
+            if i.get("added") and (q["oldest"] is None or i["added"] < q["oldest"]):
+                q["oldest"] = i["added"]
+    norms = {}
+    for step, v in took.items():
+        if len(v) >= 5:
+            v.sort()
+            norms[step] = [v[len(v) // 2], v[min(len(v) - 1, int(len(v) * 0.9))]]
+    for v in opened.values():
+        v.sort(key=lambda o: o["since"])
+    last = {}   # each pull request's latest request, by ticket and link
+    for i in items:
+        if i.get("kind") in STEP and i.get("key") and i.get("pr"):
+            k = (i["key"], i["pr"])
+            if k not in last or (i.get("added") or 0) >= (last[k].get("added") or 0):
+                last[k] = i
+    blocks = {}
+    for (key, url), i in last.items():
+        if i.get("state") == "done" and i.get("verdict") == "findings":
+            repo, n = pr_ref(url)
+            blocks.setdefault(key, []).append({"step": STEP[i["kind"]], "repo": repo, "pr": n,
+                                               "grades": {g: c for g, c in (i.get("grades") or {}).items() if c}, "since": i.get("closed") or 0})
+    return {"norms": norms, "rounds": rounds, "queues": queues, "open": opened, "blocks": blocks}
 
 
 def lanes_on():
@@ -103,13 +183,14 @@ def listing():
         lanes = json.loads(out)
     except ValueError:
         return {"lanes": [], "error": "work-queue gave no lanes"}
-    st = steps()
+    items = queue_items()
+    st = steps(items)
     for l in lanes:
         for it in l.get("items") or []:
             if it.get("state") == "doing":
                 step, since = st.get(it["key"], ("building", it.get("since") or 0))
                 it.update(step=step, step_since=since)
-    return {"lanes": lanes, "site": ""}
+    return {"lanes": lanes, "site": "", **queue_facts(items)}
 
 
 def state():
