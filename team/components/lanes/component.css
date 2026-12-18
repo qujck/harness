@@ -312,7 +312,7 @@
 .worklanes .wlviews{flex:none}
 .worklanes .wlviews b{display:inline-flex;align-items:center;padding:3px 7px;cursor:pointer}
 .worklanes .wlviews svg{width:14px;height:14px}
-.worklanes .wlagent{flex:1;min-height:0;overflow:auto;padding:4px 2px 8px}
+.worklanes .wlagent{flex:1;min-height:0;overflow:auto;padding:4px 8px 8px}
 .worklanes .wlakey{display:flex;flex-wrap:wrap;gap:14px;color:var(--mute);font-size:var(--t-xs);margin:0 0 10px 2px}
 .worklanes .wlakey > span{display:inline-flex;gap:4px;align-items:center}
 .worklanes .wlakey:not(.open){margin-bottom:6px}
@@ -337,7 +337,7 @@
 .worklanes .wlafree .face{width:18px!important;height:18px!important;border-radius:50%;box-shadow:0 0 0 1.5px var(--pc)}
 
 /* By day: a day's heading, then each ticket (its lane's line down its left) with what happened to it, a line each */
-.worklanes .wlday{flex:1;min-height:0;overflow:auto;padding:4px 2px 12px;--wlgl:color-mix(in srgb,var(--line) 70%,transparent)}
+.worklanes .wlday{flex:1;min-height:0;overflow:auto;padding:4px 8px 12px;--wlgl:color-mix(in srgb,var(--line) 70%,transparent)}
 .worklanes .wldh{display:flex;gap:10px;align-items:baseline;padding:14px 4px 6px;position:sticky;top:0;background:var(--bg);z-index:1}
 .worklanes .wldh:first-child{padding-top:4px}
 .worklanes .wldh b{font-size:var(--t-m,14px);font-weight:650} .worklanes .wldh span{color:var(--mute);font-size:var(--t-xs)}
@@ -391,7 +391,7 @@ body.wldragging .worklanes .wltools{opacity:0}
 .worklanes .wldr.wlinsa::after{bottom:-3px}
 /* Now: the free agents' row, then a section to each group on the pane's ground: Assigned as Lanes cards that grow to
    say who is on the ticket and every step open on it, Unassigned as the Due well's striped one-line rows */
-.worklanes .wlnow{flex:1;min-height:0;overflow:auto;display:flex;flex-direction:column;gap:8px;padding:6px 2px 8px}
+.worklanes .wlnow{flex:1;min-height:0;overflow:auto;display:flex;flex-direction:column;gap:8px;padding:6px 8px 8px}
 .worklanes .wlnsec{flex:none;display:flex;flex-direction:column;gap:5px}
 .worklanes .wlnsec .wlqh{height:18px}
 .worklanes .wlnsec .wlqh::after{content:"";flex:1;height:1px;background:var(--line2)}
