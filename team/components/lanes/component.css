@@ -413,8 +413,7 @@ body.wldragging .worklanes .wltools{opacity:0}
 .worklanes .wlnt .wlnttl{font-size:calc(var(--t-m)*var(--wlfs));line-height:1.3;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere}
 .worklanes .wlnwho{display:flex;align-items:center;gap:6px;min-width:0}
 .worklanes .wlnwho .wlstep{display:inline-flex;flex:none}
-.worklanes .wlnwho .wlstep .wlav{width:28px;height:28px;font-size:11px}   /* the lanes' chip, its role colour as a ring */
-.worklanes .wlnwho b{flex:none;font-size:calc(var(--t-s)*var(--wlfs));font-weight:650}
+.worklanes .wlnwho .wlstep :is(.face,.wlav){width:30px;height:30px}   /* the agent's icon, as in the Free row */
 .worklanes .wlnact{min-width:0;color:var(--mute);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .worklanes .wlnact.busy{color:var(--green)}
 .worklanes .wlnact q{quotes:"\201C" "\201D";color:var(--text2)}
