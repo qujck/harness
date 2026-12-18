@@ -495,7 +495,7 @@ function wlByNow(d, lanes) {
     const html = on.length
       ? `<div class="wlnt"${open}><div class="wlntop">${wlGlyph(it)}${wlKey(d, key)}${strip}</div>
         <div class="wlnttl" title="${esc(it.title)}">${esc(it.title)}</div>
-        ${on.map(a => `<div class="wlnwho"><span class="wlstep" data-menu-name="${esc(a.name)}">${wlAv(a.name)}</span><b>${esc(shown(a.name))}</b>${wlNowDoing(a)}</div>`).join("")}
+        ${on.map(a => `<div class="wlnwho"><span class="wlstep" data-menu-name="${esc(a.name)}" role="img" aria-label="${esc(shown(a.name))}">${wlNowFace(a.name)}</span>${wlNowDoing(a)}</div>`).join("")}
         ${steps ? `<div class="wlnsteps">${steps}</div>` : ""}</div>`
       : `<div class="wlnr"${open}><span class="wlnty">${wlGlyph(it)}</span><span class="wlnk" title="${esc(key)}">${esc(wlName(key))}</span>
         <span class="wlnttl" title="${esc(it.title)}">${esc(it.title)}</span><span class="wlnone" title="Nobody is on it">?</span>${strip}${steps}</div>`;
