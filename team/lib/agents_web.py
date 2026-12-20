@@ -17318,11 +17318,16 @@ const STAGE_ICON = Object.fromEntries(Object.entries({
   lead: '<circle cx="8" cy="5" r="2.8"/><path d="M2.5 14.5a5.5 5.5 0 0 1 11 0"/>',
   owner: '<circle cx="4" cy="3.5" r="1.5"/><circle cx="4" cy="12.5" r="1.5"/><circle cx="12" cy="8" r="1.5"/><path d="M4 5v6M4 5c0 2.5 2 3 6.5 3"/>',
 }).map(([k, d]) => [k, `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`]));
+// a project's plug-in names its own stages: those that mean one of the above take its drawing (strength's claimed, signed,
+// approved and queue, issue #613); a stage with none shows its number, never a blank
+Object.assign(STAGE_ICON, {claimed: STAGE_ICON.progress, signed: STAGE_ICON.tested, approved: STAGE_ICON.reviewed, queue: STAGE_ICON.owner});
+const stageIcon = (k, n) => STAGE_ICON[k] || `<b class="stno">${n + 1}</b>`;
 // the developer's colour is a pale one, so its stages are drawn a third of the way towards the text colour, in either theme
 const stageInk = (role, c) => role === "dev" ? `color-mix(in srgb,${c} 65%,var(--text))` : c;
 // whose work each stage is: the developer builds and merges, the code reviewer reviews, the tester and the test reviewer
 // test, the lead approves, then the owner ("" for the owner)
-const STAGE_ROLES = {progress: ["dev"], pr: ["review"], reviewed: ["tester", "testrev"], tested: ["lead"], lead: [""], owner: ["dev"]};
+const STAGE_ROLES = {progress: ["dev"], pr: ["review"], reviewed: ["tester", "testrev"], tested: ["lead"], lead: [""], owner: ["dev"],
+                     claimed: ["dev"], signed: ["review"], approved: ["lead"], queue: ["dev"]};
 const stageColour = k => { const r = (STAGE_ROLES[k] || ["dev"])[0];
   return r ? stageInk(r, S?.agents?.find(a => a.role === r && a.colour)?.colour || "var(--pn)") : "var(--amber)"; };
 // A ticket's row of stages on its card: each stage's drawing, done, now or to come, with beside it whoever on the ticket
@@ -17335,7 +17340,7 @@ function wkCardStages(d, key, t) {
     const roles = STAGE_ROLES[s.key] || [], who = roles.includes("") ? [owner] : on.filter(x => roles.includes(ppAgent(x)?.role));
     const state = at < 0 || n > at ? "to come" : n < at ? "done" : "now";
     return `<span class="wkc-st${n < at ? " on" : n === at ? " at" : ""}" style="--sc:${esc(stageColour(s.key))}" title="${esc(`${s.name}: ${state}${who.length ? ` · ${who.map(shown).join(", ")}` : ""}`)}">` +
-      `${STAGE_ICON[s.key] || ""}${who.map(x => `<span class="wkc-sf">${ppFace(x)}</span>`).join("")}</span>`; }).join("")}</div>`;
+      `${stageIcon(s.key, n)}${who.map(x => `<span class="wkc-sf">${ppFace(x)}</span>`).join("")}</span>`; }).join("")}</div>`;
 }
 function ppCells(p) {
   const ts = p.tickets || [];

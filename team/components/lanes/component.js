@@ -241,7 +241,7 @@ function wlStageAt(it, stage) {
 // its stage strip: an icon to each stage, those done and the one it is at lit
 function wlStages(it, stage) {
   const {stages, at} = wlStageAt(it, stage);
-  return `<span class="wlsd" role="img" aria-label="Stage ${at + 1} of ${stages.length}">${stages.map(([k, name], n) => `<i class="${n < at ? "on" : n === at ? "at" : ""}" style="--sc:${esc(wlRoleColour(WL_STEP_ROLE[n] ?? "dev"))}" title="${esc(name)}: ${n < at ? "done" : n === at ? "now" : "to come"}">${STAGE_ICON[k] || ""}</i>`).join("")}</span>`;
+  return `<span class="wlsd" role="img" aria-label="Stage ${at + 1} of ${stages.length}">${stages.map(([k, name], n) => `<i class="${n < at ? "on" : n === at ? "at" : ""}" style="--sc:${esc(wlRoleColour(WL_STEP_ROLE[n] ?? "dev"))}" title="${esc(name)}: ${n < at ? "done" : n === at ? "now" : "to come"}">${stageIcon(k, n)}</i>`).join("")}</span>`;
 }
 function wlCard(d, it, you, stage, lane = "") {
   const {stages, si} = wlStageAt(it, stage), age = wlAgo(it.step_since || it.since);
@@ -548,7 +548,7 @@ function wlDayStage(lanes, k) {
   if (!t && it?.state !== "doing") return "";
   const stages = (typeof ppData === "function" && ppData()?.stages?.length) ? ppData().stages.map(s => [s.key, s.name]) : WL_STAGES;
   const si = t ? stages.findIndex(([x]) => x === t.stage) : -1, at = si >= 0 ? si : WL_STEPS[it?.step || "building"] ?? 0;
-  return `<span class="wlsd" role="img" aria-label="Stage ${at + 1} of ${stages.length}: ${esc(stages[at]?.[1] || "")}">${stages.slice(0, at + 1).map(([x, name], n) => `<i class="${n < at ? "on" : "at"}" style="--sc:${esc(wlRoleColour(WL_STEP_ROLE[n] ?? "dev"))}" title="${esc(name)}: ${n < at ? "done" : "now"}">${STAGE_ICON[x] || ""}</i>`).join("")}</span>`;
+  return `<span class="wlsd" role="img" aria-label="Stage ${at + 1} of ${stages.length}: ${esc(stages[at]?.[1] || "")}">${stages.slice(0, at + 1).map(([x, name], n) => `<i class="${n < at ? "on" : "at"}" style="--sc:${esc(wlRoleColour(WL_STEP_ROLE[n] ?? "dev"))}" title="${esc(name)}: ${n < at ? "done" : "now"}">${stageIcon(x, n)}</i>`).join("")}</span>`;
 }
 // A day's tickets grouped by lane, in the lanes' order, those in no lane last; each lane's latest first. Each entry is
 // [key, events, the lane's name on its first ticket].
