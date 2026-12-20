@@ -85,7 +85,7 @@ day_selftest() {
   # run <now offset s> <reading or -> <args…>: the script with the clock and the reading pinned
   run() { local at=$1 rd=$2; shift 2
     if [ "$rd" = - ]; then rd=; fi
-    env -u CONTEXT_DIR -u AGENT_DAY_LINE_PCT -u AGENT_DAY_STARTS -u AGENT_WEEK_RESET -u HARNESS_ENV_FILE HOME="$T" HARNESS_PROJECT=p AGENT_BUDGET_NOW=$((D0 + at)) AGENT_DAY_BUDGET_READING="$rd" \
+    env -u CONTEXT_DIR -u AGENT_DAY_LINE_PCT -u AGENT_DAY_STARTS -u AGENT_WEEK_RESET -u HARNESS_ENV_FILE -u AGENT_DAY_LOGIN -u AGENT_DAY_LOGIN_STOP -u AGENT_DAY_LOGIN_READING HOME="$T" HARNESS_PROJECT=p AGENT_BUDGET_NOW=$((D0 + at)) AGENT_DAY_BUDGET_READING="$rd" \
       bash "$_here/agents-day-budget.sh" "$@" 2>&1; }
 
   out=$(run 0 45); rc=$?; check "no day open is exit 3" "$rc" 3; has "  and says so" "$out" "no day open"
@@ -164,6 +164,30 @@ day_selftest() {
   case "$out" in *line*) check "  and says no line" "$out" "(no line)" ;; *) echo "ok     and says no line" ;; esac
   printf 'AGENT_DAY_LINE_PCT=14\nAGENT_DAY_STARTS=09:00\nAGENT_WEEK_RESET="Thu 05:00"\n' > "$T/.local/state/p/agents-budget.env"
   out=$(run 0 22); has "the morning moves with AGENT_DAY_STARTS: Fri 08:00 before a 09:00 start is one morning" "$out" "the week's line 14%"
+  # the team on another login (owner, 2026-12-20, #618): its own week decides, read from its sessions' rows
+  C="$T/.local/state/p/context"; mkdir -p "$C"; TS=$(date -u -d "@$D0" +%FT%TZ)
+  row() { printf '{"ts":"%s","resp_at":%s,"week":{"used_pct":%s}%s}\n' "$TS" "$D0" "$2" "${3:+,\"login\":\"$3\"}" > "$C/$1.json"; }
+  printf 'AGENT_DAY_LINE_PCT=14\nAGENT_WEEK_RESET="Thu 05:00"\nAGENT_DAY_LOGIN=other\n' > "$T/.local/state/p/agents-budget.env"
+  row shared 80; row dev 5 other
+  out=$(run 0 29); rc=$?; check "on another login, past this account's line and share, under 99 there: on" "$rc" 0
+  has "  and says which login and how far" "$out" "the team is on the login other, 5% of its week used (stops at 99%)"
+  has "  and keeps the figures the page parses" "$out" "day  on: 9% of the day's 10% used (week 29%, from 20% at 08:00"
+  row dev 98 other; out=$(run 0 29); rc=$?; check "  98 there is still on" "$rc" 0
+  row dev 99 other; out=$(run 0 29); rc=$?; check "  used up (99), this account's line decides: over" "$rc" 1
+  has "  and says why" "$out" "the login other is used up (99% of its week, stops at 99%), so this account's day decides: the week is past its line"
+  out=$(run 0 25); rc=$?; check "  used up, under this account's line: on" "$rc" 0
+  row dev 5 other; out=$(run 1801 29); rc=$?; check "  a reading older than half an hour: this account's line decides" "$rc" 1
+  has "  and says so" "$out" "the login other has no fresh reading"
+  rm -f "$C/dev.json"; out=$(run 0 29); rc=$?; check "  no row of that login: this account's line decides" "$rc" 1
+  row dev 60 other; printf 'AGENT_DAY_LOGIN_STOP=50\n' >> "$T/.local/state/p/agents-budget.env"
+  out=$(run 0 29); rc=$?; check "  AGENT_DAY_LOGIN_STOP moves the stop" "$rc" 1; has "  and says where" "$out" "stops at 50%"
+  row dev 5 other; echo '{"kind":"verification"}' > "$K"
+  out=$(run 0 29); rc=$?; check "  a verification day is never turned on by it" "$rc" 1; rm -f "$K"
+  printf 'AGENT_DAY_LINE_PCT=14\nAGENT_WEEK_RESET="Thu 05:00"\n' > "$T/.local/state/p/agents-budget.env"
+  out=$(run 0 29); rc=$?; check "  unset, the line decides again: over" "$rc" 1
+  check "week_used leaves a named login's rows out" "$(CONTEXT_DIR="$C" week_used | cut -d' ' -f1)" 80
+  check "week_used <login> reads only that login's rows" "$(CONTEXT_DIR="$C" week_used other | cut -d' ' -f1)" 5
+  rm -rf "$C"
   T="$T1"; rm -rf "$T5"
   out=$(run 0 45 start 0); rc=$?; check "a zero quota is refused" "$rc" 2
   out=$(run 0 45 start ten); rc=$?; check "a quota that is not a number is refused" "$rc" 2
@@ -321,6 +345,27 @@ case "${1:-status}" in
     said=$(printf '%s%% of the day'"'"'s %s%% used (week %s%%, from %s%% at %s%s)' "$spent" "$quota" "$now_used" "$start" "$(began "$at")" "$line_note")
     if [ "$kind" = unknown ]; then
       echo "day  cannot tell: $said, but the kind of day in $(KIND_FILE) cannot be read, so this may be a verification day: ask the owner"; exit 2
+    fi
+    # THE TEAM ON ANOTHER LOGIN (owner, 2026-12-20, #618: "stay in development day until it's used up"). With
+    # AGENT_DAY_LOGIN naming a login (team/claude-as.sh) the team's workers run on, they spend that login's week, not
+    # this account's, so the day's share and the line below say nothing about them. While that login has a reading
+    # under AGENT_DAY_LOGIN_STOP (default 99) from a session within AGENT_DAY_LOGIN_FRESH seconds (default 1800), the
+    # day is on. Used up, or with no fresh reading (nobody on it: the switch has moved the team back, or its weeks are
+    # over), this account's rules below decide as before, so the setting is safe to leave in place. A verification
+    # or unknown day is never turned on by it. AGENT_DAY_LOGIN_READING ("<used %> <epoch>") pins that reading for the
+    # self-test.
+    if [ "$kind" = development ] || [ "$kind" = overtime ]; then dl=$(setting AGENT_DAY_LOGIN); else dl=; fi
+    if [ -n "$dl" ]; then
+      stop=$(setting AGENT_DAY_LOGIN_STOP); [[ "$stop" =~ ^[0-9]+$ && "$stop" -gt 0 && "$stop" -le 100 ]] || stop=99
+      fresh=$(setting AGENT_DAY_LOGIN_FRESH); [[ "$fresh" =~ ^[0-9]+$ ]] || fresh=1800
+      if [ -n "${AGENT_DAY_LOGIN_READING+set}" ]; then read -r lu lat <<<"$AGENT_DAY_LOGIN_READING"; else read -r lu lat <<<"$(week_used "$dl")"; fi
+      if ! [[ "${lu:-}" =~ ^[0-9]+$ && "${lat:-}" =~ ^[0-9]+$ ]] || [ $((NOW - lat)) -gt "$fresh" ]; then
+        said="$said; the login $dl has no fresh reading, so this account's day decides"
+      elif [ "$lu" -ge "$stop" ]; then
+        said="$said; the login $dl is used up (${lu}% of its week, stops at ${stop}%), so this account's day decides"
+      else
+        echo "day  on: $said; the team is on the login $dl, ${lu}% of its week used (stops at ${stop}%)"; exit 0
+      fi
     fi
     if [ -n "$line" ] && [ "$now_used" -gt "$line" ]; then
       echo "day  over: $said: the week is past its line, $kind day: write your durable record and pause"; exit 1
