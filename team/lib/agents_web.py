@@ -4336,6 +4336,27 @@ def spawned_for(pane):
 
 
 
+def starting_on_pipe(items, starting):
+    """The plug-ins' items, each pipe's tickets that name no holder given the developer spawned for them and still
+    starting, tagged "starting" (harness#616): the plug-in names the ledger's holder, and a developer's claim lands
+    only once the session is up, so the card read "unassigned" meanwhile. starting is {ticket id, number or "#number":
+    name}. The items are copied, never changed: a plug-in's last answer is kept between runs."""
+    if not starting:
+        return items
+    out = []
+    for it in items:
+        p = it.get("pipe") if isinstance(it, dict) else None
+        if isinstance(p, dict) and isinstance(p.get("tickets"), list):
+            def fill(t):
+                n = next((starting[k] for k in (t.get("id"), t.get("ref")) if isinstance(k, str) and k in starting), None) \
+                    if isinstance(t, dict) and not t.get("who") else None
+                tags = t.get("tags") if isinstance(t, dict) and isinstance(t.get("tags"), list) else []
+                return {**t, "who": n, "tags": [{"text": "starting", "tone": "grey"}, *tags]} if n else t
+            it = {**it, "pipe": {**p, "tickets": [fill(t) for t in p["tickets"]]}}
+        out.append(it)
+    return out
+
+
 def state():
     now = time.time()
     live, rows, burns, last = live_sessions(), context_rows(), burn(), last_sessions()
@@ -4347,6 +4368,7 @@ def state():
     tfacts = ticket_facts([v[0] for v in held.values()])
     seeds = {n: spawned_for(w["pane"]) for n, w in where.items() if w.get("pane")}
     agents, bench, after, mod = [], [], compact_after(), compact_mod()
+    starting = {}   # a ticket a live developer was spawned for and the board does not yet show them holding: {key: name}
     for r in grouped(roster()) + COMPONENT_ROSTER(live):
         name = r["name"]
         role, role_name, tab, _ = role_of(r["role"])
@@ -4378,6 +4400,11 @@ def state():
         on = on_ticket(sid, {k: v[0] for k, v in held.items()}, name, held, seed)
         if on and on not in tfacts:
             tfacts.update(ticket_facts([on]))
+        if role == "dev" and rec and seed and seed not in held.get(name.lower(), ()):
+            if seed not in tfacts:
+                tfacts.update(ticket_facts([seed]))
+            ref = (tfacts.get(seed) or {}).get("ref")
+            starting.update({k: name for k in (seed, f"#{ref}" if ref else None, "#" + seed if seed.isdigit() else None) if k})
         agents.append({
             "name": name, "fullName": r["fullName"], "role": role, "roleName": role_name, "colour": colour(r["role"]),
             "tab": tab, "live": bool(rec), "status": (rec or {}).get("status") or ("off" if not rec else "?"),
@@ -4417,7 +4444,7 @@ def state():
         "prRepo": os.environ.get("AGENTS_PR_REPO", ""),
     }
     st.update({k: f() for k, f in COMPONENT_STATE.items()})
-    return {**st, "plugins": plugins(bar_facts(st)), "seen": seen_marks()}
+    return {**st, "plugins": starting_on_pipe(plugins(bar_facts(st)), starting), "seen": seen_marks()}
 
 
 # ── joined threads ────────────────────────────────────────────────────────────
@@ -19252,6 +19279,29 @@ backlog) echo '{"counts":{"selected":3}}'; case "$*" in *--status*) for i in 3 2
         finally:
             g["spawned_for"] = was_sf
         t("  negative control: with the spawn ticket unread she is on her first board claim, so the arm above can fail", ada["ticket"], "feat_x")
+        # harness#616: spawned for a ticket the board does not show her holding yet, she is on its pipeline card as starting
+        was_sf, was_pl = g["spawned_for"], g["plugins"]
+        # the card by the ledger's number, "#7001", as the project's plug-in names it, and the session by its long id
+        g["spawned_for"] = lambda pane: "feat_n" if pane == "%1" else ""
+        g["plugins"] = lambda facts=None: [{"key": "x:pipe", "pipe": {"tickets": [{"id": "#7001", "title": "New", "tags": [{"text": "P1", "tone": "red"}]},
+                                                                                  {"id": "feat_x", "title": "X", "who": "Ada"}, {"id": "feat_z", "title": "Z"}]}}]
+        _tickets["feat_n"] = {"ref": 7001, "issue": None, "title": "N", "at": time.time()}   # as a poll before this one read it
+        try:
+            pipe = state()["plugins"][0]["pipe"]["tickets"]
+            g["spawned_for"] = lambda pane: ""
+            unspawned = state()["plugins"][0]["pipe"]["tickets"]
+        finally:
+            g["spawned_for"], g["plugins"] = was_sf, was_pl
+        t("  a developer spawned for a ticket nobody holds yet is on its card, tagged starting; a held or other card is as given",
+          [(x["id"], x.get("who"), [y["text"] for y in x.get("tags", [])]) for x in pipe],
+          [("#7001", "Ada", ["starting", "P1"]), ("feat_x", "Ada", []), ("feat_z", None, [])])
+        t("  negative control: not spawned for it, the card names nobody", [x.get("who") for x in unspawned], [None, "Ada", None])
+        t("starting_on_pipe copies, never changes, a plug-in's kept answer",
+          (lambda it: (starting_on_pipe([it], {"#7": "Ada"})[0]["pipe"]["tickets"][0]["who"], it["pipe"]["tickets"][0].get("who")))(
+              {"pipe": {"tickets": [{"id": "#7"}]}}), ("Ada", None))
+        t("starting_on_pipe: a ticket with a holder keeps it, and nothing to fill is the same list",
+          (starting_on_pipe([{"pipe": {"tickets": [{"id": "#7", "who": "Bo"}]}}], {"#7": "Ada"})[0]["pipe"]["tickets"][0]["who"],
+           starting_on_pipe(l := [{"k": 1}], {}) is l), ("Bo", True))
         t("last sessions: each running agent's session is kept on disk as its last",
           {n: v["sessionId"] for n, v in json.load(open(LAST_FILE))["agents"].items()}, {"Ada": "s0", "Lea": "s1"})
         # Ben, benched, has two conversations in his own folder (spawn's worktree), the newer his last; Old, retired, has one

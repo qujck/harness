@@ -30,9 +30,12 @@
 #   advisor      --advisor, else AGENT_ADVISOR_DEV / AGENT_ADVISOR_TESTER (harness.env), else none: the model
 #                Claude Code consults as the session's advisor (claude --advisor). It must be a model name, as
 #                --model must (else a usage error, exit 2), and the record keeps it for box/restore-claude.sh.
-#   first prompt Claude Code's positional prompt: read the role document and AGENTS.md, run
-#                `bash scripts/init.sh`, then a developer CLAIMS THE TICKET ITSELF (feature-ticket.sh claim):
-#                a claim is stamped with the session's identity, so nobody can claim on its behalf. A tester
+#   first prompt Claude Code's positional prompt: a developer with a ticket CLAIMS IT ITSELF FIRST
+#                (feature-ticket.sh claim), right after any identity check the project adds and before reading
+#                anything else or running init.sh, and stops there if the claim is refused. A claim is stamped with
+#                the session's identity (the GIT_* variables the launch sets), so nobody can claim on its behalf, and
+#                init.sh's minutes left the ticket unassigned on the board (#616). Then it reads the role document
+#                and AGENTS.md and runs `bash scripts/init.sh`. Every other start reads and inits first. A tester
 #                claims nothing; it tells the delivery lead it is ready to test the ticket.
 #
 #   remote       --remote-control <session>: every spawned session can be reached from claude.ai/code and the
@@ -83,7 +86,7 @@
 # ticket-owner): no row, a finished or ungroomed status, or another holder refuses the spawn before anything
 # starts, with the way out; a row already this name's is fine (a claim from an earlier session). The developer
 # still claims it itself — a claim carries the session's identity — so after the start the spawn watches the row
-# until the claim appears, up to AGENT_SPAWN_CLAIM_WAIT_S (600; 0 = do not wait), and if it does not, says so
+# until the claim appears, up to AGENT_SPAWN_CLAIM_WAIT_S (180; the claim is the first thing it does; 0 = do not wait), and if it does not, says so
 # loudly and exits 1 with the agent running: an unclaimed ticket is work the board cannot see. A tester's
 # ticket is not read or watched. AGENT_SPAWN_LEDGER names a stand-in for scripts/ledger-db.sh (the self-test's).
 #
@@ -178,7 +181,7 @@ DAY_BUDGET_SH="${AGENT_SPAWN_DAY_BUDGET:-$_here/agents-day-budget.sh}"
 LOGINS="${AGENT_LOGINS:-$HOME/.claude/logins}"
 CLAUDE_AS="$_here/claude-as.sh"
 LEDGER_SH="${AGENT_SPAWN_LEDGER:-bash $_here/../scripts/ledger-db.sh}"
-CLAIM_WAIT_S="${AGENT_SPAWN_CLAIM_WAIT_S:-600}"
+CLAIM_WAIT_S="${AGENT_SPAWN_CLAIM_WAIT_S:-180}"
 CLAIM_POLL_S="${AGENT_SPAWN_CLAIM_POLL_S:-5}"
 # The size of the agent's tmux session, columns x rows: tmux's own default is 80x24, which the agent's screen (and its
 # terminal on the team page) wraps at until someone attaches.
@@ -339,15 +342,20 @@ spawn_prompt() {
   if [[ -n "$t" ]]; then p+=" for ticket $t. That ticket is yours and you hold no other."
   elif [[ -n "$j" ]]; then p+=" for a job with no ticket: $j."
   else p+="."; fi
+  if [[ -n "$t" && "$r" == developer ]]; then
+    # the claim first (#616): it needs only the session's identity, and init.sh's minutes left the card unassigned
+    p+=" First, once any identity check this prompt asks for passes, and before you read anything else or run init.sh, claim it yourself: \`bash scripts/feature-ticket.sh claim $t\`."
+    p+=" If that claim is refused, stop there: run nothing else, and tell the delivery lead what it said."
+    p+=" Then read docs/roles/$r.md and AGENTS.md, run \`bash scripts/init.sh\`, and tell the delivery lead you have it."
+    # without it a developer ends its first turn at the report and sits idle until someone sends a go (strength, 2026-11-01)
+    p+=" Then start on it in the same turn: plan it and build it. Do not wait for a go."
+    printf '%s' "$p"; return
+  fi
   p+=" Read docs/roles/$r.md and AGENTS.md first, then run \`bash scripts/init.sh\`."
   if [[ -z "$t" && -n "$j" ]]; then
     p+=" Then tell the delivery lead you are ready for that job."
   elif [[ -z "$t" ]]; then
     p+=" Then tell the delivery lead you are ready and ask which ticket is yours."
-  elif [[ "$r" == developer ]]; then
-    p+=" Then claim it yourself, \`bash scripts/feature-ticket.sh claim $t\`, and tell the delivery lead you have it."
-    # without it a developer ends its first turn at the report and sits idle until someone sends a go (strength, 2026-11-01)
-    p+=" Then start on it in the same turn: plan it and build it. Do not wait for a go."
   else
     p+=" A tester claims nothing: tell the delivery lead you are ready to test $t."
   fi
@@ -441,7 +449,7 @@ spawn_self_test() {
  {"name":"Tess","email":"tess@proj.local","role":"tester","status":"active"}]}
 JSON
   # new-session is the agent starting: when $T/ledger.claims-on-start exists, a started developer (its prompt
-  # says to claim) "claims" the ticket at once, as a real one would after init; without it the row stays as it was.
+  # says to claim) "claims" the ticket at once, as a real one does first, before init; without it the row stays as it was.
   cat > "$T/bin/tmux" <<EOF
 #!/usr/bin/env bash
 printf '%s\n' "\$*" >> "$T/tmux.log"
@@ -692,9 +700,11 @@ EOF
   _has "  with the roster identity" "$line" "GIT_AUTHOR_NAME=Ada GIT_AUTHOR_EMAIL=ada@proj.local GIT_COMMITTER_NAME=Ada GIT_COMMITTER_EMAIL=ada@proj.local"
   _has "  in the agent's own worktree, named in the session" "$line" "claude --worktree proj-ada --name Ada"
   _has "  on the role's model (AGENT_MODEL_DEV)" "$line" "--model sonnet"
-  _has "  told to read its role and init" "$line" "Read docs/roles/developer.md and AGENTS.md first, then run \`bash scripts/init.sh\`"
-  _has "  and to claim the ticket itself" "$line" "bash scripts/feature-ticket.sh claim HAR-12"
-  _has "  the row was read before the start" "$out" "ticket  HAR-12 is selected, unclaimed: Ada claims it after init"
+  _has "  told to claim the ticket itself, first" "$line" "First, once any identity check this prompt asks for passes, and before you read anything else or run init.sh, claim it yourself: \`bash scripts/feature-ticket.sh claim HAR-12\`"
+  _has "  and to stop if the claim is refused" "$line" "If that claim is refused, stop there: run nothing else"
+  _has "  then to read its role and init" "$line" "Then read docs/roles/developer.md and AGENTS.md, run \`bash scripts/init.sh\`"
+  _t "  the claim comes before init.sh in the prompt" "$(l=${line%%\`bash scripts/init.sh\`*}; [[ "$l" == *"feature-ticket.sh claim HAR-12"* ]] && echo yes)" yes
+  _has "  the row was read before the start" "$out" "ticket  HAR-12 is selected, unclaimed: Ada claims it first, before init"
   _has "  and the claim was seen after it" "$out" "claimed HAR-12 is Ada's"
   _t "a spawn writes no roster" "$(cksum < "$T/repo/agents/roster.json")" "$sum0"
 
@@ -1359,7 +1369,7 @@ if [[ "$ROLE" == developer && -n "$TICKET" ]]; then
   ROW_OWNER="$(spawn_owner_of "$($LEDGER_SH ticket-owner "$TICKET" 2>/dev/null)")"
   VERDICT_T="$(spawn_ticket_verdict "$ROW_STATUS" "$ROW_OWNER" "$NAME")"
   case "$VERDICT_T" in
-    claimable) TICKET_LINE="ticket  $TICKET is $ROW_STATUS, unclaimed: $NAME claims it after init" ;;
+    claimable) TICKET_LINE="ticket  $TICKET is $ROW_STATUS, unclaimed: $NAME claims it first, before init" ;;
     yours)     TICKET_LINE="ticket  $TICKET is already $NAME's (a claim from an earlier session)"; CLAIM_STATE=yours ;;
     refused:no-row)        echo "agent-spawn: no row for $TICKET on the ledger: raise it first (ledger-db.sh raise <json>); nothing started." >&2; exit 1 ;;
     refused:finished:*)    echo "agent-spawn: $TICKET is '${VERDICT_T##*:}': finished, not claimable; nothing started." >&2; exit 1 ;;
