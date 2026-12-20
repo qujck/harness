@@ -13,6 +13,8 @@ the ledger: it holds what the lead has put in it.
   team/work-queue.py up ID | down ID                                                       (one place, in its list)
   team/work-queue.py drop ID                                                                (no longer planned)
   team/work-queue.py list
+  team/work-queue.py settle                                                                 (every ticket the ledger has finished out of Now
+                                                                             and into Done: list, lane list and pick do it too)
 
 The scripts a ticket passes through keep Now and who with these, so the lead keeps Next, Later, their order, Parked
 and Done. Each prints one line, and the scripts that call them warn and carry on if they fail:
@@ -106,6 +108,8 @@ AGENT_TICKET_FINISHED (default archived,wont_do), unless the lane delivered it, 
 one with no row is "not in the ledger" and never picked. `lane add` refuses a ticket the ledger has not got, or has
 finished, and takes its number (lane add Next 7693); the lane commands take the number too. A ledger that cannot be read
 leaves the lanes as the queue holds them, and says so on stderr. Unset: the queue's own keys and titles, as before.
+Now is read the same way: a ticket in Now whose status is finished moves into Done on the next list, lane list, pick or
+settle, whoever archived it, and the page runs settle as it draws the Work queue pane (harness#612).
 
 ID is the work's id, as the ledger names it (a ticket's slug, or a key such as ABC-123). The queue is
 $AGENT_WORK_QUEUE (the environment, else HARNESS_ENV_FILE, else harness.env, as the page reads it), else
@@ -153,7 +157,7 @@ def setting(name):
 
 PROJECT = setting("HARNESS_PROJECT") or os.path.basename(ROOT)
 QUEUE = os.path.expanduser(setting("AGENT_WORK_QUEUE") or os.path.join(HOME, ".local/state", PROJECT, "work-queue.json"))
-KEY = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.#/-]{0,254}$")
+KEY = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.#/-]{0,254}\Z")
 LOOKUP = setting("AGENT_TICKET_LOOKUP_CMD")
 FINISHED = {s.strip() for s in (setting("AGENT_TICKET_FINISHED") or "archived,wont_do").split(",") if s.strip()}
 _ledger = {}
@@ -354,6 +358,37 @@ def into_done(q, item):
     fix = item.get("fix") or next((i["fix"] for i in same if i.get("fix")), "")
     q["done"] = [i for i in q["done"] if not any(i is x for x in same)]
     q["done"].append({**item, **({"fix": fix} if fix else {})})
+
+
+def settle(q):
+    """Every ticket in Now that the ledger has finished (a status in AGENT_TICKET_FINISHED) moved into Done, with the
+    ledger's title, whoever archived it and however: from the project office, inside a script or another verb, or after
+    its developer was benched (harness#612). Returns the keys moved; none while the ledger is not asked or cannot be
+    read. team/work-marker-hook.sh's `done` on an agent's own archive is the fallback for a queue nothing lists."""
+    rows = ledger([i.get("key") for i in q["now"]])
+    if not rows:
+        return []
+    moved = []
+    for it in [i for i in q["now"] if (rows.get(i.get("key")) or {}).get("status") in FINISHED]:
+        q["now"] = [i for i in q["now"] if i is not it]
+        into_done(q, {**it, "title": rows[it["key"]]["title"] or it.get("title", "")})
+        moved.append(it["key"])
+    return moved
+
+
+def settled():
+    """The queue, read under the lock with every finished ticket out of Now (settle), and written only when one moved."""
+    if not LOOKUP:
+        return read()
+    os.makedirs(os.path.dirname(QUEUE), exist_ok=True)
+    with open(QUEUE + ".lock", "w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        q = read()
+        moved = settle(q)
+        if moved:
+            write(q)
+            print(f"work-queue: the ledger has finished {', '.join(moved)}, so out of Now and into Done", file=sys.stderr)
+        return q
 
 
 def where(q, key):
@@ -728,7 +763,7 @@ def lane_cmd(args):
     if sub not in ("list", "pick") and not lanes_on():
         die(lanes_off())
     if sub == "list":
-        out = lane_list(read())
+        out = lane_list(settled())
         if args == ["--json"]:
             print(json.dumps(out, indent=1, ensure_ascii=False))
             return
@@ -744,7 +779,7 @@ def lane_cmd(args):
     if sub == "pick":
         if not args or args[0].startswith("--"):
             die("pick needs a developer's name: work-queue.py lane pick NAME")
-        r = pick(read(), args[0])
+        r = pick(settled(), args[0])
         if args[1:] == ["--json"]:
             print(json.dumps(r, ensure_ascii=False))
             return
@@ -1042,7 +1077,10 @@ def main(argv):
             print(line)
         return
     if cmd == "list":
-        show(read())
+        show(settled())
+        return
+    if cmd == "settle":
+        settled()
         return
     if cmd == "lane":
         return lane_cmd(args)

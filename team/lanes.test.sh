@@ -421,6 +421,38 @@ r = lwq("lane", "hold", "103", "later")
 expect("  the other lane commands take the number too", (r.returncode, lanes()["Mail"]["items"][0].get("hold")), (0, "later"))
 r = lwq("lane", "add", "Mail", "anything_at_all", lookup=False)
 expect("  unset: add takes any id, as before", r.returncode, 0)
+r = wq("lane", "add", "Mail", "7695\n", "t")
+expect("an id that ends in a newline is refused, and nothing is added (harness#612)",
+       (r.returncode, any(i["key"].startswith("7695") for i in lanes()["Mail"]["items"])), (1, False))
+
+# --- a ticket the ledger has finished leaves Now, whoever archived it (harness#612)
+fresh({"now": [{"key": "gone_one", "title": "gone_one", "who": "Dev"}, {"key": "live_one", "title": "live_one", "who": "Ann"},
+               {"key": "dead_one", "title": "dead_one", "who": ""}]})
+r = lwq("list")
+q = json.load(open(Q))
+expect("list moves every ticket the ledger has finished out of Now, one unassigned (benched) too",
+       ([i["key"] for i in q["now"]], sorted(i["key"] for i in q["done"])), (["live_one"], ["dead_one", "gone_one"]))
+gone = next(i for i in q["done"] if i["key"] == "gone_one")
+expect("  into Done with the ledger's title, when it was done, and who had it",
+       (gone["title"], isinstance(gone.get("done"), int), gone["who"]), ("Long done", True, "Dev"))
+expect("  and says which on stderr", "gone_one" in r.stderr and "dead_one" in r.stderr, True)
+at = os.stat(Q).st_mtime_ns
+r = lwq("settle")
+expect("settle with nothing finished in Now writes nothing", (r.returncode, os.stat(Q).st_mtime_ns), (0, at))
+fresh({"now": [{"key": "gone_one", "title": "gone_one", "who": "Dev"}], "later": [{"key": "gone_one"}, {"key": "live_one"}]})
+ls, _ = ledger_lanes()
+expect("lane list settles too, so its lane shows the ticket done, not doing",
+       ([i["key"] for i in json.load(open(Q))["now"]], [i["key"] for i in json.load(open(Q))["done"]]), ([], ["gone_one"]))
+fresh({"now": [{"key": "gone_one", "title": "gone_one", "who": "Dev"}]})
+r = lwq("settle")
+expect("settle, as the page runs it, does the same", [i["key"] for i in json.load(open(Q))["done"]], ["gone_one"])
+fresh({"now": [{"key": "gone_one", "title": "gone_one", "who": "Dev"}]})
+open(os.path.join(T, "ledger.down"), "w").close()
+lwq("list")
+expect("a ledger that cannot be read leaves Now as it is", [i["key"] for i in json.load(open(Q))["now"]], ["gone_one"])
+os.remove(os.path.join(T, "ledger.down"))
+lwq("list", lookup=False)
+expect("  and so does an unset lookup", [i["key"] for i in json.load(open(Q))["now"]], ["gone_one"])
 
 wq("lane", "new", "Undo", "--list"); [wq("lane", "add", "Undo", k, "t") for k in ("UN-1", "UN-2", "UN-3")]; wq("lane", "hold", "UN-2", "why")
 undo = lanes()["Undo"]["items"]; wq("lane", "remove", "UN-2")
