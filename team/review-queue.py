@@ -153,7 +153,7 @@ def load_roster(path):
             data["agents"] = []
     return data
 LEDGER_DB = os.environ.get("LEDGER_DB") or os.path.join(ROOT, "scripts/ledger-db.sh")
-KEY = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.#/-]{0,254}$")   # the ledger's id: a ticket's slug, or a key such as ABC-123
+KEY = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.#/-]{0,254}\Z")   # the ledger's id: a ticket's slug, or a key such as ABC-123
 SHA = re.compile(r"^[0-9a-f]{7,40}$")
 KINDS = {"code": "code-reviewer", "test": "test-reviewer"}
 LEAD = "delivery-lead"

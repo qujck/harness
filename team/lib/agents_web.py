@@ -996,7 +996,7 @@ def tokens_json():
 # nothing here fills it. It is $AGENT_WORK_QUEUE, else work-queue.json in the state directory, read again only when it
 # changes.
 WORK_QUEUE = os.environ.get("AGENT_WORK_QUEUE") or os.path.join(STATE_DIR, "work-queue.json")
-WORK_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.#/-]{0,254}$")   # as team/work-queue.py takes an id
+WORK_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.#/-]{0,254}\Z")   # as team/work-queue.py takes an id
 _workqueue = {"key": None, "data": None}
 # The Done tab splits by stand-up: the times the stand-ups were read, from a stand-up log's day headings
 # ("# Stand-up, Tuesday 10 November 2026 (FINAL, 09:10Z)"; a FINAL with no time counts as 09:15Z). The log is
@@ -1037,6 +1037,30 @@ def standup_times():
     return sorted(set(_standups["times"]) | set(usual), reverse=True)
 
 
+# A ticket the ledger has finished leaves Now whoever archived it (harness#612): while the ledger is asked
+# (AGENT_TICKET_LOOKUP_CMD), the pane's reads run `team/work-queue.py settle` at most every SETTLE_EVERY seconds, off
+# the request, and the moved tickets show in Done once the queue file changes.
+SETTLE_EVERY = 30
+_settle = {"at": 0, "busy": False}
+
+
+def _settle_run():
+    try:
+        subprocess.run([sys.executable, os.path.join(ROOT, "team", "work-queue.py"), "settle"], capture_output=True,
+                       timeout=60, env={**os.environ, "AGENT_WORK_QUEUE": WORK_QUEUE})
+    except (OSError, subprocess.TimeoutExpired):
+        pass
+    finally:
+        _settle["busy"] = False
+
+
+def settle_workqueue():
+    if _settle["busy"] or time.time() - _settle["at"] < SETTLE_EVERY or not setting("AGENT_TICKET_LOOKUP_CMD"):
+        return
+    _settle.update(at=time.time(), busy=True)
+    threading.Thread(target=_settle_run, daemon=True).start()
+
+
 def workqueue_json():
     path = WORK_QUEUE
     try:
@@ -1074,10 +1098,15 @@ def workqueue_json():
         _workqueue.update(key=key, data=data)
     # each item's ledger number ("no"), so the page can show "#6533" in place of a hundred-character id (owner,
     # 2026-11-19); read through ticket_facts, so a number not yet read is null and arrives on a later poll
+    # and its title from the ledger, as the lanes show it, so a ticket started by its number is not drawn as the number
+    # (harness#612); one the ledger has not answered for yet keeps the queue's title
+    settle_workqueue()
     data = _workqueue["data"]
     lists = ("now", "next", "later", "parked", "done")
     facts = ticket_facts([i["key"] for n in lists for i in data.get(n, [])])
-    numbered = {n: [{**i, "no": (facts.get(i["key"]) or {}).get("ref")} for i in data.get(n, [])] for n in lists}
+    numbered = {n: [{**i, "no": (facts.get(i["key"]) or {}).get("ref"),
+                     **({"title": facts[i["key"]]["title"][:200]} if (facts.get(i["key"]) or {}).get("title") else {})}
+                    for i in data.get(n, [])] for n in lists}
     return json.dumps({**data, **numbered, "standups": standup_times()[:10], "reviews": review_queue()}).encode()
 
 
@@ -19536,10 +19565,12 @@ backlog) echo '{"counts":{"selected":3}}'; case "$*" in *--status*) for i in 3 2
             d = json.loads(code("/api/workqueue")[1])
             wq("move", "CD-0", "later")
             d = json.loads(code("/api/workqueue")[1])
-            _tickets["feat_one"] = {"ref": 6533, "issue": 12217, "title": "One", "at": time.time()}
+            _tickets["feat_one"] = {"ref": 6533, "issue": 12217, "title": "One, as the ledger has it", "at": time.time()}
             d2 = json.loads(code("/api/workqueue")[1])
             t("  an item carries its ledger number where the ledger has one, and null where it has none",
               [(i["key"], i["no"]) for i in d2["now"]], [("feat_one", 6533), ("AB-2", None)])
+            t("  and the ledger's title where the ledger has one, the queue's own where it has none (harness#612)",
+              [i["title"] for i in d2["now"]], ["One, as the ledger has it", d["now"][1]["title"]])
             del _tickets["feat_one"]
             t("work queue pane: Now, Next and Later in order, an item linked only where it gives an http(s) link",
               (d["state"], [i["key"] for i in d["now"]], [i["url"] for i in d["now"]], len(d["next"]), [i["key"] for i in d["later"]]),
