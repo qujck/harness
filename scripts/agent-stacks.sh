@@ -69,6 +69,15 @@ set -uo pipefail
 . "$(dirname "${BASH_SOURCE[0]}")/lib/agent-stacks.sh"
 . "$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)/lib/selftest-flag.sh"
 
+# The listing when no stack is up. $1 `docker compose ls`'s exit · $2 the limit.
+# ⚠ IT PRINTS THE SAME "(N/M agents" COUNT AS THE FULL LISTING. The harness's agent-spawn.sh reads the count from
+# that text and refuses a listing with none, so "no agent stacks are running" alone blocked every spawn on an empty
+# box. And a docker that did not answer is no count at all: printed as 0 it would read as room.
+empty_listing() {
+  [[ "$1" == 0 ]] || { echo "cannot read the stacks: docker compose ls failed (rc $1), so there is no count" >&2; return 1; }
+  echo "no agent stacks are running on this box (0/$2 agents)"
+}
+
 # This script has arguments of its own, so it keeps its own rejection rather than delegating the
 # whole contract to selftest_requested. Everything it accepts is listed here; nothing else passes.
 case "${1:-}" in
@@ -292,6 +301,12 @@ if selftest_is_flag "${1:-}"; then
   eq "limit raised to 5"             allow  "$(cap_verdict 4 0 5)"
   eq "limit lowered to 1"            refuse "$(cap_verdict 1 0 1)"
 
+  # The empty box still says its count, in the form agent-spawn.sh reads; a docker that failed says none.
+  eq "no stacks: the count is printed"     "no agent stacks are running on this box (0/10 agents)" "$(empty_listing 0 10)"
+  eq "no stacks: rc 0"                     0 "$(empty_listing 0 10 >/dev/null; echo $?)"
+  eq "docker failed: no count on stdout"   '' "$(empty_listing 1 10 2>/dev/null)"
+  eq "docker failed: rc 1"                 1 "$(empty_listing 1 10 >/dev/null 2>&1; echo $?)"
+
   if [[ $fails -eq 0 ]]; then echo "agent-stacks: selftest ok"; else exit 1; fi
   exit 0
 fi
@@ -306,7 +321,9 @@ PROJ="${PROJ:-${COMPOSE_PROJECT_NAME:-$(stack_default_proj)}}"
 # "running(1)" and "running(11)" read identically, and one leftover container held a whole seat.
 # (fix_agent_cap_counts_a_one_container_remnant_as_a_full_stack)
 FACTS="$(stack_container_facts)"
-STACKS="$(docker compose ls --format json 2>/dev/null | agent_stacks_from_json \
+# Read once, with its exit kept: an empty list is "0 stacks" only when docker answered.
+COMPOSE_LS="$(docker compose ls --format json 2>/dev/null)"; COMPOSE_RC=$?
+STACKS="$(agent_stacks_from_json <<< "$COMPOSE_LS" \
   | while IFS=$'\t' read -r p d s; do
       [[ -n "$p" ]] || continue
       svc="$(awk -F'\t' -v want="$p" '$1==want{print $2; exit}' <<< "$FACTS")"
@@ -319,8 +336,7 @@ IFS=$'\t' read -r others mine_up ci_up <<< "$(classify_stacks "$PROJ" <<< "$STAC
 
 if [[ "${1:-}" != "--check" ]]; then
   if [[ -z "$STACKS" ]]; then
-    echo "no agent stacks are running on this box (limit ${AGENT_STACK_LIMIT})"
-    exit 0
+    empty_listing "$COMPOSE_RC" "$AGENT_STACK_LIMIT"; exit
   fi
   printf 'agent stacks live on this box (%d/%d agents%s):\n' \
     "$((others + mine_up))" "$AGENT_STACK_LIMIT" \
