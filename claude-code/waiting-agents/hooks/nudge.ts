@@ -35,6 +35,48 @@ export function parseTarget(text: string | undefined): NudgeTarget | { bad: stri
   return word === 'lead' || word === 'testing' || word === 'off' ? word : { bad: word }
 }
 
+// The project's own record of the running day (strength's `scripts/dev-day.sh`, `dev-day.json` beside the log), as far as
+// the mod reads it; undefined for a project without one, and for a record it cannot read.
+export type OpenDay = { lead: 'lead' | 'testing'; kind: string; startedAt: number; startedBy?: string; morning?: string }
+
+export function openDay(text: string | undefined): OpenDay | undefined {
+  let d: { kind?: unknown; started_at?: unknown; started_by?: unknown; morning?: unknown }
+  try { d = JSON.parse(text ?? '') ?? {} } catch { return undefined }
+  const startedAt = typeof d.started_at === 'string' ? Date.parse(d.started_at) : NaN
+  const lead = d.kind === 'development' || d.kind === 'overtime' ? 'lead' : d.kind === 'verification' ? 'testing' : undefined
+  if (!lead || Number.isNaN(startedAt)) return undefined
+  return { lead, kind: d.kind as string, startedAt, startedBy: typeof d.started_by === 'string' ? d.started_by : undefined, morning: typeof d.morning === 'string' ? d.morning : undefined }
+}
+
+// Whom the nudge goes to. On 2026-12-20 the word still said `testing` on a development day, no head of testing was
+// running, and an idle team sat from 07:00 to 09:02Z with nobody told (strength #7983). So the running day's lead, as its
+// record names it, comes before the word, and a role with no running session is never the target while the other lead
+// runs. `off`, or a word that is none of the three, is the owner's and stays.
+export function nudgeTarget(word: NudgeTarget | { bad: string }, day: OpenDay | undefined, running: { lead: boolean; testing: boolean }): NudgeTarget | { bad: string } {
+  if (word !== 'lead' && word !== 'testing') return word
+  const wanted = day?.lead ?? word
+  const other = wanted === 'lead' ? 'testing' : 'lead'
+  return !running[wanted] && running[other] ? other : wanted
+}
+
+// How long after a morning start its lead is still told, so a mod loaded later that day does not announce it.
+export const DAY_OPEN_S = 7200
+// The name dev-day.sh's 07:00 timer starts a day under.
+export const MORNING_START = 'dev-day-morning'
+
+// The morning start starts a lead only when none runs; one already running was told by nobody that its day had opened
+// (the same 2026-12-20 morning). Due once for each morning, to the day's lead, when its session is older than the day.
+export function dayOpenDue(day: OpenDay | undefined, me: 'lead' | 'testing', sessionStartedAt: number | null | undefined, told: string | undefined, nowMs: number): boolean {
+  if (!day?.morning || day.startedBy !== MORNING_START || day.lead !== me || told === day.morning) return false
+  if (!sessionStartedAt || sessionStartedAt >= day.startedAt) return false
+  return nowMs >= day.startedAt && nowMs - day.startedAt < DAY_OPEN_S * 1000
+}
+
+export function dayOpenText(day: OpenDay): string {
+  return `[waiting-agents mod, not the owner] The day is open: a ${day.kind} day started at ${new Date(day.startedAt).toISOString().slice(11, 16)}Z, and you were already running. `
+    + `As ${TARGET_ROLE[day.lead]}, resume the team now.`
+}
+
 // The nudged role as the log and the message say it.
 export const TARGET_ROLE: Record<'lead' | 'testing', string> = { lead: 'delivery lead', testing: 'head of testing' }
 
@@ -82,6 +124,19 @@ export function mainCheckoutOf(gitFile: string | undefined): string | undefined 
   return m?.[1]
 }
 
+// The project a session belongs to: `HARNESS_PROJECT`, else the main checkout's directory name.
+function projectOf(root: string, vars: { HARNESS_PROJECT?: string }, envFile: string | undefined, gitFile?: string): string {
+  const checkout = mainCheckoutOf(gitFile) ?? root
+  return vars.HARNESS_PROJECT ?? envFileValue(envFile, 'HARNESS_PROJECT') ?? checkout.slice(checkout.lastIndexOf('/') + 1)
+}
+
+// The record of the project's running day. By the project's name and never beside the log: `CONTEXT_DIR` set for
+// every session on a box (~/.claude/settings.json) puts all projects' logs in one project's directory, and another
+// project's lead was told that project's day was open (strength #7983).
+export function dayFile(home: string, root: string, vars: { HARNESS_PROJECT?: string }, envFile: string | undefined, gitFile?: string): string {
+  return `${home}/.local/state/${projectOf(root, vars, envFile, gitFile)}/dev-day.json`
+}
+
 // Where the publisher writes the rows and where the nudger logs, from the same settings the harness
 // scripts read: `CONTEXT_DIR`, else `~/.local/state/<HARNESS_PROJECT>/context` with the project
 // defaulting to the checkout's directory name. The log sits beside the context directory.
@@ -99,8 +154,7 @@ export function statePaths(
   envFile: string | undefined,
   gitFile?: string,
 ): { contextDir: string; log: string } {
-  const checkout = mainCheckoutOf(gitFile) ?? root
-  const project = vars.HARNESS_PROJECT ?? envFileValue(envFile, 'HARNESS_PROJECT') ?? checkout.slice(checkout.lastIndexOf('/') + 1)
+  const project = projectOf(root, vars, envFile, gitFile)
   const contextDir = vars.CONTEXT_DIR ?? envFileValue(envFile, 'CONTEXT_DIR') ?? `${home}/.local/state/${project}/context`
   return { contextDir, log: `${contextDir.slice(0, contextDir.lastIndexOf('/'))}/lead-nudge.log` }
 }
@@ -199,6 +253,14 @@ export function parsePs(stdout: string): Proc[] {
     if (!Number.isNaN(elapsedS)) procs.push({ pid: Number(m[1]), ppid: Number(m[2]), elapsedS, args: m[4]! })
   }
   return procs
+}
+
+// Whether a session whose record says it started at `startedAt` is still the process `ps` shows under its pid: one is
+// shown, it is not a dead process nobody has collected yet, and it is not younger than the record by more than a
+// minute, which would be another process given the same pid.
+export function stillRuns(proc: Proc | undefined, startedAt: number | null | undefined, nowMs: number): boolean {
+  if (!proc || proc.args.endsWith('<defunct>')) return false
+  return !startedAt || nowMs - proc.elapsedS * 1000 <= startedAt + 60_000
 }
 
 // Claude Code's Bash tool runs each command as a direct child of the session's claude process: a shell that first

@@ -15,6 +15,7 @@ export type Roster = {
 export type SessionFile = {
   pid: number
   procStart?: string
+  startedAt?: number | null
   sessionId?: string
   name?: string | null
   status?: string | null
@@ -43,10 +44,13 @@ export function parseRoster(json: string): Roster {
   const team = new Set<string>()
   const byEmail = new Map<string, string>()
   const roleOf = new Map<string, string>()
-  const doc = JSON.parse(json) as { agents?: { name?: string; email?: string; role?: string; status?: string }[]; assistants?: { name?: string }[] }
+  const doc = JSON.parse(json) as { agents?: { name?: string; email?: string; role?: string | null; status?: string; subscription?: string }[]; assistants?: { name?: string }[] }
   for (const a of doc.agents ?? []) {
     if (a.status !== 'active' || !a.name) continue
     if (a.email) byEmail.set(a.email, a.name)
+    // inactive (qujck/streak#3, derived as scripts/lib/roster.sh does): no role, or its subscription disabled. Its
+    // address still names it; it is never on the team, so never watched or nudged.
+    if (!a.role || a.subscription === 'disabled') continue
     if (a.role === 'delivery-lead') lead.add(a.name)
     else { team.add(a.name); roleOf.set(a.name, a.role ?? 'agent') }
   }

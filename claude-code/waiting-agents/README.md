@@ -10,8 +10,9 @@ outside a checkout), or whose identity is not the delivery lead's, has nothing t
 line at all and logs nothing. The line exists only in the session that watches. Every ten seconds it reads each live session's `~/.claude/sessions/<pid>.json`. Where `/proc`
 exists, a file whose process has gone, or whose pid now belongs to another process, is skipped, and each
 session is named by the `GIT_AUTHOR_EMAIL` its launch line set, looked up in `agents/roster.json`, or failing
-that by its session name. On a platform without `/proc` (macOS) a session counts as live while the socket its
-own record names (`messagingSocketPath`) still exists, and goes by its session name. An active agent of any other role that has been waiting for 25 seconds is reported once, e.g.
+that by its session name. Where `/proc` cannot be read (macOS, or a Claude Code that refuses it to a mod) a session
+counts as live while the socket its own record names (`messagingSocketPath`) exists and `ps` still shows its
+process, and goes by its session name. An active agent of any other role that has been waiting for 25 seconds is reported once, e.g.
 `Wren waiting: permission prompt (proj:@1.%2)`, in a message marked as coming from the mod and not the owner;
 it is reported again only after it has moved on and starts waiting afresh. Nothing is sent while the
 delivery lead is mid-turn, so a wait that ends meanwhile is never reported. The delivery lead's status bar
@@ -57,7 +58,15 @@ one, is `lead`. Any other word nudges nobody and the delivery lead's status bar 
 while the word is `testing` or `off` it says `nudges: testing` or `nudges: off`. The mod reads the file on every
 poll, so a change needs no restart. Set it with `HARNESS_PROJECT=<project> bash team/nudge-target.sh
 lead|testing|off`; with no word it prints the setting. The waiting alerts stay with the delivery lead whatever
-the file says. The owner, 2026-10-31: "I'd like the nudger changed to either be nudging you or Vera or be off.
+the file says.
+
+A project that records its running day (`~/.local/state/<HARNESS_PROJECT>/dev-day.json`, whatever `CONTEXT_DIR` says, as strength's `scripts/dev-day.sh` writes it)
+has the record decide between the two leads, whatever the word says: `development` and `overtime` nudge the delivery
+lead, `verification` the head of testing. With or without a record, a lead with no running session is never the target
+while the other one runs. `off` still nudges nobody. On 2026-12-20 the word said `testing` on a development morning, no
+head of testing was running, and an idle team sat for two hours with nobody told.
+
+The owner, 2026-10-31: "I'd like the nudger changed to either be nudging you or Vera or be off.
 No one else."
 
 **The development day's trip.** Once a minute the delivery lead's session runs the harness's
@@ -68,6 +77,11 @@ and hand the shift to the head of testing without asking the owner, and switches
 hand, is left alone. Each day trips once, a restart included (the mod's store keeps the day's start). Every
 send is logged as `sent day trip: …`. The owner, 2026-11-01: the team developed on past the day's share, "We're
 missing the signal".
+
+**The day opens.** A morning start (`started_by` is `dev-day-morning` in that record) starts a lead only when none
+runs. A lead already running gets one prompt, in its own session, that the day is open and to resume the team: once a
+morning, the first time it is not mid-turn, within two hours of the start, and not while the pause file exists. It is
+logged as `told <name>: the … day of … is open`.
 
 **The lead itself.** Every prompt above answers an event, so a lead that ends a turn with nothing running in the
 background is woken by nothing. On the nudger's five-minute look, while no team agent is at work, the session being

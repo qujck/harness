@@ -1,5 +1,5 @@
 import type { EngineInterface, Register } from 'claude-code'
-import { type ContextRow, DEFAULT_THRESHOLD_S, type DayTrip, dayTripText, dayVerdict, MAX_NUDGES, NO_PROGRESS_S, NUDGE_ROLES, TARGET_ROLE, decide, decideBy, envFileValue, freshRows, headMovedMs, idleAgents, listed, mainCheckoutOf, type NudgeState, nudgeText, parsePs, parseTarget, quietStalls, selfNudgeText, shellStalls, spellOf, stallOf, statePaths, ticketsOf, toolShells } from './nudge.ts'
+import { type ContextRow, DEFAULT_THRESHOLD_S, type DayTrip, dayFile, dayOpenDue, dayOpenText, dayTripText, dayVerdict, MAX_NUDGES, NO_PROGRESS_S, NUDGE_ROLES, TARGET_ROLE, decide, decideBy, envFileValue, freshRows, headMovedMs, idleAgents, listed, mainCheckoutOf, type NudgeState, nudgeTarget, nudgeText, type OpenDay, openDay, parsePs, type Proc, parseTarget, quietStalls, selfNudgeText, shellStalls, spellOf, stallOf, statePaths, stillRuns, ticketsOf, toolShells } from './nudge.ts'
 import { dueNotices, kindOf, parseQueue, reminder } from './review.ts'
 import { authorEmailOf, current, dueWaiting, forget, leadWaitingLine, parseLeadWaiting, parseRoster, peopleFileOf, procStartOf, type Roster, type SessionFile } from './watch.ts'
 
@@ -11,6 +11,8 @@ const NUDGE_STATE = 'nudgeState'
 // How often the delivery lead's session asks whether the development day is over, and the store key of what it did.
 const DAY_EVERY_MS = 60_000
 const DAY_TRIP = 'dayTrip'
+// The store key of the last morning a lead's session was told had opened, by the lead's name.
+const DAY_OPENED = 'dayOpened'
 // How often each session looks at the review queue for wakes addressed to it.
 const REVIEW_EVERY_MS = 30_000
 
@@ -46,16 +48,25 @@ async function socketsPresent($: EngineInterface, files: readonly SessionFile[])
   return present
 }
 
+// What `ps` shows under each of these pids; undefined when it cannot run. It exits 1 when it shows none, which
+// cannot be so while this session, one of them, asks.
+async function processesOf($: EngineInterface, pids: readonly string[]): Promise<Map<number, Proc> | undefined> {
+  if (pids.length === 0) return undefined
+  const r = await $.process.run(['ps', '-o', 'pid=,ppid=,etime=,args=', '-p', pids.join(',')]).catch(() => undefined)
+  return r?.exitCode === 0 ? new Map(parsePs(r.stdout).map(p => [p.pid, p])) : undefined
+}
+
 // The session files of live Claude processes: a file whose session has gone is left out. Each is
 // named by its launch line's GIT_AUTHOR_EMAIL in the roster, or failing that by the session's own name.
 //
 // Where /proc exists the process's start time is read from it and compared with the `procStart` the
 // record carries, so a pid since given to another process is not taken for the session, and the
-// identity is read from the process's environment. A platform without /proc (macOS) publishes
-// neither, so there a session counts as live while the socket named in its own record is still
-// present: Claude Code writes both the record and the socket when a session starts and removes both
-// when it exits. A session killed outright leaves both behind and is reported once more, until the
-// files are cleared.
+// identity is read from the process's environment. Where /proc cannot be read (macOS; and Claude Code
+// 2.1.357 refuses a mod /proc/self/stat: "it names this process") a session counts as live while the
+// socket named in its own record is present AND `ps` still shows its process (stillRuns): Claude Code
+// removes both files when a session exits, but one killed outright leaves both behind, and a dead head
+// of testing then took the nudge from the running lead (strength #7983). When `ps` itself cannot run,
+// the socket alone decides.
 async function sessionFiles($: EngineInterface, roster: Roster): Promise<SessionFile[]> {
   const dir = await sessionsDir($)
   const hasProc = typeof (await $.fs.read('/proc/self/stat').catch(() => undefined)) === 'string'
@@ -67,6 +78,8 @@ async function sessionFiles($: EngineInterface, roster: Roster): Promise<Session
     try { found.push({ pid: entry.name.slice(0, -5), file: JSON.parse(text) as SessionFile }) } catch { continue }
   }
   const sockets = hasProc ? new Set<string>() : await socketsPresent($, found.map(f => f.file))
+  const procs = hasProc ? undefined : await processesOf($, found.map(f => f.pid))
+  const now = await $.clock.now()
   const live: SessionFile[] = []
   for (const { pid, file } of found) {
     let name = file.name
@@ -78,6 +91,8 @@ async function sessionFiles($: EngineInterface, roster: Roster): Promise<Session
       name = (email && roster.byEmail.get(email)) || file.name
     } else if (!file.messagingSocketPath || !sockets.has(file.messagingSocketPath)) {
       continue
+    } else if (procs && !stillRuns(procs.get(Number(pid)), file.startedAt, now)) {
+      continue
     }
     live.push({ ...file, name })
   }
@@ -88,7 +103,7 @@ async function sessionFiles($: EngineInterface, roster: Roster): Promise<Session
 // same settings the harness scripts read (statePaths), with the checkout's harness.env text for the
 // threshold. The pause file and the nudge-target file sit beside the log, one level above the context
 // directory.
-type Where = { contextDir: string; log: string; pause: string; target: string; leadWaiting: string; envFile?: string }
+type Where = { contextDir: string; log: string; pause: string; target: string; leadWaiting: string; day: string; envFile?: string }
 
 async function whereOf($: EngineInterface): Promise<Where> {
   const root = await $.session.root()
@@ -98,12 +113,14 @@ async function whereOf($: EngineInterface): Promise<Where> {
   // directory, and the read fails.
   const gitFileText = await $.fs.read(`${root}/.git`).catch(() => undefined)
   const home = (await $.env.get('HOME')) ?? ''
-  const paths = statePaths(home, root, {
+  const vars = {
     CONTEXT_DIR: (await $.env.get('CONTEXT_DIR')) || undefined,
     HARNESS_PROJECT: (await $.env.get('HARNESS_PROJECT')) || undefined,
-  }, envFile, typeof gitFileText === 'string' ? gitFileText : undefined)
+  }
+  const gitFile = typeof gitFileText === 'string' ? gitFileText : undefined
+  const paths = statePaths(home, root, vars, envFile, gitFile)
   const dir = paths.log.slice(0, paths.log.lastIndexOf('/'))
-  return { ...paths, pause: `${dir}/waiting-agents.paused`, target: `${dir}/nudge-target`, leadWaiting: `${dir}/lead-waiting`, envFile }
+  return { ...paths, pause: `${dir}/waiting-agents.paused`, target: `${dir}/nudge-target`, leadWaiting: `${dir}/lead-waiting`, day: dayFile(home, root, vars, envFile, gitFile), envFile }
 }
 
 // One poll: in every session the roster names, the review queue's wakes (reviewWakes); beyond that, nothing unless this
@@ -146,8 +163,16 @@ async function poll($: EngineInterface, told: Set<string>, nudger: Nudger): Prom
   if (isLead) forget(agents, told)
   const where = await whereOf($)
   const targetText = await $.fs.read(where.target).catch(() => undefined)
-  const target = parseTarget(typeof targetText === 'string' ? targetText : undefined)
+  const word = parseTarget(typeof targetText === 'string' ? targetText : undefined)
+  const dayText = await $.fs.read(where.day).catch(() => undefined)
+  const day = openDay(typeof dayText === 'string' ? dayText : undefined)
+  // Whose session runs, of the two leads: only a live one can be nudged.
+  const target = nudgeTarget(word, day, {
+    lead: [...agents.keys()].some(n => roster.lead.has(n)),
+    testing: [...agents.keys()].some(n => roster.roleOf.get(n) === 'head-of-testing'),
+  })
   const nudges = isLead ? target === 'lead' : target === 'testing'
+  if (await tellDayOpen($, where, day, isLead ? 'lead' : 'testing', mine)) return
   // A head of testing out of verification time has nothing to show and nothing to do.
   if (!isLead && !nudges) { $.ui.status(undefined); return }
   // While this file exists (e.g. overnight) the mod sends nothing: no waiting alerts and no nudges.
@@ -157,7 +182,8 @@ async function poll($: EngineInterface, told: Set<string>, nudger: Nudger): Prom
   if (nudges) await leadWaiting($, nudger, where, roster, mine)
   // The nudger's standing problem, when it has one, rides on the same line so it is never silent.
   const problem = nudges && nudger.problem ? `; ${nudger.problem}` : ''
-  if (isLead) await dayTrip($, nudger, where, target)
+  // The trip moves the word in the file, so it is judged on the word and not on whom the nudge goes to.
+  if (isLead) await dayTrip($, nudger, where, word)
   if (isLead) {
     // The waiting alerts stay with the delivery lead whatever the switch says; the owner has not moved them.
     const lines = isFree ? dueWaiting(agents, roster.team, told, await $.clock.now()) : []
@@ -179,6 +205,20 @@ async function poll($: EngineInterface, told: Set<string>, nudger: Nudger): Prom
   nudger.nextAt = now + NUDGE_EVERY_MS
   nudger.problem = await nudge($, roster, isFree, now, where, isLead ? 'lead' : 'testing', nudger, agents)
   if (nudger.sentAt !== now && !nudger.problem && nudger.teamActive === false) await selfNudge($, mine, now, where, isLead ? 'lead' : 'testing', nudger)
+}
+
+// Tells the day's lead, once, that the morning start opened its day while it was already running (nudge.ts, dayOpenDue).
+// Not while it is mid-turn or paused: the next poll after that tells it. True when it was told in this poll.
+async function tellDayOpen($: EngineInterface, where: Where, day: OpenDay | undefined, me: 'lead' | 'testing', mine: SessionFile): Promise<boolean> {
+  if (!day || !mine.name || mine.status === 'busy' || mine.status === 'waiting') return false
+  const key = `${DAY_OPENED}:${mine.name}`
+  const now = await $.clock.now()
+  if (!dayOpenDue(day, me, mine.startedAt, (await $.store.get(key)) as string | undefined, now)) return false
+  if (typeof (await $.fs.read(where.pause).catch(() => undefined)) === 'string') return false
+  await $.prompt.submit({ text: dayOpenText(day) })
+  await $.store.set(key, day.morning)
+  await logVerdict($, where.log, now, `told ${mine.name}: the ${day.kind} day of ${day.morning} is open`)
+  return true
 }
 
 // The review queue's wakes, in every session the roster names: each notice the queue (team/review-queue.py) addresses to
