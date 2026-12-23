@@ -454,6 +454,21 @@ os.remove(os.path.join(T, "ledger.down"))
 lwq("list", lookup=False)
 expect("  and so does an unset lookup", [i["key"] for i in json.load(open(Q))["now"]], ["gone_one"])
 
+# --- one stood down leaves Now, by whichever road (8100 on 12-23: selected in the ledger, nobody on it, still Doing)
+with open(LEDGER, "a") as f:
+    f.write("idle_one\t106\tselected\tStood down\n")
+fresh({"now": [{"key": "idle_one", "title": "idle_one", "who": ""}, {"key": "live_one", "title": "live_one", "who": ""}], "later": [{"key": "idle_one"}, {"key": "live_one"}]})
+ls, why = ledger_lanes()
+expect("a ticket nobody is on, that the ledger has not started, leaves Now and is ready in its lane; a started one stays",
+       ([i["key"] for i in json.load(open(Q))["now"]], json.load(open(Q))["done"], [i["state"] for i in ls["Later"]["items"]], "idle_one" in why),
+       (["live_one"], [], ["ready", "doing"], True))
+fresh({"now": [{"key": "idle_one", "title": "idle_one", "who": "Mike"}]})
+lwq("settle")
+expect("  one with a name on it stays, claimed or not", [i["key"] for i in json.load(open(Q))["now"]], ["idle_one"])
+fresh({"now": [{"key": "idle_one", "title": "idle_one", "who": ""}]})
+open(os.path.join(T, "ledger.down"), "w").close(); lwq("settle"); os.remove(os.path.join(T, "ledger.down"))
+expect("  and a ledger that cannot be read moves nothing", [i["key"] for i in json.load(open(Q))["now"]], ["idle_one"])
+
 wq("lane", "new", "Undo", "--list"); [wq("lane", "add", "Undo", k, "t") for k in ("UN-1", "UN-2", "UN-3")]; wq("lane", "hold", "UN-2", "why")
 undo = lanes()["Undo"]["items"]; wq("lane", "remove", "UN-2")
 expect("restore puts one taken out back where it was, as it was", ([i["key"] for i in lanes()["Undo"]["items"]], wq("lane", "restore", "UN-2").returncode, lanes()["Undo"]["items"]), (["UN-1", "UN-3"], 0, undo))

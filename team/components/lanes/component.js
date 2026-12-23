@@ -439,7 +439,8 @@ function wlByAgent(lanes) {
 // strip, its title in up to two lines, a row to each live agent on it saying what it is doing (working and for how long, or
 // a quote of what it said last), then every step open on it with what it waits on. A step's time is amber past its usual
 // time (d.norms); red is only for the lead's step past the slowest one in ten of the last week. Tiles are as tall as they
-// need. Tickets nobody is on are striped rows. A click, Enter or Space opens the Work card; a rest on a face gives that
+// need. An agent is on the ticket its session names and on every other one it has claimed (a grouped ticket's siblings),
+// where its row says which it is on now. Tickets nobody is on are striped rows. A click, Enter or Space opens the Work card; a rest on a face gives that
 // agent's menu. The review queue has code review, test review and findings waiting on the lead: testing and merging are not steps on it.
 const WL_NOW_DOING = {"code review": "in code review", "test review": "plan in review"};
 const WL_NOW_WAITS = {"code review": "code review", "test review": "plan review", "the lead": "the lead to pass findings on"};
@@ -454,7 +455,8 @@ const wlNowLine = ([cls, icon, words, pr, time, title]) => `<div class="wlnln ${
 const wlNowPr = o => o.repo ? `${o.repo.split("/").pop()}${o.pr ? ` #${o.pr}` : ""}` : "";
 // what an agent on a ticket is doing: working and for how long (a spinner's line, "Percolating… 1h 31m · 69.5k tokens",
 // says only that), else a quote of what it said last, else its state
-function wlNowDoing(a) {
+function wlNowDoing(a, it) {
+  if (a.ticket && !wlIs(it, a.ticket)) return `<span class="wlnact">on ${esc(wlName(a.ticket))} now</span>`;   // one of several it holds
   const st = typeof stOf === "function" ? stOf(a) : a.status, last = typeof phLast === "function" ? phLast(a)?.text || "" : "";
   const spin = /…\s+\d/.test(last), took = spin && last.match(/…\s+((?:\d+h\s*)?\d+m|\d+s)/);
   if (st === "busy" || spin) return `<span class="wlnact busy">working${took ? ` · ${esc(took[1])}` : ""}</span>`;
@@ -464,11 +466,11 @@ function wlNowDoing(a) {
 function wlByNow(d, lanes) {
   const now = Date.now() / 1000, order = typeof ROLE_ORDER !== "undefined" ? ROLE_ORDER : [];
   const queue = ((typeof ppData === "function" && ppData()?.stages) || []).find(s => s.queue)?.key;
-  const live = S.agents.filter(a => a.live && a.ticket), rk = a => order.indexOf(a.role) + 1 || 99;
+  const live = S.agents.filter(a => a.live), rk = a => order.indexOf(a.role) + 1 || 99;
   const cards = [], carded = new Set();
   lanes.forEach(l => { const p = wlParts(l), pipe = wlPipe(p); p.doing.forEach(it => {
-    const key = it.key, on = live.filter(a => wlIs(it, a.ticket)).sort((x, y) => rk(x) - rk(y) || x.name.localeCompare(y.name));
-    const names = new Set(on.map(a => a.name)), you = on.filter(a => a.status === "waiting");
+    const key = it.key, on = live.filter(a => wlIs(it, a.ticket) || a.name === it.who).sort((x, y) => rk(x) - rk(y) || x.name.localeCompare(y.name));
+    const names = new Set(on.map(a => a.name)), you = on.filter(a => a.status === "waiting" && (!a.ticket || wlIs(it, a.ticket)));
     on.forEach(a => carded.add(a.name));
     const opens = d.open?.[key] || [];
     const hot = o => { if (o.taken) return 3; const n = d.norms?.[o.step], t = now - o.since; return n && t > n[1] ? 1 : n && t > n[0] ? 2 : 3; };
@@ -495,7 +497,7 @@ function wlByNow(d, lanes) {
     const html = on.length
       ? `<div class="wlnt"${open}><div class="wlntop">${wlGlyph(it)}${wlKey(d, key)}${strip}</div>
         <div class="wlnttl" title="${esc(it.title)}">${esc(it.title)}</div>
-        ${on.map(a => `<div class="wlnwho"><span class="wlstep" data-menu-name="${esc(a.name)}" role="img" aria-label="${esc(shown(a.name))}">${wlNowFace(a.name)}</span>${wlNowDoing(a)}</div>`).join("")}
+        ${on.map(a => `<div class="wlnwho"><span class="wlstep" data-menu-name="${esc(a.name)}" role="img" aria-label="${esc(shown(a.name))}">${wlNowFace(a.name)}</span>${wlNowDoing(a, it)}</div>`).join("")}
         ${steps ? `<div class="wlnsteps">${steps}</div>` : ""}</div>`
       : `<div class="wlnr"${open}><span class="wlnty">${wlGlyph(it)}</span><span class="wlnk" title="${esc(key)}">${esc(wlName(key))}</span>
         <span class="wlnttl" title="${esc(it.title)}">${esc(it.title)}</span><span class="wlnone" title="Nobody is on it">?</span>${strip}${steps}</div>`;
