@@ -306,6 +306,14 @@ if selftest_is_flag "${1:-}"; then
   eq "no stacks: rc 0"                     0 "$(empty_listing 0 10 >/dev/null; echo $?)"
   eq "docker failed: no count on stdout"   '' "$(empty_listing 1 10 2>/dev/null)"
   eq "docker failed: rc 1"                 1 "$(empty_listing 1 10 >/dev/null 2>&1; echo $?)"
+  # The live line itself, against a stand-in docker: `compose ls` answers an empty list and exits $1 (O'Brian, #16440).
+  _live() ( d="$(mktemp -d)" || exit 99; trap 'rm -rf "$d"' EXIT
+    printf '#!/usr/bin/env bash\n[[ "$1 ${2:-}" == "compose ls" ]] || exit 0\necho "[]"; exit %s\n' "$1" > "$d/docker"
+    chmod +x "$d/docker"
+    env -u CI PATH="$d:$PATH" AGENT_STACK_LIMIT=7 STACK_NO_ENV_FILE=1 COMPOSE_PROJECT_NAME=zz_selftest \
+      bash "${BASH_SOURCE[0]}" 2>/dev/null; echo "rc $?" )
+  eq "live, no stacks: the count, at this limit" $'no agent stacks are running on this box (0/7 agents)\nrc 0' "$(_live 0)"
+  eq "live, docker failed: no count, rc 1"       'rc 1' "$(_live 127)"
 
   if [[ $fails -eq 0 ]]; then echo "agent-stacks: selftest ok"; else exit 1; fi
   exit 0
