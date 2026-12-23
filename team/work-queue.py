@@ -109,7 +109,8 @@ one with no row is "not in the ledger" and never picked. `lane add` refuses a ti
 finished, and takes its number (lane add Next 7693); the lane commands take the number too. A ledger that cannot be read
 leaves the lanes as the queue holds them, and says so on stderr. Unset: the queue's own keys and titles, as before.
 Now is read the same way: a ticket in Now whose status is finished moves into Done on the next list, lane list, pick or
-settle, whoever archived it, and the page runs settle as it draws the Work queue pane (harness#612).
+settle, whoever archived it, and the page runs settle as it draws the Work queue pane (harness#612). One nobody is on,
+whose status is in AGENT_TICKET_UNSTARTED (default not_started,selected), was stood down: it leaves Now as `stop` does.
 
 ID is the work's id, as the ledger names it (a ticket's slug, or a key such as ABC-123). The queue is
 $AGENT_WORK_QUEUE (the environment, else HARNESS_ENV_FILE, else harness.env, as the page reads it), else
@@ -160,6 +161,7 @@ QUEUE = os.path.expanduser(setting("AGENT_WORK_QUEUE") or os.path.join(HOME, ".l
 KEY = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.#/-]{0,254}\Z")
 LOOKUP = setting("AGENT_TICKET_LOOKUP_CMD")
 FINISHED = {s.strip() for s in (setting("AGENT_TICKET_FINISHED") or "archived,wont_do").split(",") if s.strip()}
+UNSTARTED = {s.strip() for s in (setting("AGENT_TICKET_UNSTARTED") or "not_started,selected").split(",") if s.strip()}
 _ledger = {}
 _unread = []
 
@@ -363,30 +365,39 @@ def into_done(q, item):
 def settle(q):
     """Every ticket in Now that the ledger has finished (a status in AGENT_TICKET_FINISHED) moved into Done, with the
     ledger's title, whoever archived it and however: from the project office, inside a script or another verb, or after
-    its developer was benched (harness#612). Returns the keys moved; none while the ledger is not asked or cannot be
-    read. team/work-marker-hook.sh's `done` on an agent's own archive is the fallback for a queue nothing lists."""
+    its developer was benched (harness#612); and every one nobody is on that the ledger says is not started (a status in
+    AGENT_TICKET_UNSTARTED) taken out of Now, ready again in its lane: a claim given up by a road the hook does not see.
+    One with a name on it stays, as work begun by hand without a claim. Returns the keys finished and those stood down;
+    none while the ledger is not asked or cannot be read. team/work-marker-hook.sh's `done` and `stop` on an agent's own
+    commands are the fallback for a queue nothing lists."""
     rows = ledger([i.get("key") for i in q["now"]])
     if not rows:
-        return []
-    moved = []
-    for it in [i for i in q["now"] if (rows.get(i.get("key")) or {}).get("status") in FINISHED]:
+        return [], []
+    status = lambda i: (rows.get(i.get("key")) or {}).get("status")
+    moved, idle = [], [i["key"] for i in q["now"] if not i.get("who") and status(i) in UNSTARTED]
+    q["now"] = [i for i in q["now"] if i.get("key") not in idle]
+    for it in [i for i in q["now"] if status(i) in FINISHED]:
         q["now"] = [i for i in q["now"] if i is not it]
         into_done(q, {**it, "title": rows[it["key"]]["title"] or it.get("title", "")})
         moved.append(it["key"])
-    return moved
+    return moved, idle
 
 
 def settled():
-    """The queue, read under the lock with every finished ticket out of Now (settle), and written only when one moved."""
+    """The queue, read under the lock with every finished or stood-down ticket out of Now (settle), and written only when
+    one moved."""
     if not LOOKUP:
         return read()
     os.makedirs(os.path.dirname(QUEUE), exist_ok=True)
     with open(QUEUE + ".lock", "w") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         q = read()
-        moved = settle(q)
-        if moved:
+        moved, idle = settle(q)
+        if moved or idle:
             write(q)
+        if idle:
+            print(f"work-queue: nobody is on {', '.join(idle)} and the ledger has not started it, so out of Now", file=sys.stderr)
+        if moved:
             print(f"work-queue: the ledger has finished {', '.join(moved)}, so out of Now and into Done", file=sys.stderr)
         return q
 
